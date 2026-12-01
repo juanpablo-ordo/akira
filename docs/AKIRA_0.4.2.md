@@ -6,6 +6,10 @@ En posiciones propias gestionadas, AKIRA compara el SL actual del bróker con el
 
 La revisión de cierres incluye las diferencias observadas en los niveles y la advertencia de una configuración de beneficios prácticamente inactiva. El informe de una captura nueva identifica la versión y el commit de entrega. Al abrir datos anteriores, la versión de entrega puede figurar como desconocida.
 
+## Reentrada después de una pérdida
+
+Si una nueva orden límite repite el instrumento, dirección y familia de la última operación perdedora en las últimas 24 horas y la tendencia H4 sigue en contra, el motor exige una confirmación M5 posterior a la pérdida. La vela debe estar cerrada y vigente, superar el extremo de la anterior y mostrar impulso alineado. Una puntuación técnica alta o más presupuesto no sustituye esta confirmación. La comprobación se aplica a candidatas y se repite al enviar.
+
 ## Chat y llamada
 
 Se puede solicitar «pausa nuevas entradas», «cancela la pendiente 12345», «activa BTC», «desactiva oro» o «activa M30 para oro». AKIRA describe la acción y espera «confirmo la acción» en el mismo chat o llamada durante 45 segundos. «Descarta la acción» la elimina. El motor comprueba la cuenta, la revisión de configuración y los niveles de la pendiente cuando corresponde. El resultado de guardar ajustes aparece en Ajustes. El cierre de posiciones y las órdenes nuevas mantienen su flujo específico.

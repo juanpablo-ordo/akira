@@ -1525,7 +1525,7 @@ class Engine:
         from trade_quality_gate import evaluate,owned_outcomes
         evidence=evaluate(plan,self.planner.caches[plan.symbol].frames,
             owned_outcomes(self.g) if live else self._confirmed_outcomes,self.g.clock(),
-            strict=self.cfg['execution'].get('require_primary_structural_engine',True),config=self.cfg)
+            strict=self.cfg['execution'].get('require_primary_structural_engine',True),config=self.cfg,review_reentry=True)
         safety=self.entry_safety(live=live)
         if not safety['allowed']:
             evidence.update(allowed=False,reason=safety['reason'])

@@ -69,7 +69,7 @@ def owned_outcomes(g):
             out[str(pid)].update(pnl=r['pnl'],net=r['pnl'],deal_ids=r['deal_ids'])
     return sorted(out.values(),key=lambda r:(num(r.get('closed_at')),str(r.get('position_id'))))
 
-def evaluate(plan,frames,outcomes,now,strict=True,config=None):
+def evaluate(plan,frames,outcomes,now,strict=True,config=None,review_reentry=False):
     side=int(value(plan,'side',0));symbol=value(plan,'symbol');checks=[]
     def check(name,ok,reason):checks.append({'name':name,'passed':bool(ok),'reason':reason});return bool(ok)
     recent=[r for r in outcomes if r.get('symbol')==symbol and int(r.get('side',0))==side
@@ -92,6 +92,24 @@ def evaluate(plan,frames,outcomes,now,strict=True,config=None):
         closed=num(value(last_bar,'time'))+900<=now+2
         new=closed and num(value(last_bar,'time'))>=num(last.get('closed_at',last.get('exit_time')))
         check('Estructura nueva tras pérdida',new,'Esperando una vela M15 completa posterior al cierre perdedor #'+str(last.get('position_id'))+'. Se conservan SL/TP de posiciones y órdenes existentes.')
+        # A new LIMIT of the same losing family needs a fresh rejection when
+        # the higher timeframe is still moving against the proposed side.
+        if (review_reentry and value(plan,'kind')=='LIMIT' and last.get('strategy_id')==family(plan)
+                and side*num(value(frames.get('H4'),'trend'))<0):
+            m5=frames.get('M5')
+            small=value(m5,'bars',()) or ()
+            exit_time=num(last.get('closed_at',last.get('exit_time')))
+            recovered=False
+            if len(small)>=2:
+                previous,current=small[-2:]
+                stamp=num(value(current,'time'))
+                extreme=value(previous,'high' if side==1 else 'low')
+                body=side*(num(value(current,'close'))-num(value(current,'open')))
+                recovered=(stamp>=exit_time and 0<=now-(stamp+300)<=300
+                    and num(value(previous,'time'))==stamp-300 and side*num(value(m5,'trend'))>0
+                    and body>=num(value(m5,'atr'))*.2>0 and side*(num(value(current,'close'))-num(extreme))>0)
+            check('Reentrada LIMIT con H4 contrario',recovered,
+                  'La última LIMIT de esta familia y dirección cerró con pérdida. H4 sigue en contra. Se necesita un cierre M5 posterior con impulso a favor y ruptura del extremo de la vela anterior.')
         streak=0
         for row in reversed(recent):
             if num(row.get('pnl',row.get('net')))>=0:break

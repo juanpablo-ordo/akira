@@ -61,6 +61,26 @@ class ConfirmedControls(unittest.TestCase):
         self.assertIn('Cambió',self.control.reply(self.owner,'confirmo la acción','c'))
         self.owner.bridge.request.assert_not_called()
 
+class LosingLimitReentry(unittest.TestCase):
+    def test_countertrend_gold_reentry_waits_for_new_directional_close(self):
+        from trade_quality_gate import evaluate
+        loss={'symbol':'XAUUSDm','side':-1,'pnl':-13.81,'closed_at':600,'position_id':'first','strategy_id':'PENDIENTE_RETROCESO'}
+        plan={'symbol':'XAUUSDm','side':-1,'lane':'PENDING','kind':'LIMIT','entry':3623.467,'sl':3639.477}
+        previous={'time':1500,'open':3627,'high':3630,'low':3621,'close':3625}
+        current={'time':1800,'open':3624,'high':3626,'low':3618,'close':3620}
+        m5={'trend':.2,'atr':4,'bars':[previous,current]}
+        frames={'M5':m5,'H4':{'trend':.3},'M15':{'bars':[{'time':900}]}}
+        def check(symbol='XAUUSDm'):
+            result=evaluate({**plan,'symbol':symbol},frames,[loss],2100,strict=False,review_reentry=True)
+            return [c['passed'] for c in result['checks'] if c['name']=='Reentrada LIMIT con H4 contrario']
+        self.assertEqual(check(),[False])
+        self.assertEqual(check('BTCUSDm'),[])
+        m5['trend']=-.2
+        self.assertEqual(check(),[True])
+        current['time']=2100
+        self.assertEqual(check(),[False])
+
+
 class DuplexAudio(unittest.TestCase):
     def test_delayed_attenuated_echo_and_independent_near_speech(self):
         import numpy as np
