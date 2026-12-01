@@ -18,14 +18,26 @@ from selection_evidence import SelectorEvidence,candidate_features,FEATURE_VERSI
 class PendingPlanner:
     def __init__(self,g,cfg,log,learner):
         self.g,self.cfg,self.log,self.learner=g,cfg,log,learner
-        self.caches={s:MarketCache(g.api,s,log,cfg) for s,on in cfg['symbols'].items() if on}
-        self.tapes={s:MarketTape() for s in self.caches}
+        self.caches={};self.tapes={}
         self.flow={};self.broker_book={};self.research_context={}
-        self.opportunity_ledgers={s:SimpleNamespace(seen=set(),counts=Counter()) for s in self.caches}
+        self.opportunity_ledgers={}
         self.pending_filter_stats={};self.pending_filter_reasons={};self.pending_candidate_audit={}
         self.pending_cached_candidates={};self.final_edge=PendingEdge(cfg)
         self.selection_evidence=SelectorEvidence()
         self.selection_summary=self.selection_evidence.summary()
+        for symbol,on in cfg['symbols'].items():
+            if on:self.start_symbol(symbol)
+
+    def start_symbol(self,symbol):
+        self.caches[symbol]=MarketCache(self.g.api,symbol,self.log,self.cfg)
+        self.tapes[symbol]=MarketTape()
+        self.opportunity_ledgers[symbol]=SimpleNamespace(seen=set(),counts=Counter())
+        return self.caches[symbol]
+
+    def stop_symbol(self,symbol):
+        for state in (self.caches,self.tapes,self.opportunity_ledgers,self.flow,self.broker_book,
+                      self.pending_filter_stats,self.pending_filter_reasons,self.pending_candidate_audit,self.pending_cached_candidates):
+            state.pop(symbol,None)
     def recent_pending_performance(self,symbol,now=None):
         return self.learner.metrics(symbol)
 

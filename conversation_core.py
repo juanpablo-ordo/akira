@@ -6,6 +6,18 @@ prompt, bounded dialogue memory and an observable request lifecycle.
 from __future__ import annotations
 import json,re,threading,time,unicodedata
 
+PERSONALITY_PROMPTS={
+    'balanced':'Usa un tono sereno, cálido y directo.',
+    'professional':'Usa un tono profesional, preciso y conciso.',
+    'friendly':'Usa un tono cercano y atento, con empatía cuando corresponda.',
+    'playful':'Usa un tono animado y humor breve cuando encaje con la conversación.',
+}
+
+def personality_prompt(config):
+    profile=(config.get('studio') or {}).get('personality','balanced')
+    if profile=='balanced':return PERSONALITY_PROMPTS['balanced']
+    return PERSONALITY_PROMPTS[profile]+' Explica operaciones, pérdidas y riesgos con lenguaje sobrio.'
+
 
 def folded(text):
     value=unicodedata.normalize('NFKD',str(text or '').casefold())

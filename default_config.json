@@ -535,6 +535,7 @@
     "language_voice_in": "auto",
     "language_voice_out": "es",
     "save_call_transcripts": false,
+    "personality": "balanced",
     "translate_input": false,
     "translate_output": false,
     "theme": "AKIRA Original",

@@ -24,8 +24,8 @@ class Engine:
         self.g,self.cfg,self.log,self.context=g,cfg,log,context
         self.learner=PendingLearner(g);self.planner=PendingPlanner(g,cfg,log,self.learner)
         self.positions=PositionManager(g,self.planner)
-        self.analysis=ThreadPoolExecutor(max_workers=2,thread_name_prefix='AkiraIndicators')
-        for c in self.planner.caches.values():c.analysis_executor=self.analysis
+        self.indicator_workers={}
+        for cache in self.planner.caches.values():self.start_indicator_worker(cache)
         self.confirmations={};self.candidates={};self.status={};self.lifecycle={};self.paused=False
         self.initialized=False;self.cycle=0;self.started={};self.last_scan={};self.last_checked={};self.duration_ms=0.0
         self.dom_subscribed=set();self.dom_retry={};self.first_requests={};self.allocation_reasons={}
@@ -62,10 +62,32 @@ class Engine:
 
     def close(self):
         # Existing broker SL/TP and pending orders survive application shutdown.
-        self.analysis.shutdown(wait=False,cancel_futures=True)
+        for executor in self.indicator_workers.values():executor.shutdown(wait=False,cancel_futures=True)
         for s in self.dom_subscribed:
             try:self.g.api.market_book_release(s)
             except (AttributeError,RuntimeError):pass
+
+    def start_indicator_worker(self,cache):
+        executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='AkiraIndicators-'+cache.symbol)
+        self.indicator_workers[cache.symbol]=executor
+        cache.analysis_executor=executor
+
+    def sync_symbols(self,active):
+        for symbol in set(self.planner.caches)-active:
+            self.indicator_workers.pop(symbol).shutdown(wait=False,cancel_futures=True)
+            self.planner.stop_symbol(symbol)
+            if symbol in self.dom_subscribed:
+                self.dom_subscribed.discard(symbol)
+                try:self.g.api.market_book_release(symbol)
+                except (AttributeError,RuntimeError):pass
+            for state in (self.candidates,self.status,self.runner_views,self.quotes,self.last_scan,
+                          self.preopen_plans,self.pending_cycles,self.allocation_checks,self.allocation_reasons,
+                          self.execution_review_expected,self.entry_checks,self.broker_sessions.states):
+                state.pop(symbol,None)
+        for symbol in self.cfg['symbols']:
+            if symbol in active and symbol not in self.planner.caches:
+                self.start_indicator_worker(self.planner.start_symbol(symbol))
+                self.status[symbol]={'state':'CARGANDO','detail':'Recuperando cotización y velas para el perfil activado.'}
 
     def update_book(self,symbol):
         api=self.g.api;now=self.g.clock()
@@ -975,6 +997,12 @@ class Engine:
         self.planner.research_context=self.read_context()
         self.observe_market_events(now)
         symbols=list(self.planner.caches)
+        for symbol,enabled in self.cfg['symbols'].items():
+            if enabled:continue
+            positions=sum(p.symbol==symbol for p in snap.positions)
+            pending=sum(o.symbol==symbol for o in snap.orders)
+            self.status[symbol]={'state':'DESACTIVADO','detail':
+                f'Análisis y nuevas entradas desactivadas. MT5 conserva {positions} posiciones y {pending} pendientes.'}
         # Rotate first priority so one symbol cannot consume every available turn.
         shift=self.cycle%max(1,len(symbols));symbols=symbols[shift:]+symbols[:shift]
         for symbol in symbols:
@@ -1170,7 +1198,13 @@ class Engine:
             from settings_effects import validate_form,changes
             revision=int(cmd.get('settings_revision') or 0)
             if revision and revision<=getattr(self,'settings_revision',0):return {'ok':False,'settings_applied':False,'stale_settings':True,'error':'Se descartó una solicitud de ajustes anterior a la última ya aplicada.'}
-            saved=validate_form(cmd['config']);rows=changes(self.cfg,saved);self.cfg.update(saved)
+            saved=validate_form(cmd['config']);rows=changes(self.cfg,saved)
+            active={symbol for symbol,enabled in saved['symbols'].items() if enabled}
+            for symbol in active-self.planner.caches.keys():
+                if not self.g.api.symbol_select(symbol,True):
+                    return {'ok':False,'settings_applied':False,'error':'MT5 no habilitó '+symbol+'. Revisa el símbolo en Observación del mercado.'}
+            self.cfg.update(saved)
+            self.sync_symbols(active)
             self.settings_revision=max(revision,getattr(self,'settings_revision',0)+1)
             import hashlib,json
             self.configuration={'revision':self.settings_revision,'applied_at':self.g.clock(),'digest':hashlib.sha256(json.dumps(saved,sort_keys=True).encode()).hexdigest(),'changed_paths':[r['path'] for r in rows]}

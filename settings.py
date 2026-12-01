@@ -125,6 +125,9 @@ def load_config(path):
         raise ValueError('Configuración de cierre o inicio de Windows inválida')
     if type(cfg['studio']['save_call_transcripts']) is not bool:
         raise ValueError('El historial de llamadas debe estar activado o desactivado')
+    from conversation_core import PERSONALITY_PROMPTS
+    if not isinstance(cfg['studio']['personality'],str) or cfg['studio']['personality'] not in PERSONALITY_PROMPTS:
+        raise ValueError('Selecciona un estilo de conversación válido')
     if type(cfg['desktop'].get('adaptive_resources',True)) is not bool:raise ValueError('El ajuste automático de recursos debe estar activado o desactivado')
     if cfg['desktop'].get('low_resource_mode','auto') not in ('auto','ultra','off'):raise ValueError('Perfil para equipos limitados inválido')
     if type(cfg.get('follow_terminal_account',True)) is not bool:raise ValueError('La adaptación de cuenta debe estar activada o desactivada')
@@ -441,7 +444,7 @@ def load_config(path):
     if not .25 <= cfg['runner']['loss_budget_trades'] <= 3:raise ValueError('Presupuesto de pérdidas runner debe ser 0.25 a 3 límites por operación')
     for key in ('preserve_pending_orders','allow_size_boost'):
         if type(cfg['runner'][key]) is not bool:raise ValueError('runner.'+key+' debe ser booleano')
-    if not cfg['symbols'] or not any(cfg['symbols'].values()):raise ValueError('Activa BTC y/o XAU')
+    if not cfg['symbols']:raise ValueError('Configura los símbolos de BTC u oro que ofrece MT5')
     for s,on in cfg['symbols'].items():
         if not isinstance(s,str) or not s.upper().startswith(('BTC','XAU')) or type(on) is not bool:raise ValueError('Solo símbolos BTC/XAU de MT5 y true/false')
     if int(cfg['expected_login'])!=cfg['expected_login']:raise ValueError('expected_login debe ser entero')

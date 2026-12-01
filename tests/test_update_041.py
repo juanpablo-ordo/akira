@@ -77,6 +77,29 @@ class LibraryUpdate(unittest.TestCase):
 
 
 class IndependentRisk(PendingCase,unittest.TestCase):
+    def test_symbol_state_switches_in_place_and_keeps_protection_running(self):
+        from engine import Engine
+        self.cfg['mode']='observe'
+        engine=Engine(self.g,self.cfg,self.g.log)
+        self.addCleanup(engine.close)
+        btc=engine.planner.caches['BTCUSDm']
+        gold=engine.planner.caches['XAUUSDm']
+        self.assertIsNot(btc.analysis_executor,gold.analysis_executor)
+        for index,(enabled,disabled) in enumerate((({'BTCUSDm'},{'XAUUSDm'}),(set(),{'BTCUSDm','XAUUSDm'}),
+                 ({'XAUUSDm'},{'BTCUSDm'}),({'BTCUSDm','XAUUSDm'},set())),1):
+            config=copy.deepcopy(self.cfg)
+            config['symbols']={symbol:symbol in enabled for symbol in self.cfg['symbols']}
+            ack=engine.handle_command({'action':'apply_settings','config':config,'settings_revision':index})
+            self.assertTrue(ack['settings_applied'])
+            self.assertEqual(set(engine.planner.caches),enabled)
+            if index==1:self.assertIs(engine.planner.caches['BTCUSDm'],btc)
+            with patch.object(engine.positions,'step') as protect:
+                view=engine.step()
+            protect.assert_called_once()
+            self.assertTrue(all(view['status'][symbol]['state']=='DESACTIVADO' for symbol in disabled))
+            self.assertTrue(disabled.isdisjoint(view['candidates']))
+        self.assertFalse(self.api.sent)
+
     def test_save_keeps_btc_and_gold_profiles_independent(self):
         config=load_config(DEFAULT)
         config['instrument_risk']['BTCUSDm'].update(risk_mode='percent',risk_value=1.5)

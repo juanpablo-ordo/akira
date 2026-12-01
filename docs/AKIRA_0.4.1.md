@@ -20,12 +20,14 @@ En **Ajustes → Aplicación** puedes elegir cerrar por completo o continuar en 
 
 La aplicación ofrece guardar localmente el texto de las llamadas. La opción está desactivada inicialmente. Al activarla, las siguientes llamadas pueden conservar hasta 500 turnos durante 30 días. En **Historial de llamadas** se pueden leer y borrar las transcripciones. El audio se procesa para la llamada y no se guarda como grabación.
 
+**Estilo de conversación** permite elegir un tono equilibrado, profesional, amigable o divertido para respuestas del chat y la llamada. Los controles de operación y las cifras confirmadas conservan su redacción directa.
+
 ## Trazabilidad de la especificación del 30 de noviembre
 
 | Requisito | Alcance y evidencia |
 |---|---|
 | R-01 y R-03 | Simulación confirma el rechazo de $38 y $51.05 con $25, persistencia independiente y validación con el perfil vigente. Queda comparar con los términos de un bróker concreto en demo. |
-| R-02 | Estado y fallos por instrumento, protección antes de nuevas entradas y un actor compartido para ejecutar. Queda separar completamente los ciclos de análisis y verificar las cuatro combinaciones en MT5. |
+| R-02 | Cada instrumento activo tiene su trabajador de indicadores y su estado. La simulación recorre las cuatro combinaciones sin reiniciar el actor y confirma que la protección sigue llamándose. El actor único coordina la ejecución y las consultas a MT5. Queda medir el aislamiento con un bróker en demo. |
 | R-04 y R-05 | Se exponen diagnóstico y niveles de candidatas, versión y estrategia por instrumento. Se vuelve a validar al enviar. Queda medir la propagación de cambios en Windows conectado. |
 | R-06 | Pruebas de la ruptura y el retest, selección por instrumento y vencimiento M30. Quedan la validación en demo y la evaluación fuera de muestra. |
 | R-07 | Espera hasta la primera vela M15 completa después de una pérdida confirmada de la tesis, mediante el historial conciliado del motor. Queda aceptar con reinicio y cambios de sesión en MT5. |

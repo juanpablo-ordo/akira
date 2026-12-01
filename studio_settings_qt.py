@@ -250,6 +250,8 @@ class SettingsPanel(QWidget):
         self.translation_status=label('','muted');self.translation_status.setWordWrap(True);card.body.addWidget(self.translation_status)
         self.add_button(card,'BUSCAR IDIOMAS',self.choose_language)
         card=self.card(2,'IA LOCAL Y CONVERSACIÓN','chat')
+        self.field(card,'studio.personality','Estilo de conversación',
+                   [('balanced','Equilibrado'),('professional','Profesional'),('friendly','Amigable'),('playful','Divertido')])
         self.field(card,'assistant.preload','Precargar y comprobar el modelo local al iniciar')
         for key,title in [('prepare','Preparación local'),('conversation','Generación conversacional'),('sources','Consulta de herramientas'),('deep_research','Investigación profunda'),('trade_review','Revisión de operaciones')]:self.field(card,'assistant.'+key+'_timeout_seconds',title+' (segundos)',limits=(1,900))
         self.add_button(card,'COMPROBAR PROVEEDOR SELECCIONADO',self.controller.check_ai_provider)

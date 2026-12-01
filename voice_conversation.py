@@ -120,7 +120,7 @@ class CallConversation:
                        'preopen_plans':{s:{k:r['preopen_plan'].get(k) for k in ('state','prepared_at','next_open','detail','missing')}
                            for s,r in view.get('symbols',{}).items() if r.get('preopen_plan')}}
                 evidence={'memories':memories,'library':recalled,'state':state}
-                from conversation_core import needs_research
+                from conversation_core import needs_research,personality_prompt
                 web_rows=[]
                 research_query=call_research_query(text,self.history)
                 if (needs_research(text) or research_query!=text) and not cancel.is_set():
@@ -146,7 +146,7 @@ class CallConversation:
                 prompt=('Eres AKIRA en una llamada de voz privada. Utiliza el siguiente idioma para responder: '+
                     language_instruction+
                     ', en una o dos frases breves; amplía solo si lo piden. Sin Markdown ni enlaces hablados. '
-                    'Tienes una personalidad cercana, despierta y directa; usa humor breve cuando encaje. '
+                    +personality_prompt(cfg)+' '
                     'Responde a lo que acaba de decir la persona y enlaza con lo anterior, sin repetir saludos. '
                     'Mantén el contexto de esta llamada. No repitas ni transcribas lo que escuchaste. '
                     'No envías órdenes desde esta llamada. No afirmes haber ejecutado acciones. '

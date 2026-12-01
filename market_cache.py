@@ -25,6 +25,7 @@ class MarketCache:
         self.analysis_future=None
         self.analysis_name=None
         self.analysis_signature=()
+        self.analysis_rules=None
         self.recovery=CandleGapRecovery()
 
     def open_rates(self,name,tf,count,now):
@@ -50,11 +51,12 @@ class MarketCache:
         try:
             current,setups,rejections=future.result()
             signature=tuple((k,f.bars[-1].time) for k,f in self.frames.items() if k!=name)
+            rules=symbol_strategy(self.cfg,self.symbol)
             self.frames[name]=current
-            if signature!=self.analysis_signature:
+            if signature!=self.analysis_signature or rules!=self.analysis_rules:
                 # Si warmup/otra revisión añadió H4/D1 mientras este cálculo
                 # estaba en vuelo, no publicar setups hechos con un mapa viejo.
-                setups,rejections=build_setups(self.frames,symbol_strategy(self.cfg,self.symbol))
+                setups,rejections=build_setups(self.frames,rules)
             self.setups,self.rejections=setups,rejections
             self.errors.pop(name,None)
         except (ValueError,TypeError,KeyError,IndexError) as exc:
@@ -135,9 +137,10 @@ class MarketCache:
             if self.analysis_executor is not None:
                 self.analysis_name=name
                 self.analysis_signature=tuple((k,f.bars[-1].time) for k,f in self.frames.items() if k!=name)
+                self.analysis_rules=symbol_strategy(self.cfg,self.symbol)
                 self.analysis_future=self.analysis_executor.submit(
                     _compute_frame_and_setups,name,self.bars(rows),dict(self.frames),
-                    symbol_strategy(self.cfg,self.symbol))
+                    self.analysis_rules)
             else:
                 self.frames[name]=frame(name,self.bars(rows))
                 self.errors.pop(name,None)
