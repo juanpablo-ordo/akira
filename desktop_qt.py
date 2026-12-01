@@ -1991,7 +1991,7 @@ class StudioWindow(QMainWindow):
             view=self.controller.view
             positions=len(view.get('positions') or ());orders=len(view.get('orders') or ())
             if positions or orders or view.get('unconfirmed'):
-                body=(f'MT5 muestra {positions} posiciones y {orders} pendientes. Seguirán en el bróker. '
+                body=(f'MT5 mantiene posiciones ({positions}) y órdenes pendientes ({orders}) en el bróker. '
                       'La gestión automática de AKIRA quedará detenida hasta volver a abrirlo. ¿Cerrar completamente?')
                 if not self.confirm('Cerrar AKIRA',body):event.ignore();return
         if getattr(self,'_tray',None):self._tray.hide()

@@ -80,8 +80,15 @@ def run_check():
                 checks['laptop_model_has_one_thread_small_context_and_no_gpu']=value('--threads')=='1' and value('--ctx-size')=='2048' and value('--n-gpu-layers')=='0'
                 checks['one_actor_owns_mt5']=bool(calls) and set(calls)=={controller.actor.ident}
                 checks['no_broker_orders_sent']=not api.sent
+                with patch.object(window,'confirm',return_value=False) as confirm:
+                    window.close()
+                    checks['closing_warns_about_broker_orders']=(
+                        confirm.call_count==1 and 'pendientes (1)' in confirm.call_args.args[1]
+                        and window.isVisible() and not controller.closed)
         finally:
-            if window:window.close();app.processEvents()
+            if window:
+                with patch.object(window,'confirm',return_value=True):window.close()
+                app.processEvents()
             if controller and controller.actor:controller.actor.join(8)
         checks['actor_stops_cleanly']=controller is not None and not controller.actor.is_alive()
         if not all(checks.values()):raise RuntimeError('Risk/resource checks failed: '+str(checks))
