@@ -2,7 +2,7 @@
 from dataclasses import replace
 from functools import lru_cache
 import math
-from trade_quality_gate import family
+from trade_quality_gate import family,value
 
 ADAPTIVE='AKIRA_ADAPTATIVA'
 M30='RUNNER_M30'
@@ -23,7 +23,7 @@ def variants():
 def known(choice):return choice in (ADAPTIVE,M30,COMBINED,*FAMILIES) or choice in variants()
 
 def allows(plan,cfg):
-    choice=selected(cfg,plan.symbol)
+    choice=selected(cfg,value(plan,'symbol'))
     if not known(choice):return False
     plan_family=family(plan)
     if choice==COMBINED:return True
@@ -39,7 +39,7 @@ def tag(plan,cfg):
 
 def variant_decision(plan,cfg,frames):
     """Refine an existing validated technical proposal; never synthesize live levels."""
-    d=variants().get(selected(cfg,plan.symbol))
+    d=variants().get(selected(cfg,value(plan,'symbol')))
     if not d:return True,''
     def get(obj,key,default=None):
         return obj.get(key,default) if isinstance(obj,dict) else getattr(obj,key,default)
