@@ -62,6 +62,18 @@ class LibraryUpdate(unittest.TestCase):
         self.assertEqual([call.args[0] for call in reader.call_args_list],[primary,mirror])
         self.assertEqual(KnowledgeStore(self.root).passages('jazz')[0]['url'],mirror)
 
+    def test_literature_and_history_have_independent_alternatives_through_access_errors(self):
+        for index,term in ((5,'Quijote'),(8,'Independence')):
+            first,second,third=REFERENCE_PAGES[index]
+            blocked=[HTTPError(url,403,'Forbidden',{},None) for url in (first,second)]
+            page={'url':third,'title':term,'body':(term+' · Texto de referencia atribuido. ')*35,'fetched':time.time()}
+            with self.subTest(term=term),patch('reference_library.read_web',side_effect=[*blocked,page]) as read:
+                row=update_reference(self.root,CATALOG[index][1])
+                self.assertEqual([c.args[0] for c in read.call_args_list],[first,second,third])
+                self.assertEqual(row['resolved_url'],third)
+                self.assertTrue(row['fallback'])
+                self.assertEqual(KnowledgeStore(self.root).passages(term)[0]['url'],third)
+
     def test_recent_legacy_landing_page_is_revisited_without_losing_its_text(self):
         now=time.time()
         ref=CATALOG[0]
