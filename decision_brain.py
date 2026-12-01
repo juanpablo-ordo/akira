@@ -18,7 +18,7 @@ def target_symbol(message):
 
 def simple_order_request(message):
     text=folded(message).strip(' ¿?!¡.')
-    if not re.fullmatch(r'(?:akira[, ]+)?(?:mete|pon|coloca|abre|envia)\s+una\s+orden(?:\s+(?:de|en|para)\s+(?:oro|gold|xau\w*|btc\w*|bitcoin))?',text):
+    if not re.fullmatch(r'(?:akira[, ]+)?(?:mete|pon|coloca|abre|envia)\s+una\s+orden(?:\s+(?:de|en|para)\s+(?:oro|gold|xau\w*|btc\w*|bitcoin))?(?:\s+ahora)?',text):
         return None
     return target_symbol(text)
 

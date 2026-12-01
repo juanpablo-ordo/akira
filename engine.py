@@ -725,7 +725,7 @@ class Engine:
                 currency=str(getattr(finish.account,'currency',''))
                 origin='propuestas descartadas por presupuesto' if not plans else 'candidatas evaluadas'
                 detail=(f"{len(plans)} candidatas disponibles; menor riesgo de {origin}: {cheapest:.2f} {currency}. "
-                        f"Presupuesto efectivo por orden: {available:.2f} {currency}. "
+                        f"El presupuesto disponible por orden es {available:.2f} {currency}. "
                         f"Diferencia: {max(0.,cheapest-available):.2f} {currency}. Se conserva el SL estructural.")
         row={'accepted':bool(sent or changed),'sent':sent,'changed':changed,'attempts':attempts,
              'levels':levels,'unconfirmed':unresolved,'state':state,'detail':detail}

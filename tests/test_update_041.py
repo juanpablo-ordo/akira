@@ -62,6 +62,19 @@ class LibraryUpdate(unittest.TestCase):
         self.assertEqual([call.args[0] for call in reader.call_args_list],[primary,mirror])
         self.assertEqual(KnowledgeStore(self.root).passages('jazz')[0]['url'],mirror)
 
+    def test_recent_legacy_landing_page_is_revisited_without_losing_its_text(self):
+        now=time.time()
+        ref=CATALOG[0]
+        store=KnowledgeStore(self.root)
+        store.put({'url':ref[1],'kind':'reference_web','status':'read','body':'Texto previo','fetched':now})
+        fetch=Mock(side_effect=TimeoutError('temporary'))
+        updater=KnowledgeUpdater({'knowledge':{'automatic_cache':False}},self.root,clock=lambda:now,fetch=fetch)
+        self.addCleanup(updater.close)
+        with patch('knowledge_update.CATALOG',[ref]):updater.tick()
+        fetch.assert_called_once_with(self.root,ref[1])
+        self.assertEqual(store.get(ref[1])['body'],'Texto previo')
+        self.assertTrue(updater.read()['sources'][0]['cached_content'])
+
 
 class IndependentRisk(PendingCase,unittest.TestCase):
     def test_save_keeps_btc_and_gold_profiles_independent(self):

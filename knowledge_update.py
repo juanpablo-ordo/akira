@@ -41,10 +41,16 @@ class KnowledgeUpdater:
         self.inflight={url:future for url,future in self.inflight.items() if not future.done()}
         for name,url,desc in CATALOG:
             old=store.get(url)
-            if old and now-float(old['fetched'])<interval:rows.append({'name':name,'url':url,'state':'EN CACHÉ','fetched':old['fetched']})
+            fresh=old and now-float(old['fetched'])<interval
+            # Revisit the old catalog landing pages once on upgrade, even when
+            # their last read is recent. Keep their text until retrieval succeeds.
+            migrated=old and (old['kind']!='reference_web' or old['status']=='indexed')
+            if fresh and migrated:
+                self.retries.pop(url,None)
+                rows.append({'name':name,'url':url,'state':'EN CACHÉ','fetched':old['fetched'],'resolved_url':old.get('resolved_url')})
             elif self.retries.get(url,(0,0))[1]>now:
                 rows.append({'name':name,'url':url,'state':'REINTENTO PROGRAMADO','fetched':old.get('fetched') if old else None,
-                             'retry_utc':self.retries[url][1]})
+                             'cached_content':bool(old),'retry_utc':self.retries[url][1]})
             else:jobs.append((name,url))
         # A slow first wave must not starve sources which never entered a worker.
         jobs.sort(key=lambda item:self.retries.get(item[1],(0,0))[0],reverse=True)
@@ -85,7 +91,8 @@ class KnowledgeUpdater:
                     except Exception as exc:row=failed(name,url,exc)
                     rows.append(row)
                     with self.lock:self.status.update(sources=copy.deepcopy(rows),processed=len(rows))
-            except TimeoutError:pass
+            except TimeoutError:
+                pass
             for future,(name,url) in pending.items():
                 if future not in received:
                     future.cancel();rows.append(failed(name,url,TimeoutError('Tiempo de espera de biblioteca agotado')))
