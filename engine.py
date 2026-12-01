@@ -10,7 +10,7 @@ from planner import PendingPlanner
 from pending_portfolio import select_portfolio,pending_priority,pending_overlap
 from learning import PendingLearner
 from position_manager import PositionManager
-from akira_version import BUILD_ID, REPAIR_ID
+from akira_version import BUILD_ID, REPAIR_ID, release_identity
 from evolution import FEATURE_VERSION,entry_features
 from runner import runner_plan
 from decision_status import decision_status, pending_decision_trace
@@ -1151,6 +1151,11 @@ class Engine:
     def handle_command(self,cmd):
         """Se ejecuta exclusivamente en el actor MT5; el chat envía mensajes."""
         action=cmd.get('action');g=self.g
+        if 'action_account' in cmd:
+            from mt5_connection import account_identity
+            account=g.api.account_info()
+            if account is None or account_identity(account)!=tuple(cmd['action_account']) or cmd.get('action_revision')!=getattr(self,'settings_revision',0):
+                return {'ok':False,'error':'La cuenta o la configuración cambió antes de aplicar la acción.'}
         if action=='network_state':
             if type(cmd.get('online')) is not bool:return {'ok':False,'error':'Estado de conexión inválido'}
             g.network_available=cmd['online']
@@ -1267,6 +1272,10 @@ class Engine:
             o=next((o for o in g.snapshot().orders if int(o.ticket)==int(cmd.get('ticket',0))),None)
             if o is None:return {'ok':False,'error':'El ticket ya no figura como pendiente en MT5'}
             if not g.owned_order(o):return {'ok':False,'error':'La pendiente es manual/externa; no se modifica'}
+            expected=cmd.get('expected_order')
+            if expected is not None:
+                current=g.fingerprint(o,'order')
+                if any(current.get(k)!=v for k,v in expected.items()):return {'ok':False,'error':'La pendiente cambió. Revísala de nuevo.'}
             accepted=g.cancel(o,'Retirada explícita desde la interfaz');g.reconcile(g.snapshot())
             unresolved=o.symbol in g.journal.data['intents']
             return {'ok':bool(accepted and not unresolved),'unconfirmed':unresolved,'detail':'Retiro confirmado' if accepted and not unresolved else 'Retiro sin confirmación MT5'}
@@ -1433,7 +1442,7 @@ class Engine:
         applied_strategy={'name':selected(self.cfg),'version':SELECTOR_VERSION,
                           'by_symbol':{symbol:selected(self.cfg,symbol) for symbol in self.cfg['symbols']},
                           'applied_at':self.cfg.get('strategy_choice',{}).get('applied_at')}
-        view={'build':BUILD_ID,'repair_id':REPAIR_ID,'locale':copy.deepcopy(self.cfg.get('locale',{})),'configuration':copy.deepcopy(getattr(self,'configuration',{})),'strategy_applied':applied_strategy,'connected':True,'mode':self.cfg['mode'],'paused':self.paused,'network_available':getattr(self.g,'network_available',True),
+        view={'build':BUILD_ID,'repair_id':REPAIR_ID,'release':release_identity(),'locale':copy.deepcopy(self.cfg.get('locale',{})),'configuration':copy.deepcopy(getattr(self,'configuration',{})),'strategy_applied':applied_strategy,'connected':True,'mode':self.cfg['mode'],'paused':self.paused,'network_available':getattr(self.g,'network_available',True),
                 'execution_gate':effective_gate,
                 'execution_block':entry_block,'execution_allowed':effective_gate['execution_allowed'],
                 'account':account,'orders':rows,'positions':positions,'symbols':symbols,'as_of_utc':self.g.clock(),

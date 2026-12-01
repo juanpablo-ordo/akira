@@ -89,8 +89,16 @@ def closed_trades(snapshot,cutoff):
         mfe=finite(row.get('max_favorable_r'));mfe_usd=finite(row.get('max_favorable_usd'))
         capture=max(0,net)/mfe_usd if mfe_usd is not None and mfe_usd>0 else None
         review='Sin MFE registrado: no se puede juzgar si cerró demasiado pronto.' if mfe is None else 'Máximo observado desde '+stamp(row.get('tracking_started_at'))+'; no demuestra qué habría pasado después.'
-        if cause=='Stop Loss' and capture is not None and capture<.25 and mfe>=1.25:
+        if cause=='Stop Loss' and capture is not None and capture<.25 and mfe is not None and mfe>=1.25:
             review='SL ejecutado tras devolver parte del máximo observado; revisar los cambios de protección. '+review
+        last_review=row.get('last_protection_review') or {}
+        original=positive(row.get('initial_sl'))
+        live_sl=positive(last_review.get('live_sl'))
+        side=1 if ins[0]['type']==0 else -1
+        if original and live_sl and side*(original-live_sl)>1e-8:
+            review+=f' Último SL observado {live_sl}, más lejano que el inicial {original}.'
+        if row.get('protection_configuration_warning'):
+            review+=' '+str(row['protection_configuration_warning'])
         out.append({'ticket':str(key),'symbol':ins[0].get('symbol',''),'lane':lane,
             'strategy_id':plan.get('strategy_id') or lane,'operation':'close','state':'CONFIRMED_MT5',
             'side':'SELL' if ins[0]['type']==1 else 'BUY','entry_time':broker_seconds(ins[0]),
@@ -184,6 +192,13 @@ def build_report(snapshot,hours=24,report_filter=None,hide_amounts=False):
                 row[3]='Importes ocultos.'
     return model
 
+def report_version(snapshot):
+    release=snapshot.get('release') or {}
+    if release.get('version'):
+        return 'AKIRA '+str(release['version'])+' · '+str(release.get('commit') or 'Sin compilación identificada')
+    return 'Versión de entrega desconocida · '+str(snapshot.get('repair_id') or snapshot.get('build') or 'Sin identificación')
+
+
 def _build_report(snapshot,hours=24,report_filter=None):
     snapshot=redact_snapshot(snapshot);as_of=finite(snapshot.get('as_of_utc'),finite(snapshot.get('updated'),0))
     scope=snapshot.get('pending_decision_scope')
@@ -216,7 +231,7 @@ def _build_report(snapshot,hours=24,report_filter=None):
     if covered is not None and cutoff<covered:warnings.append('El período comienza antes del historial disponible de MT5.')
     if finite(account.get('equity')) is None:warnings.append('Patrimonio no disponible: el límite de riesgo no se interpreta como saldo.')
     pendings=[];seen=set();runners=[];decisions=[];overview=[];times=pending_times(snapshot)
-    summary=[['Cuenta','Hora de la captura',stamp(as_of),__import__('locale_time').current_locale().timezone],['Cuenta','Versión',snapshot.get('repair_id') or snapshot.get('build','No registrada'),'Versión del motor que produjo los datos'],
+    summary=[['Cuenta','Hora de la captura',stamp(as_of),__import__('locale_time').current_locale().timezone],['Cuenta','Versión',report_version(snapshot),'Versión del motor que produjo los datos'],
         ['Cuenta','Patrimonio USD',finite(account.get('equity')),'Dato MT5; ausente no significa cero'],
         ['Riesgo','Límite conjunto USD',finite(ledger.get('cap_usd')),'Compartido entre BTC, oro y operaciones manuales'],
         ['Riesgo','Reservado USD',finite(ledger.get('reserved_usd')),'Suma de posiciones, pendientes y solicitudes sin confirmar'],
@@ -431,7 +446,7 @@ def _build_report(snapshot,hours=24,report_filter=None):
     for row in summary:
         row[1]=row[1].replace(' USD', ' '+currency)
     zone=current_locale()
-    return {'schema':1,'build':snapshot.get('build'),'repair_id':snapshot.get('repair_id'),'as_of_utc':as_of,'local_time':stamp(as_of),'hours':hours,
+    return {'schema':1,'release':snapshot.get('release'),'build':snapshot.get('build'),'repair_id':snapshot.get('repair_id'),'as_of_utc':as_of,'local_time':stamp(as_of),'hours':hours,
         'start_utc':cutoff,'end_utc':end,'currency':currency,'zone':zone.timezone,
         'date_format':zone.date_format,'time_format':zone.time_format,
         'overview':overview,'warnings':warnings,'pendings':selected_pendings,'closed':closed,'snapshot':snapshot,'verifications':verifications,
@@ -494,7 +509,7 @@ def write_pdf(model,path):
             ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#F3F6F9')]),('LINEBELOW',(0,0),(-1,0),.6,colors.HexColor('#92ADBC')),
             ('LEFTPADDING',(0,0),(-1,-1),6),('RIGHTPADDING',(0,0),(-1,-1),6),('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
         return t
-    version=model.get('repair_id') or model.get('build') or 'Versión no registrada'
+    version=report_version(model)
     story=[Paragraph('AKIRA · INFORME OPERATIVO',styles['Title']),paragraph(model['local_time']+' · '+local.timezone+' · '+str(version))]
     story.extend(paragraph(x) for x in model['overview']);story.extend(paragraph('Revisar: '+x) for x in model['warnings'])
     story.append(Paragraph('Cuenta y capacidad',styles['Heading2']))
@@ -615,7 +630,7 @@ def write_excel(model,path,template=None):
                     if r.get('r')=='3':
                         for c in list(r):r.remove(c)
                         c=ET.SubElement(r,'{'+NS+'}c',{'r':'A3','t':'inlineStr'})
-                        ET.SubElement(ET.SubElement(c,'{'+NS+'}is'),'{'+NS+'}t').text=model['local_time']+' · '+model.get('zone','America/Guatemala')+' · '+str(model.get('repair_id') or model.get('build') or '')
+                        ET.SubElement(ET.SubElement(c,'{'+NS+'}is'),'{'+NS+'}t').text=model['local_time']+' · '+model.get('zone','America/Guatemala')+' · '+report_version(model)
                 header=data.find("{"+NS+"}row[@r='5']")
                 if header is not None:
                     first=next(iter(header),None);header_style=first.get('s','0') if first is not None else '0'

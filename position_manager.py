@@ -17,6 +17,31 @@ class PositionManager:
             raise Blocked('Posición anterior sin SL ni invalidación registrada: añade protección en MT5; no inventar un corte monetario')
         return self.g.update_stop(p,original,reason='restaurar protección de posición anterior',allow_restore=True)
 
+    def restore_wider_stop(self, position, row, initial, price, side, now):
+        g = self.g
+        live = float(position.sl)
+        previous = row.get('stop_discrepancy') or {}
+        same = (previous.get('observed_sl'), previous.get('initial_sl')) == (live, initial)
+        # Retry promptly when price crosses back to the executable side.
+        reachable = side*(price-initial) > 0
+        if same and previous.get('reachable') == reachable and now-previous['checked_at'] < 5:
+            return
+        evidence = {'initial_sl': initial, 'observed_sl': live, 'checked_at': now,
+                    'reachable': reachable, 'price': price, 'state': 'OBSERVADO'}
+        row['stop_discrepancy'] = evidence
+        if not reachable:
+            evidence['state'] = 'NIVEL ORIGINAL FUERA DEL PRECIO EJECUTABLE'
+        else:
+            try:
+                sent = g.update_stop(position, initial, reason='restablecer el SL original registrado tras detectar mayor exposición')
+                evidence['state'] = 'SOLICITUD ENVIADA' if sent else 'SIN ENVÍO'
+            except Blocked as exc:
+                evidence['state'] = 'RECHAZADO'
+                evidence['reason'] = str(exc)[:250]
+        if not same or evidence['state'] != previous['state']:
+            g.log.report(position.symbol, 'PROTECCIÓN', f'Ticket {position.ticket}: SL registrado {initial:g}, observado {live:g}. {evidence["state"]}')
+            g.journal.save()
+
     def step(self,snap):
         g=self.g;now=g.clock()
         # SENTINEL/SNAPMAP OCO: si una pendiente propia se activa, retirar la
@@ -83,7 +108,11 @@ class PositionManager:
                 elif row.get('protection_configuration_warning'):
                     row.pop('protection_configuration_warning',None)
                     g.journal.save()
+                # A wider live stop increases exposure even with profit protection disabled.
+                if side*(initial-float(p.sl)) > 1e-8:
+                    self.restore_wider_stop(p, row, initial, exit, side, now)
                 if now-self.last_stats_save>=10:g.journal.save();self.last_stats_save=now
+                if p.symbol in g.journal.data['intents']:continue
                 if now-float(row.get('time',getattr(p,'time',now)))<g.cfg['management']['minimum_hold_seconds']:continue
                 if now-float(row.get('last_modify',0))<g.cfg['management']['modify_seconds']:continue
                 if structural_runner and f:

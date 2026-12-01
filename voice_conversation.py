@@ -46,6 +46,7 @@ class CallConversation:
         self.assistant=assistant;self.config=config;self.snapshot=snapshot;self.voice=voice
         self.operation=operation;self.find_voice=find_voice
         self.save_turn=save_turn
+        self.voice.on_barge_in=self.interrupt
         self.history=[];self.cancel=threading.Event();self.closed=False;self.busy=False
         self.lock=threading.Lock();self.metrics={}
         self.lifetime=threading.Event();self.preparation=None

@@ -71,6 +71,8 @@ def run_session(cfg,root,log,stop,commands,publish,preview=False):
             account=connector.connect(probe,verify_target=False,prefer_open=True)
             return {'ok':True,**connector.observed}
         before=target_signature(cfg)
+        if 'action_account' in cmd and engine is None:
+            return {'ok':False,'error':'El motor se desconectó. Vuelve a solicitar la acción.'}
         if action=='apply_settings':
             from settings_effects import validate_form
             saved=validate_form(cmd['config'])

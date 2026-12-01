@@ -30,6 +30,8 @@ class StudioController:
         self.commands=queue.Queue(maxsize=128);self.bridge=CommandBridge(self.commands)
         self.events=queue.Queue(maxsize=512);self.stop=threading.Event();self.view={};self._latest=None;self._snapshot_lock=threading.Lock();self.last_snapshot_at=0
         self._last_report_view=None
+        from assistant_controls import AssistantControls
+        self.assistant_controls=AssistantControls()
         self._settings_lock=threading.RLock();self._save_serial=0;self.log_rows=deque(maxlen=300);self._jobs=set();self._jobs_lock=threading.Lock()
         self.settings_io=ThreadPoolExecutor(max_workers=1,thread_name_prefix='AkiraPreference');self.io=ThreadPoolExecutor(max_workers=3,thread_name_prefix='AkiraStudioIO');self.chat_busy=False;self.closed=False
         self.notices=NotificationCenter(self.folder);self.network=None;self.online=None;self.last_evidence=-100
@@ -221,6 +223,15 @@ class StudioController:
             if not isinstance(meta,dict):continue
             warning=str(meta.get('protection_configuration_warning') or '')
             failed=meta.get('protection_last_error') or {}
+            discrepancy=meta.get('stop_discrepancy') or {}
+            if discrepancy:
+                state=str(discrepancy.get('state') or '')
+                original=discrepancy.get('initial_sl');live=discrepancy.get('observed_sl')
+                key=f'stop-discrepancy:{ticket}:{original}:{live}:{state}'
+                title=f'Diferencia de Stop Loss · #{ticket}'
+                body=f'Última diferencia observada entre el SL original {original} y el SL del bróker {live}. {state}.'
+                if self.notices.add_once(title,body,key,severity='warning',category='trading'):
+                    self.emit('notice',{'title':title,'body':body,'severity':'warning','financial':True})
             if warning:
                 key='protection:config:'+str(ticket)+':'+__import__('hashlib').sha256(warning.encode()).hexdigest()[:12]
                 if self.notices.add_once('Protección por configuración · #'+str(ticket),
@@ -243,7 +254,12 @@ class StudioController:
         cid=self.assistant.chats.active
         def run():
             try:
-                answer=self.assistant.reply(message,snapshot,use_cloud=bool(use_cloud))
+                answer=self.assistant_controls.reply(self,message,'chat:'+str(cid))
+                if answer is None:
+                    answer=self.assistant.reply(message,snapshot,use_cloud=bool(use_cloud))
+                else:
+                    self.assistant.chats.append('user',message,cid)
+                    self.assistant.chats.append('assistant',answer,cid)
                 self.emit('chat_reply',{'text':answer,'chat':cid,'error':bool(getattr(self.assistant,'_last_response_error','')),
                     'origin':getattr(self.assistant,'_last_response_kind','direct'),
                     'truncated':bool(getattr(self.assistant,'_last_completion',{}).get('truncated'))})
@@ -285,6 +301,9 @@ class StudioController:
         from decision_brain import fast_command,instant_review,simple_order_request,trade_result_text
         from mentor_context import diagnostic_reply,system_question
         if nonliteral_hint(text):return None
+        if getattr(self,'voice',None) and hasattr(self,'assistant_controls'):
+            answer=self.assistant_controls.reply(self,text,'call:'+str(self.voice.session_id))
+            if answer is not None:return answer
         simple=simple_order_request(text)
         if simple=='ALL':return '¿Quieres que revise una propuesta de Bitcoin o de oro?'
         if simple or is_operational(text) or system_question(text):
@@ -347,7 +366,7 @@ class StudioController:
         if not self.job('spoken_translation',translate):speak_original()
         return True
 
-    def save(self,draft,keys=None,confirmed_account=None):
+    def save(self,draft,keys=None,confirmed_account=None,action_binding=None):
         validated=validate_form(draft)
         if self._services_started and not self.preview:validated=desktop_release_config(validated)
         with self._settings_lock:
@@ -388,12 +407,16 @@ class StudioController:
                     account=self.view.get('account') or {};login,server=account_identity(account)
                     if self.preview or not self.bridge.connected or not confirmation_matches(confirmed_account,account) or merged['expected_login']!=login or merged['expected_server']!=server:
                         raise ValueError('La cuenta cambió antes de guardar. Conecta y confirma de nuevo la cuenta antes de activar la operativa.')
+                if action_binding and (not self.bridge.connected or account_identity(self.view.get('account') or {})!=action_binding['action_account']):
+                    raise ValueError('La cuenta cambió durante la confirmación.')
                 if keys:self._save_keys(keys)
                 save_config(merged,self.folder/'akira_config.json');result={'ok':True,'settings_applied':True,'local_only':not self.bridge.connected}
                 if self.bridge.connected and paths:
-                    result=self.bridge.request({'action':'apply_settings','config':merged,'changed_paths':paths,'authorized_identity':confirmed_account})
+                    result=self.bridge.request({'action':'apply_settings','config':merged,'changed_paths':paths,'authorized_identity':confirmed_account,**(action_binding or {})})
                     if not result.get('ok') and not result.get('unconfirmed'):
                         save_config(previous,self.folder/'akira_config.json');raise RuntimeError('No se aplicaron los ajustes. Se conservan los anteriores. '+str(result.get('error','')))
+                elif paths and action_binding:
+                    save_config(previous,self.folder/'akira_config.json');raise RuntimeError('La cuenta se desconectó.')
                 elif paths and self.actor and self.actor.is_alive():
                     # A disconnected actor still needs new terminal/account
                     # settings before its next attempt, without waiting on MT5

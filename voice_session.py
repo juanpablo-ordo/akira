@@ -410,6 +410,47 @@ class SpeechServer:
     except OSError:pass
   threading.Thread(target=reap,name='AkiraSpeechCleanup',daemon=True).start()
 
+class PlaybackEcho:
+ """Compare microphone blocks with recent speaker samples before accepting a turn."""
+ def __init__(self):
+  from collections import deque
+  self.blocks=deque(maxlen=16)
+  self.lock=threading.Lock()
+  self.candidate=[]
+
+ def remember(self,raw,dtype,rate,channels):
+  import numpy as np
+  samples=np.frombuffer(raw,dtype=dtype).reshape(-1,channels).mean(axis=1)
+  samples/=float(2**(np.dtype(dtype).itemsize*8-1))
+  if len(samples)<4:return
+  ref=np.interp(np.arange(0,len(samples),rate/4000),np.arange(len(samples)),samples).astype('float32')
+  with self.lock:self.blocks.append(ref)
+
+ def interruption(self,chunk):
+  import numpy as np
+  # Alignment handles device buffering and either acoustic polarity.
+  probe=chunk[::4]-chunk[::4].mean()
+  power=float(np.dot(probe,probe))
+  with self.lock:blocks=tuple(self.blocks)
+  if not blocks:return []
+  ref=np.concatenate(blocks)
+  if power < len(probe)*.018**2 or len(ref)<len(probe):
+   self.candidate.clear();return []
+  corr=np.correlate(ref,probe,'valid')
+  summed=np.r_[0.,np.cumsum(ref,dtype=np.float64)]
+  energy=np.r_[0.,np.cumsum(ref*ref,dtype=np.float64)]
+  n=len(probe)
+  windows=np.maximum(energy[n:]-energy[:-n]-(summed[n:]-summed[:-n])**2/n,1e-9)
+  explained=min(1.,float(np.max(corr*corr/windows))/power)
+  if explained>.55 or power*(1-explained)<len(probe)*.018**2:
+   self.candidate.clear();return []
+  self.candidate.append(chunk)
+  if len(self.candidate)<2:return []
+  accepted=self.candidate
+  self.candidate=[]
+  return accepted
+
+
 class VoiceSession:
  def __init__(self,root,emit,options,voice):
   self.root=Path(root);self.emit=emit;self.options=dict(options);self.voice=dict(voice);self.response_voice=None
@@ -421,6 +462,7 @@ class VoiceSession:
   self._speech_queue_lock=threading.Lock()
   self.last_error='';self._speech_pending=0
   self._input_changed=threading.Event()
+  self._echo=PlaybackEcho();self._playing_audio=threading.Event();self.on_barge_in=None
  def configure_audio(self,*,input_device,output_device,language,rate,volume,voice=None):
   previous_input=self.options.get('input_device')
   previous_language=self.options.get('language','es')
@@ -456,6 +498,8 @@ class VoiceSession:
  def submit_message(self):
   self.awaiting.set();self._revision+=1;self._drain();self.event('state',text='Procesando tu mensaje')
  def _drain(self):
+  self._barge_prefix=[]
+  self._echo.candidate=[]
   while True:
    try:self.audio.get_nowait()
    except queue.Empty:break
@@ -591,7 +635,8 @@ class VoiceSession:
    count=max(1,int(rate*.1));stream=sd.InputStream(device=device,samplerate=rate,channels=1,dtype='float32',blocksize=count)
    self.stream=stream;running=False;check_default=0.0
    while not self.stop_event.is_set() and not self._input_changed.is_set():
-    muted=self.paused.is_set() or self.awaiting.is_set() or self.speaking.is_set()
+    overlap=bool(self.options.get('streaming_call') and self.on_barge_in and self._playing_audio.is_set())
+    muted=self.paused.is_set() or ((self.awaiting.is_set() or self.speaking.is_set()) and not overlap)
     if muted:
      if running:stream.stop();running=False
      self.stop_event.wait(.05);continue
@@ -605,11 +650,24 @@ class VoiceSession:
      if audio_endpoint(sd,selected,'input')!=device:return
     data,overflow=stream.read(count)
     if overflow:self.event('state',text='Audio saturado · revisa el dispositivo')
-    if self.paused.is_set() or self.awaiting.is_set() or self.speaking.is_set():continue
+    if self.paused.is_set() or self.stop_event.is_set():continue
     chunk=data[:,0].copy()
     self.event('input_level',level=float(np.sqrt(np.mean(chunk*chunk))))
     if rate!=16000:chunk=np.interp(np.linspace(0,len(chunk)-1,1600),np.arange(len(chunk)),chunk).astype('float32')
-    try:self.audio.put_nowait(chunk)
+    if self.awaiting.is_set() or self.speaking.is_set():
+     if not overlap or not self._playing_audio.is_set():continue
+     accepted=self._echo.interruption(chunk)
+     if not accepted:continue
+     self.on_barge_in()
+     self._revision+=1;self._drain()
+     self._barge_prefix=accepted
+     self.event('state',text='Interrupción detectada · Escuchando')
+     continue
+    prefix=getattr(self,'_barge_prefix',[])
+    self._barge_prefix=[]
+    try:
+     for first in prefix:self.audio.put_nowait(first)
+     self.audio.put_nowait(chunk)
     except queue.Full:self._revision+=1;self._drain();self.event('state',text='Recuperando audio; habla en frases más cortas')
   finally:
    if stream:
@@ -666,12 +724,19 @@ class VoiceSession:
         if cancelled():break
         raw=playback_audio[offset:offset+byte_step]
         if not raw:break
+        if self.on_barge_in:
+         if not playing:
+          with self._echo.lock:self._echo.blocks.clear()
+          self._echo.candidate=[]
+         self._echo.remember(raw,dtype,output_rate,output_channels)
+         self._playing_audio.set()
         output.write(raw)
         if not playing:
          playing=True
          self.event('playback_start')
         level=float(np.sqrt(np.mean((np.frombuffer(raw,dtype=dtype).astype('float64')/float(2**(width*8-1)))**2)))
         self.event('playback_level',level=level)
+       self._playing_audio.clear()
        if cancelled() and hasattr(output,'abort'):output.abort()
    except Exception as exc:
     if not cancelled():
@@ -680,7 +745,8 @@ class VoiceSession:
      self.event('error',text=detail,stage=stage,duration_seconds=round(time.monotonic()-started,2))
    finally:
     if playing:self.event('playback_end',duration_seconds=round(time.monotonic()-started,2))
-    self.process=None;self.speaking.clear();self._drain()
+    self._playing_audio.clear();self.process=None;self.speaking.clear()
+    if not cancelled():self._drain()
     if not self._response_streaming.is_set() and not self._speech_pending:self.awaiting.clear()
     if not self.stop_event.is_set():self.event('state',text=('Micrófono silenciado' if self.paused.is_set() else 'Reanudando escucha') if self.started else 'Demostración terminada · micrófono desactivado')
   self._threads=[t for t in self._threads if t.is_alive()]
