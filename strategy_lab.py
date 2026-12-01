@@ -46,6 +46,13 @@ def measured(rows,key='pnl'):
 def definitions():
  out=[{'id':k,'name':v[0],'rules':v[1],'origin':'Motor operativo existente','mode':'OPERATIVA','version':1} for k,v in FAMILIES.items()]
  out.insert(0,{'id':'AKIRA_ADAPTATIVA','name':'Akira Adaptativa','rules':'Selector principal de las familias estructurales implementadas. Usa las reglas técnicas, contexto vigente, costes, autorización y riesgo existentes; conserva familia y versión por propuesta. Su posición en el catálogo no demuestra superioridad estadística.','origin':'Estrategia principal del producto','mode':'OPERATIVA','version':1})
+ out[1:1]=[
+  {'id':'RUNNER_M30','name':'Runner M30 · demo',
+   'rules':'Ruptura del rango de 9 velas M30, retest y confirmación con H1 alineado. Orden STOP con invalidación detrás del retest y objetivo observado. Vence después de dos velas M30; ejecución limitada a demo.',
+   'origin':'Estrategia de continuación de la sesión','mode':'DEMO','version':1},
+  {'id':'SESION_CON_M30','name':'Sesión estructural y Runner M30',
+   'rules':'Conserva las familias de Akira Adaptativa e incorpora M30 en demo, con tal de que el mapa permita la nueva tesis y el presupuesto conjunto la admita.',
+   'origin':'Combinación explícita de la sesión','mode':'OPERATIVA','version':1}]
  # Finite neighbors, fixed BEFORE seeing outcomes. Hypotheses, not a claim of
  # discovering a profitable strategy. No unrestricted model-generated code.
  for template,(name,indicators,base) in TEMPLATES.items():

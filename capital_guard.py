@@ -123,14 +123,17 @@ External exposure consumes capacity but is never cancelled here.
     for row in ledger['rows']:
         ticket=int(row.get('ticket') or 0)
         if row['kind']!='pending' or ticket not in owned:continue
+        from risk_limits import instrument_profile
+        profile=instrument_profile(gateway.cfg,row['symbol'])
         reason=''
         if entry_block:reason=entry_block
+        elif (cfg['enabled'] or profile.get('risk_mode','inherit')!='inherit') and row['risk_known'] and row['reserved_usd']>gateway.trade_cap(snapshot,row['symbol'])+1e-9:
+            reason='La pendiente supera el límite por orden actualizado.'
         elif cfg['enabled']:
             if not state['allowed']:reason=state['reason']
             elif cfg['one_position_per_symbol'] and any(p.symbol==row['symbol'] for p in snapshot.positions):
                 reason='Una posición activa ocupa este símbolo; no acumular otra entrada.'
             elif not row['risk_known']:reason='Riesgo de la pendiente no calculable.'
-            elif row['reserved_usd']>gateway.trade_cap(snapshot)+1e-9:reason='La pendiente supera el límite por orden actualizado.'
             elif sum(r['reserved_usd'] for r in ledger['rows'] if r.get('symbol')==row['symbol'])>symbol_cap(gateway.cfg,snapshot)+1e-9:
                 reason='La exposición conjunta del símbolo supera el límite de capital.'
             elif ledger['reserved_usd']>ledger['cap_usd']+1e-9:reason='El riesgo conjunto supera el presupuesto actualizado.'

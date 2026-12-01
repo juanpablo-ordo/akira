@@ -16,6 +16,12 @@ def target_symbol(message):
     gold=bool(re.search(r'\b(?:oro|gold|xau\w*)\b',text))
     return 'ALL' if btc==gold else 'BTCUSDm' if btc else 'XAUUSDm'
 
+def simple_order_request(message):
+    text=folded(message).strip(' ¿?!¡.')
+    if not re.fullmatch(r'(?:akira[, ]+)?(?:mete|pon|coloca|abre|envia)\s+una\s+orden(?:\s+(?:de|en|para)\s+(?:oro|gold|xau\w*|btc\w*|bitcoin))?',text):
+        return None
+    return target_symbol(text)
+
 
 def fast_command(message, previous='', analysis_only=False, pending_execution=False):
     text=folded(message)

@@ -1,6 +1,7 @@
 """Versioned original reference notes and user-selected document retrieval."""
 from pathlib import Path
 import hashlib,time,zipfile
+from urllib.parse import urlsplit
 from knowledge import KnowledgeStore,TextHTML,read_web
 
 CATALOG=[
@@ -17,6 +18,29 @@ CATALOG=[
  ('Economía y series','https://fred.stlouisfed.org/','Federal Reserve Bank of St. Louis'),
  ('Oro','https://www.gold.org/goldhub','World Gold Council: contexto y metodología'),
 ]
+# Keep the original IDs so an upgraded installation can reuse its saved reading.
+# Direct pages provide actual material rather than catalog navigation.
+REFERENCE_PAGES=(
+ ('https://docs.python.org/3/tutorial/','https://docs.python.org/3/library/index.html'),
+ ('https://developer.mozilla.org/es/docs/Web/JavaScript/Guide/Introduction','https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Introduction'),
+ ('https://openstax.org/books/college-physics-2e/pages/1-introduction-to-science-and-the-realm-of-physics-physical-quantities-and-units',
+  'https://openstax.org/books/college-physics-2e/pages/1-2-physical-quantities-and-units'),
+ ('https://science.nasa.gov/solar-system/','https://science.nasa.gov/universe/'),
+ ('https://www.usgs.gov/faqs/what-earthquake-and-what-causes-them-happen',
+  'https://www.usgs.gov/programs/earthquake-hazards/science'),
+ ('https://www.cervantesvirtual.com/obra-visor/el-ingenioso-hidalgo-don-quijote-de-la-mancha--0/html/',
+  'https://www.cervantesvirtual.com/portales/miguel_de_cervantes/'),
+ ('https://www.gutenberg.org/cache/epub/1342/pg1342.html',
+  'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/text/chapter-1'),
+ ('https://www.loc.gov/collections/national-jukebox/about-this-collection/',
+  'https://www.nps.gov/jazz/learn/historyculture/history_early.htm'),
+ ('https://ocean.si.edu/ocean-life','https://www.si.edu/spotlight'),
+ ('https://pubmed.ncbi.nlm.nih.gov/about/','https://www.nlm.nih.gov/medline/medline_overview.html'),
+ ('https://fred.stlouisfed.org/help/about/about-fred/what-is-fred/',
+  'https://www.stlouisfed.org/open-vault/2019/march/what-is-fred'),
+ ('https://www.gold.org/goldhub/research/relevance-of-gold-as-a-strategic-asset',
+  'https://www.gold.org/about-gold'),
+)
 NOTES=[
  ('Matemáticas: riesgo y probabilidad','La esperanza de un resultado discreto es la suma de cada resultado multiplicado por su probabilidad. La varianza mide dispersión alrededor de la media. Una proporción observada necesita denominador e intervalo de incertidumbre. Correlación no establece causalidad. Un resultado positivo en una muestra usada para ajustar un sistema no demuestra rendimiento fuera de muestra.'),
  ('Programación: diseño y pruebas','Las funciones separan entrada, transformación y salida. Una prueba útil comprueba comportamiento observable, incluidos errores y límites. El estado compartido entre hilos requiere coordinación; una interfaz debe recibir resultados por mensajes y actualizar widgets en su propio hilo. Las consultas SQL usan parámetros y las escrituras importantes usan reemplazo atómico.'),
@@ -70,10 +94,27 @@ def import_document(root,path):
  return {'name':path.name,'chunks':count,'characters':len(body),'scope':'Hasta 100 páginas / 240.000 caracteres por archivo; los fragmentos conservan origen. No es entrenamiento del modelo.'}
 
 def update_reference(root,url):
- if url not in [row[1] for row in CATALOG]:raise ValueError('Referencia fuera del catálogo')
- row=read_web(url)
- # A redirect must not turn the canonical catalog URL into a permanent cache
- # miss. Retain both requested and actually read URLs as provenance.
- row['resolved_url']=row['url'];row['url']=url
- row['topic']=next(r[0] for r in CATALOG if r[1]==url);row['kind']='reference_web';KnowledgeStore(root).put(row)
- return {'title':row['title'],'characters':len(row['body']),'fetched':row['fetched'],'scope':'Página pública consultada; no se afirma haber descargado todo el sitio'}
+ index=next((i for i,entry in enumerate(CATALOG) if entry[1]==url),None)
+ if index is None:raise ValueError('Referencia fuera del catálogo')
+ pages=REFERENCE_PAGES[index]
+ errors=[]
+ for page in pages:
+  try:
+   row=read_web(page,timeout=5,prefer_main=True)
+   expected=urlsplit(page).hostname.removeprefix('www.')
+   actual=(urlsplit(row['url']).hostname or '').removeprefix('www.')
+   if actual!=expected and not actual.endswith('.'+expected):
+    raise ValueError('Redirección fuera de la fuente editorial')
+   title=row['title'].casefold()
+   if len(row['body'].split())<35 or any(s in title for s in
+       ('access denied','just a moment','verify you are human','service unavailable','request blocked')):
+    raise ValueError('La fuente no aportó un texto de referencia legible')
+  except (OSError,ValueError) as error:
+   errors.append(error)
+   continue
+  row.update(resolved_url=row['url'],url=url,topic=CATALOG[index][0],
+             kind='reference_web',status='indexed')
+  KnowledgeStore(root).put(row)
+  return {'title':row['title'],'characters':len(row['body']),'fetched':row['fetched'],
+          'resolved_url':row['resolved_url'],'fallback':page!=pages[0]}
+ raise errors[-1]

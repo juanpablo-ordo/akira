@@ -4,9 +4,9 @@ import copy,html,json,os,re,sqlite3,sys,time
 from datetime import datetime,timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from PySide6.QtCore import Qt,QTimer,QSize,QUrl,QSettings,QSignalBlocker,QDate,QEvent,QLocale
+from PySide6.QtCore import Qt,QTimer,QSize,QUrl,QSettings,QSignalBlocker,QDate,QEvent,QLocale,QLockFile
 from PySide6.QtGui import QFont,QFontDatabase,QIcon,QDesktopServices,QColor
-from PySide6.QtWidgets import QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QStackedWidget,QSplitter,QLineEdit,QComboBox,QTextBrowser,QPlainTextEdit,QListWidget,QListWidgetItem,QTabWidget,QScrollArea,QDialog,QDialogButtonBox,QFileDialog,QMessageBox,QInputDialog,QCheckBox,QDoubleSpinBox,QFormLayout,QProgressBar,QMenu,QDateEdit
+from PySide6.QtWidgets import QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QStackedWidget,QSplitter,QLineEdit,QComboBox,QTextBrowser,QPlainTextEdit,QListWidget,QListWidgetItem,QTabWidget,QScrollArea,QDialog,QDialogButtonBox,QFileDialog,QMessageBox,QInputDialog,QCheckBox,QDoubleSpinBox,QFormLayout,QProgressBar,QMenu,QDateEdit,QSystemTrayIcon
 from studio_widgets import Card,Metric,DataTable,ActivityFeed,CandleChart,AvatarWidget,SignalWave,MicLevelWave,label,button,icon,INK,Toggle
 from studio_presenter import human,rich_text,set_document,set_plain_document,frame_html,budget_summary,risk_dashboard,plan_summary,report_html,source_abstract,market_activity,INDICATORS
 from studio_editors import ChoiceBox
@@ -596,6 +596,7 @@ class StudioWindow(QMainWindow):
             self.settings_panel.install_update_button.setEnabled(True)
             self.confirm_update_install()
         elif kind=='update_exit':
+            self._maintenance_exit=True
             self.close()
         elif kind=='privacy_reset':
             if data:
@@ -626,6 +627,10 @@ class StudioWindow(QMainWindow):
             self.cfg=self.controller.cfg;self.settings_panel.saved(data);self.settings_panel.save_button.setEnabled(True)
             self.settings_panel.message.setText('Cuenta guardada en Solo análisis. Al conectar, pulsa Activar operativa para autorizar esa cuenta.' if data['result'].get('account_confirmation_required') else 'Guardado. Los nuevos ajustes se usarán al reconectar MT5.' if data['result'].get('connection_pending') else 'Guardado y aplicado · revisión '+str((data['result'].get('configuration') or {}).get('revision','—'))+'.' if data['result'].get('settings_applied') else 'Guardado; esperando confirmación del motor.')
             paths=data.get('paths') or []
+            if 'desktop.start_with_windows' in paths and not self.controller.preview:
+                from windows_identity import configure_windows_startup
+                try:configure_windows_startup(self.cfg['desktop']['start_with_windows'],self.controller.folder)
+                except (OSError,RuntimeError) as error:self.show_error(str(error))
             if any(p.startswith('desktop.') or (p.startswith('studio.') and p!='studio.language_voice_in') for p in paths):
                 self.apply_visual(self.cfg['studio'])
             if any(p.startswith('voice.') or p=='studio.language_voice_in' for p in paths):
@@ -696,7 +701,8 @@ class StudioWindow(QMainWindow):
                 sticker.setFixedSize(110,110)
                 dialog.layout().insertWidget(1,sticker)
             else:self.information('Reparación pendiente',human(data.get('detail') or data.get('error') or 'No se confirmó la reparación. Revisa la conexión y vuelve a intentarlo.'))
-        elif kind=='knowledge':self.controller.notify('Biblioteca de conversación',str(data.get('detail') or data.get('stage') or 'Estado actualizado'))
+        elif kind=='knowledge' and data.get('stage')!='ACTUALIZANDO':
+            self.controller.notify('Biblioteca de conversación',str(data.get('detail') or data.get('stage') or 'Estado actualizado'))
         elif kind=='attachment':
             self._attachment_text=data['text'];self.chat_progress.setText('Adjunto preparado. Escribe qué quieres consultar sobre él.');self.navigate(5)
         elif kind=='cache_preview':
@@ -1560,8 +1566,39 @@ class StudioWindow(QMainWindow):
             return result
         self.controller.job('check_sources',check,'source_check')
     def refresh_knowledge(self):
-        if hasattr(self.controller,'knowledge'):self.controller.knowledge.refresh()
+        if hasattr(self.controller,'knowledge'):
+            self.controller.knowledge.refresh()
+            self.show_knowledge_status()
         else:self.information('Conocimiento','La actualización de Internet está desactivada en vista previa.')
+    def show_knowledge_status(self):
+        updater=getattr(self.controller,'knowledge',None)
+        if updater is None:
+            self.information('Biblioteca','La biblioteca de Internet está desactivada en vista previa.')
+            return
+        dialog=QDialog(self);dialog.setWindowTitle('Biblioteca de conversación');dialog.resize(680,480)
+        layout=QVBoxLayout(dialog)
+        overview=QLabel();overview.setWordWrap(True);layout.addWidget(overview)
+        detail=QPlainTextEdit();detail.setReadOnly(True);layout.addWidget(detail)
+        def render():
+            state=updater.read();total=state.get('total',0)
+            if state['state']=='ACTUALIZANDO':
+                title=f"Fuentes consultadas en esta vuelta: {state.get('processed',0)} de {total}."
+            elif total:
+                title=f"{state.get('current',0)} de {total} fuentes vigentes. {state.get('documents',0)} documentos y fragmentos guardados."
+            else:title='Esperando la próxima consulta de la biblioteca.'
+            overview.setText(title)
+            lines=[]
+            for row in state['sources']:
+                line=row['name']+' · '+row['state']
+                if row.get('cached_content'):line+=' · texto anterior disponible'
+                if row.get('detail'):line+='\n'+row['detail']
+                if row.get('retry_utc'):
+                    line+='\nReintento previsto a las '+time.strftime('%H:%M',time.localtime(row['retry_utc']))
+                lines.append(line)
+            text='\n\n'.join(lines)
+            if detail.toPlainText()!=text:detail.setPlainText(text)
+        timer=QTimer(dialog);timer.timeout.connect(render);timer.start(500)
+        render();dialog.exec();dialog.deleteLater()
     def import_youtube_session(self):
         instructions=QDialog(self);instructions.setWindowTitle(self.text('Conectar una sesión de YouTube'));instructions.resize(680,510)
         layout=QVBoxLayout(instructions);layout.addWidget(self.lbl('SESIÓN DE YOUTUBE','title'))
@@ -1604,7 +1641,7 @@ class StudioWindow(QMainWindow):
     def uninstall_app(self):
         if self.confirm('Desinstalar','Abrir el desinstalador nativo de Windows. Allí eliges si conservas tus datos.'):
             from application_management import launch_uninstaller
-            try:launch_uninstaller(self.controller.folder);self.close()
+            try:launch_uninstaller(self.controller.folder);self._maintenance_exit=True;self.close()
             except Exception as error:self.show_error(str(error))
     def about(self):
         from akira_version import BUILD_ID,REPAIR_ID
@@ -1657,7 +1694,8 @@ class StudioWindow(QMainWindow):
         self.call_text.setPlaceholderText('Aquí aparecerán lo que AKIRA entendió y su respuesta.');self.call_text.setMaximumHeight(125)
         layout.addWidget(self.call_text)
         self.voice_transcript=QLineEdit();self.voice_transcript.hide()
-        note=label('Conversación hablada. Tu micrófono no se publica ni se guarda en el chat. Pulsa Interrumpir para cortar la respuesta y volver a hablar.','muted');note.setWordWrap(True);layout.addWidget(note)
+        note=label('Pulsa Interrumpir para cortar la respuesta y volver a hablar. El audio no se guarda.','muted');note.setWordWrap(True);layout.addWidget(note)
+        self.call_privacy_status=label('','muted');self.call_privacy_status.setWordWrap(True);layout.addWidget(self.call_privacy_status)
         row=FlowLayout()
         self.call_buttons={}
         call_icons={'INICIAR LLAMADA':'phone','SILENCIAR':'mic-off',
@@ -1672,6 +1710,13 @@ class StudioWindow(QMainWindow):
     def update_call_controls(self):
         voice=self.controller.voice;active=bool(voice and not voice.stop_event.is_set())
         paused=bool(active and voice.paused.is_set())
+        if hasattr(self,'call_privacy_status'):
+            if active:
+                call=self.controller.call_conversation
+                saving=bool(call and call.save_turn and self.cfg['studio'].get('save_call_transcripts',False))
+                self.call_privacy_status.setText('Guardando texto de esta llamada en el equipo' if saving else 'Historial de esta llamada desactivado')
+            else:
+                self.call_privacy_status.setText('Se guardará texto en la próxima llamada' if self.cfg['studio'].get('save_call_transcripts',False) else 'Historial de llamadas desactivado')
         for name,widget in getattr(self,'call_buttons',{}).items():
             widget.setEnabled(not active if name=='INICIAR LLAMADA' else active and paused if name=='REANUDAR' else active and not paused if name=='SILENCIAR' else active)
     def load_voices(self,online=False):
@@ -1817,7 +1862,7 @@ class StudioWindow(QMainWindow):
         elif kind=='final':
             language=data.get('language')
             if language and self.voice_language.currentData()=='auto':
-                names={'es':'español','en':'inglés','pt':'portugués','fr':'francés','de':'alemán','it':'italiano'}
+                names={'es':'español','en':'inglés','zh':'mandarín','pt':'portugués','fr':'francés','de':'alemán','it':'italiano'}
                 self.voice_state.setText('Idioma detectado: '+names.get(language,language)+' · preparando respuesta…')
             if hasattr(self,'call_text'):self.call_text.setPlainText('Tú · '+str(text))
             queued=self.controller.ask_call(text,language=language) if language else self.controller.ask_call(text)
@@ -1835,6 +1880,27 @@ class StudioWindow(QMainWindow):
         if self.controller.ask_call(text):self.director.publish('thinking')
         elif self.controller.voice:
             self.controller.voice.cancel_message();self.voice_state.setText('El canal de voz está ocupado. Espera a que termine y vuelve a hablar.')
+    def show_call_history(self):
+        from datetime import datetime
+        from sqlite3 import Error
+        store=self.controller.assistant.chats
+        dialog=QDialog(self);dialog.setWindowTitle(self.text('Historial de llamadas'));dialog.resize(660,480)
+        layout=QVBoxLayout(dialog)
+        history=QPlainTextEdit();history.setReadOnly(True);layout.addWidget(history)
+        def refresh():
+            try:rows=store.call_history()
+            except (Error,OSError):
+                history.setPlainText('No se pudo leer el historial.');return
+            history.setPlainText('\n\n'.join(
+                datetime.fromtimestamp(row['at']).strftime('%d/%m/%Y %H:%M')+'\nTú · '+row['heard']+'\nAKIRA · '+row['answer']
+                for row in rows) or 'No hay transcripciones guardadas.')
+        def remove():
+            if not self.confirm('Borrar historial de llamadas','¿Borrar de forma permanente todas las transcripciones guardadas?'):return
+            try:store.clear_call_history()
+            except (Error,OSError):self.show_error('No se pudo borrar el historial.');return
+            refresh()
+        layout.addWidget(button('BORRAR HISTORIAL DE LLAMADAS',remove,glyph='trash'))
+        refresh();dialog.exec()
     def download_voice(self):
         row=self.voice_selector.currentData()
         if not row:
@@ -1887,7 +1953,48 @@ class StudioWindow(QMainWindow):
                 try:self.controller.reporter.event('VOZ','ERROR | '+caption,state='ERROR',detail=caption,severity='ERROR')
                 except OSError:pass
 
+    def restore_from_tray(self):
+        self.showNormal();self.raise_();self.activateWindow()
+
+    def show_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():return False
+        tray=getattr(self,'_tray',None)
+        if tray is None:
+            tray=QSystemTrayIcon(QIcon(str(root_assets()/'assets'/'akira.ico')),self)
+            menu=QMenu(self)
+            status=menu.addAction('Instrumentos');status.setEnabled(False)
+            def refresh_status():
+                names=[name for name,active in self.cfg['symbols'].items() if active]
+                view=self.controller.view
+                mode='entradas pausadas' if view.get('paused') else 'modo '+str(view.get('mode') or self.cfg['mode'])
+                status.setText((', '.join(names) or 'Sin instrumentos activos')+' · '+mode)
+            menu.aboutToShow.connect(refresh_status)
+            menu.addAction('Abrir AKIRA',self.restore_from_tray)
+            menu.addAction('Pausar nuevas entradas',lambda:self.controller.request({'action':'pause','paused':True}))
+            menu.addAction('Cerrar AKIRA completamente',self.exit_from_tray)
+            tray.activated.connect(lambda reason:self.restore_from_tray() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
+            tray.setContextMenu(menu);tray.setToolTip('AKIRA · En segundo plano');self._tray=tray
+        tray.show();return True
+
+    def exit_from_tray(self):
+        self._tray_exit=True
+        try:self.close()
+        finally:self._tray_exit=False
+
     def closeEvent(self,event):
+        interactive=not self.controller.preview and self.controller._services_started
+        maintenance=getattr(self,'_maintenance_exit',False)
+        background=self.cfg['desktop'].get('close_behavior')=='background'
+        if interactive and not (maintenance or getattr(self,'_tray_exit',False)) and background and self.show_tray():
+            self.stop_call();self.hide();event.ignore();return
+        if interactive and not maintenance:
+            view=self.controller.view
+            positions=len(view.get('positions') or ());orders=len(view.get('orders') or ())
+            if positions or orders or view.get('unconfirmed'):
+                body=(f'MT5 muestra {positions} posiciones y {orders} pendientes. Seguirán en el bróker. '
+                      'La gestión automática de AKIRA quedará detenida hasta volver a abrirlo. ¿Cerrar completamente?')
+                if not self.confirm('Cerrar AKIRA',body):event.ignore();return
+        if getattr(self,'_tray',None):self._tray.hide()
         if self.mobile:self.mobile.close()
         if hasattr(self,'settings_panel'):self.settings_panel.persist_visual()
         if hasattr(self,'_layout_file'):
@@ -1901,8 +2008,15 @@ class StudioWindow(QMainWindow):
 def main(preview=False):
     from windows_identity import application_root,set_identity
     set_identity();app=QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName('AKIRA');app.setOrganizationName('AKIRA');window=StudioWindow(application_root(),preview=preview);window.show()
+    app.setApplicationName('AKIRA');app.setOrganizationName('AKIRA')
+    root=application_root();root.mkdir(parents=True,exist_ok=True)
+    lock=QLockFile(str(root/'.desktop.lock'));lock.setStaleLockTime(0)
+    if not preview and not lock.tryLock(0):
+        QMessageBox.information(None,'AKIRA','AKIRA ya está abierto para este perfil. Puedes restaurarlo desde la bandeja de Windows.')
+        return 0
+    window=StudioWindow(root,preview=preview);window.show()
     try:return app.exec()
     finally:
-        if not window.controller.closed:window.close()
+        if not window.controller.closed:window._maintenance_exit=True;window.close()
+        if lock.isLocked():lock.unlock()
 

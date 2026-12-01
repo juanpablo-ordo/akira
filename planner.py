@@ -279,7 +279,7 @@ class PendingPlanner:
         r_cfg=self.cfg.get("risk",{})
         # Usar exactamente el mismo cap que Gateway. Así la UI/Planner nunca
         # promete una orden que el transporte rechazará por otra cifra.
-        absolute_cap=float(self.g.trade_cap(map_snapshot))
+        absolute_cap=float(self.g.trade_cap(map_snapshot,symbol))
 
         # V200: calcular dinero con la distancia REAL que se va a enviar. V200
         # podía decidir demasiado pronto que una zona "no cabe" y nunca intentaba
@@ -291,20 +291,22 @@ class PendingPlanner:
         noise_floors=evaluation.setdefault('noise_floors',{})
         def quoted_profit(side,volume,entry,exit_price):
             return self.g.profit(symbol,side,volume,entry,exit_price,evaluation)
-        evaluation_volume=float(self.cfg['lot'])
+        automatic,initial_lot,max_lot=self.g.volume_policy(symbol)
+        evaluation_volume=initial_lot
         def pending_money(entry_price,sl_price,tp_price,side_value):
             nonlocal evaluation_volume
             if info_pending is None:
                 raise Blocked("sin symbol_info")
             step=float(getattr(info_pending,"trade_tick_size",0) or getattr(info_pending,"point",0) or .01)
             slip=max(q.spread*float(self.cfg["risk"]["slippage_spread_fraction"]),step*2)
-            volume=float(self.cfg['lot'])
-            if self.cfg['sizing']['enabled']:
+            volume=initial_lot
+            if automatic:
                 vstep=float(info_pending.volume_step)
+                if not math.isfinite(vstep) or vstep<=0:raise Blocked('Paso de lote no válido')
                 minimum=math.ceil((float(info_pending.volume_min)-1e-10)/vstep)*vstep
                 minimum_risk=max(0.0,-float(quoted_profit(side_value,minimum,entry_price,sl_price-side_value*slip)))+float(self.cfg['risk']['round_turn_commission_per_lot'])*minimum
                 fit=absolute_cap/max(minimum_risk,1e-9)*minimum
-                ceiling=min(float(info_pending.volume_max),float(self.cfg['sizing']['max_lot']),max(minimum,volume))
+                ceiling=min(float(info_pending.volume_max),max_lot,max(minimum,volume))
                 volume=max(minimum,math.floor((min(ceiling,fit)+1e-10)/vstep)*vstep)
             evaluation_volume=round(volume,8)
             commission=float(self.cfg['risk']['round_turn_commission_per_lot'])*volume

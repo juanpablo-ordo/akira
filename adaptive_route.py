@@ -24,7 +24,8 @@ def route(plan,cfg,regime):
     name=str((regime or {}).get('regime') or '')
     try:conf=float((regime or {}).get('confidence') or 0)
     except (TypeError,ValueError):conf=0.
-    if selected(cfg)!=ADAPTIVE or not math.isfinite(conf) or conf<.55 or name not in PREFERENCES:
+    symbol=plan.get('symbol') if isinstance(plan,dict) else plan.symbol
+    if selected(cfg,symbol)!=ADAPTIVE or not math.isfinite(conf) or conf<.55 or name not in PREFERENCES:
         return {'regime':name or 'UNKNOWN','family':group,'adjustment':0.0,
                 'state':'MANUAL_OR_UNCERTAIN','entry_allowed':True,
                 'reason':'Se mantienen las reglas técnicas anteriores.'}

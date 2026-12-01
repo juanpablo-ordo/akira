@@ -1,4 +1,4 @@
-"""Spoken turns with ephemeral context; microphone input never enters ChatStore."""
+"""Spoken turns with ephemeral context and optional local text transcripts."""
 import copy,json,re,threading,time
 
 
@@ -42,8 +42,10 @@ class SentenceStream:
 
 
 class CallConversation:
-    def __init__(self,assistant,config,snapshot,voice):
+    def __init__(self,assistant,config,snapshot,voice,operation=None,find_voice=None,save_turn=None):
         self.assistant=assistant;self.config=config;self.snapshot=snapshot;self.voice=voice
+        self.operation=operation;self.find_voice=find_voice
+        self.save_turn=save_turn
         self.history=[];self.cancel=threading.Event();self.closed=False;self.busy=False
         self.lock=threading.Lock();self.metrics={}
         self.lifetime=threading.Event();self.preparation=None
@@ -73,15 +75,26 @@ class CallConversation:
 
     def _reply(self,text,cancel,language=None):
         started=time.monotonic();metrics={'first_token_seconds':None,'complete_seconds':None,'channel':'call'}
-        stream=SentenceStream(self.voice.enqueue_speech)
-        def visible(cumulative):
-            if cancel.is_set() or self.closed:return
-            if cumulative and metrics['first_token_seconds'] is None:metrics['first_token_seconds']=round(time.monotonic()-started,3)
-            stream.update(cumulative)
         try:
+            output_language=self.config().get('studio',{}).get('language_voice_out','es')
+            speak=True
+            if language and output_language=='auto' and self.find_voice is not None:
+                alternate=self.find_voice(language)
+                if alternate:self.voice.response_voice=dict(alternate)
+                else:
+                    self.voice.event('voice_unavailable',text='Idioma detectado: '+language+'. Instala una voz de ese idioma para escuchar la respuesta.')
+                    speak=False
+            stream=SentenceStream(self.voice.enqueue_speech if speak else lambda _piece:None)
+            def visible(cumulative):
+                if cancel.is_set() or self.closed:return
+                if cumulative and metrics['first_token_seconds'] is None:metrics['first_token_seconds']=round(time.monotonic()-started,3)
+                stream.update(cumulative)
             remembered=re.fullmatch(r'(?is)\s*(?:akira[, ]+)?recuerda\s+que\s+(.+)',text)
             forgotten=re.fullmatch(r'(?is)\s*(?:akira[, ]+)?olvida\s+que\s+(.+?)[.!?]*',text)
-            if remembered:
+            operational=self.operation(text,self.snapshot()) if self.operation is not None and not cancel.is_set() else None
+            if operational:
+                answer=operational;metrics['provider']='estado_mt5'
+            elif remembered:
                 self.assistant.chats.remember(remembered.group(1));answer='Lo recordaré.';metrics['provider']='saved_memory'
             elif forgotten:
                 query=' '.join(forgotten.group(1).split()).casefold().rstrip('.!?')
@@ -97,9 +110,8 @@ class CallConversation:
                 cfg=copy.deepcopy(self.config());view=self.snapshot();acfg=cfg['assistant']
                 memories=[r['body'][:180] for r in self.assistant.chats.memories()][:4]
                 store=getattr(self.assistant,'memory',None)
-                recalled=[{'title':r.get('title'),'published':r.get('published'),
-                    'passage':str(r.get('retrieved_passage') or r.get('summary') or '')[:350]}
-                    for r in (store.search(text,limit=2) if store is not None else [])]
+                recalled=[{**row,'passage':row['passage'][:350]} for row in
+                    (store.passages(text,limit=2) if store is not None else [])]
                 state={'account':{k:(view.get('account') or {}).get(k) for k in ('balance','equity','currency')},
                        'status':{s:{k:str(r.get(k,''))[:180] for k in ('state','detail')} for s,r in view.get('status',{}).items()},
                        'learning':{k:view.get('learning_status',{}).get(k) for k in ('stage','confirmed_closures','validated_models')},
@@ -175,6 +187,10 @@ class CallConversation:
             self.voice.event('answer',text=answer)
             stream.finish(answer)
             self.history=(self.history+[{'role':'user','content':text},{'role':'assistant','content':answer}])[-8:]
+            if self.save_turn is not None and not self.closed:
+                try:self.save_turn(text,answer)
+                except Exception:
+                    self.voice.event('history_error',text='No se pudo guardar esta transcripción.')
         except Exception as error:
             if not cancel.is_set() and not self.closed:
                 self.voice.event('error',text='No pude responder en la llamada: '+str(error)[:200])

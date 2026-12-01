@@ -46,7 +46,8 @@ class PositionManager:
                 if float(p.sl)<=0:
                     g.update_stop(p,initial,tp=float(p.tp) or float(plan.get('tp',0)),allow_restore=True);continue
                 cache=self.planner.caches.get(p.symbol);frames=cache.frames if cache else {}
-                structural_runner=(plan.get('lane')=='RUNNER' or (plan.get('lane')=='PENDING' and g.cfg['management'].get('pending_fills_as_runners',False))) and g.cfg['management'].get('runner_structure_only',True)
+                structural_runner=(plan.get('lane')=='RUNNER' or (plan.get('lane')=='PENDING' and
+                    (str(plan.get('key','')).startswith('RUN:M30:') or g.cfg['management'].get('pending_fills_as_runners',False)))) and g.cfg['management'].get('runner_structure_only',True)
                 if structural_runner:row['management_style']='RUNNER_ESTRUCTURAL'
                 from runner_policy import RunnerExitPolicy,RunnerPerformanceTracker
                 exit_tf=RunnerExitPolicy.timeframe(plan,g.cfg)

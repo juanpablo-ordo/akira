@@ -330,10 +330,31 @@ class Gateway:
         from capital_guard import rules
         return portfolio_cap(self.cfg['risk'],snap.account.balance,snap.account.equity,rules(self.cfg))
 
-    def trade_cap(self,snap,*unused):
-        from risk_limits import trade_cap
+    def trade_cap(self,snap,symbol=None):
+        from risk_limits import instrument_order_cap,trade_cap
         from capital_guard import rules
-        return trade_cap(self.cfg['risk'],snap.account.equity,rules(self.cfg))
+        base=trade_cap(self.cfg['risk'],snap.account.equity,rules(self.cfg))
+        return instrument_order_cap(self.cfg,symbol,snap.account.equity,base)
+
+    def symbol_capacity(self,snap,symbol,ledger):
+        from capital_guard import rules,symbol_cap
+        from risk_limits import instrument_profile
+        reserved=sum(row['reserved_usd'] for row in ledger['rows'] if row.get('symbol')==symbol)
+        caps=[ledger['available_usd']]
+        if rules(self.cfg)['enabled']:caps.append(symbol_cap(self.cfg,snap)-reserved)
+        exposure=instrument_profile(self.cfg,symbol).get('exposure_cap',0)
+        if exposure>0:caps.append(exposure-reserved)
+        return max(0.,min(caps))
+
+    def volume_policy(self,symbol):
+        from risk_limits import instrument_profile
+        profile=instrument_profile(self.cfg,symbol)
+        mode=profile.get('lot_mode','inherit')
+        sizing=self.cfg['sizing']
+        automatic=sizing['enabled'] if mode=='inherit' else mode=='automatic'
+        lot=float(self.cfg['lot'] if mode=='inherit' else profile['lot'])
+        maximum=min(float(sizing['max_lot']),float(profile.get('lot_cap') or sizing['max_lot']))
+        return automatic,lot,maximum
 
     def entry_cap(self,plan,snap):
         from runner_protection import entry_cap
@@ -366,24 +387,22 @@ class Gateway:
                 raise Blocked('Plan o tick de precio no válido para dimensionar lote')
             plan=normalize(plan,step)
         sizing=self.cfg['sizing']
-        if not sizing['enabled']:return float(self.cfg['lot'])
+        automatic,lot,max_lot=self.volume_policy(plan.symbol)
+        if not automatic:return lot
         step=float(info.volume_step)
         if step<=0:raise Blocked('Paso de volumen inválido')
         minimum=math.ceil((float(info.volume_min)-1e-10)/step)*step
-        maximum=min(float(info.volume_max),float(sizing['max_lot']))
+        maximum=min(float(info.volume_max),max_lot)
         ledger=self.reservation_ledger(snap,ignore_orders,evaluation)
         if ledger['available_usd']<=0:raise Blocked(self.reservation_reason(ledger))
-        capacity=min(self.entry_cap(plan,snap),ledger['available_usd'])
-        from capital_guard import rules as protection_rules,symbol_cap
-        if protection_rules(self.cfg)['enabled']:
-            capacity=min(capacity,max(0,symbol_cap(self.cfg,snap)-sum(r['reserved_usd'] for r in ledger['rows'] if r.get('symbol')==plan.symbol)))
+        capacity=min(self.entry_cap(plan,snap),self.symbol_capacity(snap,plan.symbol,ledger))
         unit,_=self.plan_money(plan,minimum,evaluation=evaluation)
         if unit<=0:raise Blocked('Riesgo del lote mínimo no calculable')
         if unit>capacity+1e-9 or maximum<minimum-1e-9:
             raise Blocked(f'Lote mínimo {minimum:g}: riesgo {unit:.2f} > presupuesto disponible {capacity:.2f}; conservar parámetros, no acercar SL')
         qualifies=(float(plan.score)>=sizing['boost_score'] and float(plan.quality_score)>=sizing['boost_quality'])
         can_boost=boost and qualifies and ((plan.lane=='RUNNER' and self.cfg['runner'].get('allow_size_boost',False)) or (plan.lane=='PENDING' and sizing['scale_pending']))
-        ceiling=maximum if can_boost else min(maximum,max(minimum,float(self.cfg['lot'])))
+        ceiling=maximum if can_boost else min(maximum,max(minimum,lot))
         fit=capacity/unit*minimum*(sizing['risk_utilization'] if can_boost else 1.0)
         volume=math.floor((min(ceiling,fit)+1e-10)/step)*step
         return round(max(minimum,volume),8)
@@ -394,14 +413,21 @@ class Gateway:
         if info is None or float(info.volume_step)<=0:raise Blocked('Volumen mínimo no calculable')
         step=float(info.volume_step)
         minimum=math.ceil((float(info.volume_min)-1e-10)/step)*step
-        checked_volume=minimum if self.cfg['sizing']['enabled'] else float(self.cfg['lot'])
+        automatic,lot,max_lot=self.volume_policy(plan.symbol)
+        checked_volume=minimum if automatic else lot
+        step_price=float(info.trade_tick_size or info.point)
+        if plan.lane=='PENDING' and step_price>0:plan=normalize(plan,step_price)
         risk,_=self.plan_money(plan,checked_volume,evaluation=evaluation)
         ledger=self.reservation_ledger(snap,ignore_orders,evaluation);available=ledger['available_usd']
-        cap=self.entry_cap(plan,snap);capacity=min(cap,available)
+        cap=self.entry_cap(plan,snap);capacity=min(cap,self.symbol_capacity(snap,plan.symbol,ledger))
+        valid_lot=(minimum-1e-9<=checked_volume<=min(max_lot,float(info.volume_max))+1e-9
+                   and abs(checked_volume/step-round(checked_volume/step))<1e-6)
         return {'broker_min_lot':round(minimum,8),'volume_step':step,'evaluated_lot':checked_volume,
                 'minimum_risk_usd':round(risk,4),'trade_cap_usd':round(cap,4),
                 'portfolio_available_usd':round(available,4),'available_usd':round(capacity,4),
-                'minimum_fits':bool(0<risk<=capacity+1e-9),
+                'minimum_fits':bool(valid_lot and 0<risk<=capacity+1e-9),
+                'symbol':plan.symbol,'entry':plan.entry,'sl':plan.sl,'proposal_id':plan.key,
+                'quote_utc':self.quote(plan.symbol,evaluation).time,'currency':str(snap.account.currency),
                 'portfolio_cap_usd':ledger['cap_usd'],'portfolio_reserved_usd':ledger['reserved_usd'],
                 'portfolio_risk_known':ledger['risk_known'],
                 'portfolio_blocker':self.reservation_reason(ledger) if available<=0 else ''}
@@ -456,9 +482,31 @@ class Gateway:
             if any(p.symbol==plan.symbol for p in snap.positions):raise Blocked('Runner: ya existe una posición en este símbolo')
             if any(o.symbol==plan.symbol and self.owned_order(o) and int(o.ticket) not in ignore_orders for o in snap.orders):raise Blocked('Runner: retirar y confirmar pendientes propias antes de entrar')
         if not self.cfg['symbols'].get(plan.symbol,False):raise Blocked('Símbolo desactivado')
-        volume=self.cfg['lot'] if volume is None else float(volume)
+        from risk_limits import instrument_profile
+        profile=instrument_profile(self.cfg,plan.symbol)
+        positions=sum(p.symbol==plan.symbol for p in snap.positions)
+        if profile.get('max_positions',0) and positions>=profile['max_positions']:
+            raise Blocked('Máximo de posiciones del perfil '+plan.symbol)
+        if profile.get('daily_loss',0):
+            from capital_guard import net
+            today=int(self.clock()//86400)*86400
+            self.refresh_history(self.clock())
+            if self.history_error:raise Blocked('Esperando historial MT5 para el límite diario del símbolo')
+            loss=-sum(net(d) for d in self.history if getattr(d,'symbol','')==plan.symbol and d.time>=today)
+            if loss>=profile['daily_loss']:raise Blocked('Pérdida diaria del perfil '+plan.symbol+' alcanzada (día UTC)')
+        automatic,lot,max_lot=self.volume_policy(plan.symbol)
+        volume=lot if volume is None else float(volume)
+        from runner_policy import m30_expiry
+        expiry=m30_expiry(plan)
+        if expiry is not None:
+            from strategy_choice import allows
+            if not allows(plan,self.cfg):raise Blocked('Runner M30 ya no está seleccionado para este símbolo')
+            if int(getattr(snap.account,'trade_mode',-1))!=0:
+                raise Blocked('Runner M30 está en validación y envía órdenes únicamente en demo')
+            if self.clock()>=expiry:raise Blocked('La tesis Runner M30 expiró')
         if not all(math.isfinite(float(x)) and float(x)>0 for x in (plan.entry,plan.sl,plan.tp,volume)):raise Blocked('Plan con valores no válidos')
-        if volume>self.cfg['sizing']['max_lot']+1e-9:raise Blocked('Volumen supera el máximo configurado')
+        if volume>max_lot+1e-9:raise Blocked('Volumen supera el máximo configurado')
+        if not editing and not automatic and abs(volume-lot)>1e-9:raise Blocked('Volumen distinto del lote fijo autorizado')
         if int(getattr(snap.account,'margin_mode',2))!=2 and any(p.symbol==plan.symbol for p in snap.positions):raise Blocked('Cuenta netting con posición: no se añade exposición combinada')
         info=self.valuation_call(evaluation,'symbol_info',plan.symbol);q=self.quote(plan.symbol,evaluation)
         if info is None:raise Blocked('Símbolo no encontrado')
@@ -511,6 +559,8 @@ class Gateway:
             if side==plan.side and (old.key==plan.key or pending_overlap(plan,old)):
                 raise Blocked('Esa tesis ya está activada en una posición; no duplicar la misma exposición')
         own=[o for o in snap.orders if o.symbol==plan.symbol and int(o.ticket) not in ignore_orders and self.owned_order(o)]
+        if not runner and profile.get('max_pending',0) and len(own)>=profile['max_pending']:
+            raise Blocked('Máximo de pendientes del perfil '+plan.symbol)
         if not runner and (len(own)>=self.cfg['pending']['max_own_map_orders'] or sum((1 if int(o.type)%2==0 else -1)==plan.side for o in own)>=self.cfg['pending']['max_same_side_orders']):raise Blocked('Mapa de este símbolo completo')
         risk,reward=self.plan_money(plan,volume,q,evaluation)
         if risk<=0 or risk>self.entry_cap(plan,snap)+1e-9:raise Blocked(f'Riesgo de operación {risk:.2f} supera límite estructural {self.entry_cap(plan,snap):.2f}')
@@ -519,6 +569,8 @@ class Gateway:
         if reward/risk+1e-9<minimum_rr:raise Blocked(f'R:R neto {reward/risk:.2f} inferior al mínimo {minimum_rr:g}')
         total=self.exposure_risk(snap,ignore_orders,evaluation)+risk
         if total>self.total_cap(snap)+1e-9:raise Blocked(f'Riesgo conjunto {total:.2f} supera {self.total_cap(snap):.2f}')
+        if profile.get('exposure_cap',0) and risk>self.symbol_capacity(snap,plan.symbol,self.reservation_ledger(snap,ignore_orders,evaluation))+1e-9:
+            raise Blocked('Presupuesto efectivo del perfil '+plan.symbol+' insuficiente')
         from capital_guard import rules as protection_rules,symbol_cap
         protection=protection_rules(self.cfg)
         if protection['enabled']:
@@ -545,6 +597,18 @@ class Gateway:
         if modes&4:return {'type_time':2,'expiration':int(self.clock()+86400)}
         if modes&8:return {'type_time':3,'expiration':int(self.clock()+86400)}
         raise Blocked('Bróker sin modo de expiración compatible')
+
+    def pending_plan_time(self,info,plan):
+        from runner_policy import m30_expiry
+        expiry=m30_expiry(plan)
+        ttl=float(self.cfg['pending']['ttl_seconds'])
+        if expiry is not None:
+            now=self.clock()
+            if expiry<=now:raise Blocked('La tesis Runner M30 expiró')
+            if not int(getattr(info,'expiration_mode',0) or 0)&4:
+                raise Blocked('El bróker no admite el vencimiento necesario para Runner M30')
+            return {'type_time':2,'expiration':int(min(expiry,now+ttl) if ttl else expiry)}
+        return self.pending_time_fields(info,ttl)
 
     def check(self,request,plan=None):
         r=self.api.order_check(request)
@@ -581,7 +645,7 @@ class Gateway:
         typ=(BUY_LIMIT if p.side==1 else SELL_LIMIT) if p.kind=='LIMIT' else (BUY_STOP if p.side==1 else SELL_STOP)
         req={'action':PENDING,'symbol':p.symbol,'volume':volume,'type':typ,'price':p.entry,
              'sl':p.sl,'tp':p.tp,'magic':OWN_PENDING,'comment':'AKP-11-'+uuid.uuid4().hex[:10],'type_filling':2}
-        req.update(self.pending_time_fields(self.valuation_call(evaluation,'symbol_info',p.symbol),self.cfg['pending']['ttl_seconds']))
+        req.update(self.pending_plan_time(self.valuation_call(evaluation,'symbol_info',p.symbol),p))
         self.check(req,p)
         if p.key in getattr(self,'verification_receipts',{}):self.verification_receipts[p.key]['broker_checked']=True
         return Prepared(p,req,risk,reward,margin,q)
@@ -633,7 +697,8 @@ class Gateway:
     def managed_runner(self,position):
         if int(position.magic)==OWN_RUNNER:return True
         plan=(self.journal.data['positions'].get(str(position.ticket)) or {}).get('plan') or {}
-        return bool(int(position.magic)==OWN_PENDING and plan.get('lane')=='PENDING' and self.cfg['management'].get('pending_fills_as_runners',False))
+        return bool(int(position.magic)==OWN_PENDING and plan.get('lane')=='PENDING' and
+                    (str(plan.get('key','')).startswith('RUN:M30:') or self.cfg['management'].get('pending_fills_as_runners',False)))
 
     def close_runner(self,position,reason):
         snap=self.snapshot();self.permissions(snap,entry=False)
@@ -690,10 +755,15 @@ class Gateway:
         live,snap=self.live_order(order);self.permissions(snap)
         side=1 if int(live.type)%2==0 else -1;kind='LIMIT' if int(live.type) in (2,3) else 'STOP'
         if plan.symbol!=live.symbol or plan.side!=side or plan.kind!=kind:raise Blocked('Edición no puede cambiar símbolo/lado/tipo')
+        from strategy_choice import M30
+        from trade_quality_gate import family
+        original=(self.journal.data['orders'].get(str(live.ticket)) or {}).get('plan') or {}
+        if (family(original)==M30)!=(family(plan)==M30):
+            raise Blocked('Runner M30 requiere una tesis y una pendiente propias; no convierte órdenes existentes')
         p,q,risk,reward,margin=self.validate_plan(plan,snap,(int(live.ticket),),float(live.volume_current),editing=True)
         req={'action':MODIFY,'order':int(live.ticket),'symbol':live.symbol,'price':p.entry,'sl':p.sl,'tp':p.tp,
              'magic':int(live.magic),'comment':'AKP-10-modify'}
-        req.update(self.pending_time_fields(self.api.symbol_info(live.symbol),self.cfg['pending']['ttl_seconds']))
+        req.update(self.pending_plan_time(self.api.symbol_info(live.symbol),p))
         if self.pending_parameters_unchanged(live,req):
             return None  # AL DÍA, not an MT5 rejection
         return self._send(live.symbol,req,'modify_order',p,risk=risk,reward=reward,margin=margin,reason=reason,before=self.fingerprint(live,'order'))

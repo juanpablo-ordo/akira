@@ -34,6 +34,18 @@ def trade_cap(rules,equity,protection=None):
     return base
 
 
+def instrument_profile(config,symbol):
+    return (config.get('instrument_risk') or {}).get(symbol,{})
+
+
+def instrument_order_cap(config,symbol,equity,global_cap):
+    profile=instrument_profile(config,symbol)
+    mode=profile.get('risk_mode','inherit')
+    if mode=='inherit':return global_cap
+    value=float(profile['risk_value'])
+    return min(global_cap,max(0.,float(equity))*value/100 if mode=='percent' else value)
+
+
 def configured_limits(config,account):
     rules=config['risk'];runner=config.get('runner') or {}
     from capital_guard import rules as protection_rules

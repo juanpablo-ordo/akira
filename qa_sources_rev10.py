@@ -33,6 +33,17 @@ def run(report):
     derivatives=public_derivatives_bundle('BTC')
     result['derivatives']={k:derivatives.get(k) for k in ('state','source','coverage','missing','errors','detail','metric_timestamps','retrieved_at')}
     result['reference_successes']=sum(r['read'] for r in result['references'])
+    if __import__('akira_version').RELEASE_VERSION not in ('0.1.0','0.2.0','0.3.0','0.4.0'):
+        from knowledge_update import KnowledgeUpdater
+        with tempfile.TemporaryDirectory(prefix='akira_library_live_') as root:
+            updater=KnowledgeUpdater({'knowledge':{'automatic_cache':False}},root)
+            try:
+                updater.tick()
+                report_state=updater.read()
+                result['library_catalog']={key:report_state.get(key) for key in ('state','current','total','processed','sources')}
+            finally:
+                updater.close()
+                updater.pool.shutdown(wait=True,cancel_futures=True)
     result['status']='PASSED' if result['reference_successes']>=2 and derivatives.get('state')=='OK' else 'FAILED'
     result['scope']='Lecturas públicas reales desde el equipo de prueba; disponibilidad regional variable. Datos de derivados BTC, sin simular cobertura del oro ni un mapa de liquidaciones.'
     result['seconds']=round(time.monotonic()-started,3)

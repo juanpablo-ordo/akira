@@ -27,7 +27,7 @@ El workflow actual admite un PFX del propietario. Un servicio externo gratuito c
 
 ## Publicación
 
-1. Para cada entrega, aumentar la versión en `akira_version.py` y en el valor automático de la rama en `build-windows.yml`; la siguiente entrega preparada es `0.4.0`. Guardar los cambios y actualizar las entradas afectadas de `PACKAGE_SHA256.json`. Cambiar el código sin aumentar la versión no genera una oferta de actualización.
+1. Para cada entrega, aumentar la versión en `akira_version.py` y en el valor automático de la rama en `build-windows.yml`. La siguiente entrega preparada es `0.4.1`. Guardar los cambios y actualizar las entradas afectadas de `PACKAGE_SHA256.json`. Cambiar el código sin aumentar la versión no genera una oferta de actualización.
 2. Con la variable pública disponible, ejecutar `build-windows.yml` para el commit exacto y esperar todas las pruebas. La instalación de prueba comprueba que la identidad se incorporó al paquete.
 3. Abrir `publish-release.yml` en la rama `akira-0.3-web-voz-recuperacion`, indicar `version` (por ejemplo `0.4.0`, sin prefijo `v`) y `build_run_id`. Seleccionar el mismo commit que pasó la compilación. El workflow debe estar disponible en la rama predeterminada para poder iniciarlo desde la interfaz de Actions; si no lo está, incorporar primero esa definición mediante revisión normal.
 4. La publicación valida repositorio, rama, workflow, estado exitoso, commit, versión, ID de ejecución y SHA-256 del artefacto. Instala sus herramientas bloqueadas, firma el EXE y **vuelve a probar ese archivo firmado** con IA real y el canal incorporado. Regenera `VERIFICATION_REV19.json` antes de crear el manifiesto; el reporte `INSTALLED_LOCAL_AI.json` por sí solo no contiene la identidad completa de la entrega.

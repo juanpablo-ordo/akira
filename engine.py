@@ -447,7 +447,8 @@ class Engine:
             tuple((p.symbol,p.ticket,p.type,p.magic,p.volume,p.price_open,p.sl,p.tp,getattr(p,'swap',0)) for p in snap.positions),
             tuple((o.symbol,o.ticket,o.type,o.magic,o.volume_current,o.price_open,o.sl,o.tp,getattr(o,'price_stoplimit',0)) for o in snap.orders),
             float(snap.account.balance),float(snap.account.equity),float(snap.account.margin),float(snap.account.margin_free),str(snap.account.currency),
-            repr(self.g.journal.data['intents']),repr(self.cfg['risk']),repr(self.cfg['sizing']),float(self.cfg['lot']),
+            repr(self.g.journal.data['intents']),repr(self.cfg['risk']),repr(self.cfg.get('instrument_risk')),
+            repr(self.cfg['sizing']),float(self.cfg['lot']),
             tuple((s,(q.sequence,q.bid,q.ask)) for s,q in sorted(self.quotes.items())))
 
     def oracle_priority(self,symbol,plan):
@@ -559,6 +560,14 @@ class Engine:
         if (not force and before and marker==before['marker'] and now-before['at']<refresh and
                 abs(q.bid-before['bid'])<max(atr*.06,q.spread*.4) and abs(q.spread-before['spread'])<max(q.spread*.1,1e-9)):
             return before['plans']
+        from strategy_choice import selected,tag,M30,COMBINED
+        choice=selected(self.cfg,symbol);m30=None
+        if choice in (M30,COMBINED):
+            from runner_policy import m30_pending
+            m30=m30_pending(symbol,cache.frames,q,now)
+        if choice==M30:
+            self.planner.pending_candidate_audit[symbol]=[]
+            return [tag(m30,self.cfg)] if m30 is not None else []
         evaluation=self.analysis_evaluation(symbol,snapshot) if snapshot is not None else {}
         if snapshot is not None:evaluation['snapshot']=snapshot
         strict=self.planner.proposed_pending_plans(symbol,cache.setups,q,all_candidates=True,presence=False,evaluation=evaluation,financial_gate=False)
@@ -594,6 +603,7 @@ class Engine:
             by_key={p.key:p for p in plans}
             for p in funded:by_key[p.key]=p
             plans=list(by_key.values())
+        if m30 is not None:plans.append(tag(m30,self.cfg))
         plans=sorted(plans,key=lambda p:self.oracle_priority(symbol,p),reverse=True)
         # Conservar auditoría de ambos pases. Antes el pase PRESENCE borraba el
         # diagnóstico estricto y la interfaz parecía no tener un escenario opuesto.
@@ -711,8 +721,12 @@ class Engine:
             if portfolio_blocked:detail=g.reservation_reason(ledger)
             elif state=='BLOQUEO DE RIESGO':
                 cheapest=min((r['minimum_risk_usd'] for r in funding),default=min((float(r['risk_usd']) for r in financial),default=0.0))
-                available=min((r['available_usd'] for r in funding),default=g.trade_cap(finish))
-                detail=f"{len(plans)} candidatas técnicas; menor riesgo estimado {cheapest:.2f} USD; presupuesto disponible por orden {available:.2f} USD. Ninguna cabe con su SL y lote permitido"
+                available=min((r['available_usd'] for r in funding),default=g.trade_cap(finish,symbol))
+                currency=str(getattr(finish.account,'currency',''))
+                origin='propuestas descartadas por presupuesto' if not plans else 'candidatas evaluadas'
+                detail=(f"{len(plans)} candidatas disponibles; menor riesgo de {origin}: {cheapest:.2f} {currency}. "
+                        f"Presupuesto efectivo por orden: {available:.2f} {currency}. "
+                        f"Diferencia: {max(0.,cheapest-available):.2f} {currency}. Se conserva el SL estructural.")
         row={'accepted':bool(sent or changed),'sent':sent,'changed':changed,'attempts':attempts,
              'levels':levels,'unconfirmed':unresolved,'state':state,'detail':detail}
         self.pending_cycles[symbol]={k:v for k,v in row.items() if k!='levels'}
@@ -1014,6 +1028,11 @@ class Engine:
                 state='REVISIÓN IA PENDIENTE' if detail.startswith('Revisión IA obligatoria:') else 'ENTRADA BLOQUEADA'
                 self.status[symbol]={'state':state,'detail':detail}
                 self.runner_views[symbol]={'state':state,'detail':detail}
+            except (OSError,TimeoutError,ValueError) as e:
+                detail='El análisis de este símbolo se reintentará en la próxima vuelta: '+str(e)[:220]
+                self.status[symbol]={'state':'DATOS PENDIENTES','detail':detail}
+                self.runner_views[symbol]={'state':'DATOS PENDIENTES','detail':detail}
+                self.log.report(symbol,'DATOS PENDIENTES',detail)
             finally:
                 self.last_checked[symbol]=g.clock()
                 for event in self.event_reviews.values():
@@ -1156,7 +1175,7 @@ class Engine:
             import hashlib,json
             self.configuration={'revision':self.settings_revision,'applied_at':self.g.clock(),'digest':hashlib.sha256(json.dumps(saved,sort_keys=True).encode()).hexdigest(),'changed_paths':[r['path'] for r in rows]}
             audit=self.g.journal.data.setdefault('settings_audit',[])
-            audit.append({**self.configuration,'changes':[r for r in rows if r['path'].startswith(('risk.','capital_protection.','runner.','sizing.','management.','operation_profile'))]})
+            audit.append({**self.configuration,'changes':[r for r in rows if r['path'].startswith(('risk.','instrument_risk.','capital_protection.','runner.','sizing.','management.','operation_profile'))]})
             del audit[:-200]
             self.g.journal.save()
             paths=cmd.get('changed_paths') or [r['path'] for r in rows]
@@ -1242,7 +1261,7 @@ class Engine:
                         original=next((p for p in self.candidates.get(symbol,[]) if identity(p.to_dict())==cmd['candidate_id']),None)
                         if original is None:raise Blocked('La candidata ya no está vigente. Actualiza la ficha antes de enviarla.')
                         from strategy_choice import allows,selected
-                        if not allows(original,self.cfg) or (original.selector_id and original.selector_id!=selected(self.cfg)):
+                        if not allows(original,self.cfg) or (original.selector_id and original.selector_id!=selected(self.cfg,symbol)):
                             raise Blocked('La estrategia cambió después de preparar la candidata.')
                         if any(float(getattr(original,key))!=float(cmd[key]) for key in ('entry','sl','tp')) or original.side!=side or original.kind!=str(cmd.get('kind')).upper():
                             raise Blocked('Los niveles o la dirección cambiaron. No se envió una propuesta distinta de la seleccionada.')
@@ -1378,6 +1397,7 @@ class Engine:
                                      broker_available=bool(getattr(snap.terminal,'connected',False)))
         from strategy_choice import selected,SELECTOR_VERSION
         applied_strategy={'name':selected(self.cfg),'version':SELECTOR_VERSION,
+                          'by_symbol':{symbol:selected(self.cfg,symbol) for symbol in self.cfg['symbols']},
                           'applied_at':self.cfg.get('strategy_choice',{}).get('applied_at')}
         view={'build':BUILD_ID,'repair_id':REPAIR_ID,'locale':copy.deepcopy(self.cfg.get('locale',{})),'configuration':copy.deepcopy(getattr(self,'configuration',{})),'strategy_applied':applied_strategy,'connected':True,'mode':self.cfg['mode'],'paused':self.paused,'network_available':getattr(self.g,'network_available',True),
                 'execution_gate':effective_gate,
@@ -1440,7 +1460,7 @@ class Engine:
         return view
 
     def verification_configuration(self):
-        return {**{k:copy.deepcopy(self.cfg[k]) for k in ('strategy_choice','strategy','symbol_profiles','execution','pending','risk','sizing','management','runner','lot','mode')},
+        return {**{k:copy.deepcopy(self.cfg.get(k)) for k in ('strategy_choice','strategy','symbol_profiles','instrument_risk','execution','pending','risk','sizing','management','runner','lot','mode')},
             'research':{k:v for k,v in self.cfg['research'].items() if isinstance(v,bool) or k in ('model','pending_score_weight','dom_score_weight','cloud_pick_bonus','pending_activation_weight')},
             'model_configuration':{k:self.cfg.get('assistant',{}).get(k) for k in ('provider_mode','provider_primary','cloud_endpoint','general_model','research_model','cloud','local_primary','model','trading_model','local_model','local_model_lite','local_vision_model')},
             'evolution_model':self.cfg.get('evolution',{}).get('analysis_model')}
@@ -1619,7 +1639,7 @@ class Engine:
             typ=(BUY_LIMIT if p.side==1 else SELL_LIMIT) if p.kind=='LIMIT' else (BUY_STOP if p.side==1 else SELL_STOP)
             request={'action':MODIFY if live else PENDING,'symbol':p.symbol,'type':typ,'price':p.entry,'sl':p.sl,'tp':p.tp,'volume':volume,'type_filling':2}
             if live:request.update(order=ticket,type_time=int(getattr(live,'type_time',0)),expiration=int(getattr(live,'time_expiration',0)))
-            else:request.update(self.g.pending_time_fields(self.g.valuation_call(evaluation,'symbol_info',p.symbol),self.cfg['pending']['ttl_seconds']))
+            else:request.update(self.g.pending_plan_time(self.g.valuation_call(evaluation,'symbol_info',p.symbol),p))
             row.update(risk_passed=True,risk_usd=risk,reward_usd=reward,margin=margin,volume=volume)
             # An already-confirmed MT5 pending with these exact levels is a
             # no-op. MT5 returns 10025 for a redundant MODIFY; that is NOT an

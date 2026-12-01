@@ -11,7 +11,7 @@ def facts(plan,snapshot):
         if isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v):out['order.'+k]=v
     info=(snapshot.get('symbols') or {}).get(plan['symbol'],{})
     for tf,row in (info.get('frames') or {}).items():
-        if tf not in ('M15','H1','H4','D1'):continue
+        if tf not in ('M15','H1','H4','D1') and not (tf=='M30' and plan.get('signal_timeframe')=='M30'):continue
         for k in ('last_bar','atr','trend','rsi','adx','bos','sweep','range_hi','range_lo','volume_ratio'):
             v=row.get(k)
             if isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v):out[tf+'.'+k]=v
@@ -57,7 +57,7 @@ def validate(raw,evidence):
         if not isinstance(data[k],list) or len(data[k])>limit or any(not isinstance(s,str) or len(s)>300 for s in data[k]):raise ValueError('Evidencia IA inválida: '+k)
     if len(set(data['evidence']))!=len(data['evidence']) or any(s not in evidence for s in data['evidence']):raise ValueError('La IA citó una evidencia que no recibió')
     if data['verdict']=='APPROVE':
-        if data['missing'] or data['contradictions'] or not any(k.startswith('order.') for k in data['evidence']) or not any(k.startswith(('M15.','H1.','H4.','D1.','W1.')) for k in data['evidence']):raise ValueError('Aprobación sin geometría y evidencia técnica suficientes')
+        if data['missing'] or data['contradictions'] or not any(k.startswith('order.') for k in data['evidence']) or not any(k.startswith(('M15.','M30.','H1.','H4.','D1.','W1.')) for k in data['evidence']):raise ValueError('Aprobación sin geometría y evidencia técnica suficientes')
     return {**data,'schema_version':SCHEMA_VERSION,'verified_facts':{k:evidence[k] for k in data['evidence']}}
 
 def valid_receipt(row,expected,now):

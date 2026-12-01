@@ -178,6 +178,12 @@
     "snap_projected_rr": 2.05,
     "intraday_structural_map": true
   },
+  "instrument_risk": {
+    "BTCUSDm": {"strategy": "inherit", "risk_mode": "inherit", "risk_value": 0.0, "lot_mode": "inherit", "lot": 0.01, "lot_cap": 0.0,
+      "max_positions": 0, "max_pending": 0, "daily_loss": 0.0, "exposure_cap": 0.0},
+    "XAUUSDm": {"strategy": "inherit", "risk_mode": "inherit", "risk_value": 0.0, "lot_mode": "inherit", "lot": 0.01, "lot_cap": 0.0,
+      "max_positions": 0, "max_pending": 0, "daily_loss": 0.0, "exposure_cap": 0.0}
+  },
   "risk": {
     "max_trade_money": 3.0,
     "max_trade_pct": 6.0,
@@ -422,6 +428,8 @@
     "preload": false
   },
   "desktop": {
+    "close_behavior": "exit",
+    "start_with_windows": false,
     "width": 1580,
     "height": 940,
     "book": true,
@@ -526,6 +534,7 @@
     "language_chat": "auto",
     "language_voice_in": "auto",
     "language_voice_out": "es",
+    "save_call_transcripts": false,
     "translate_input": false,
     "translate_output": false,
     "theme": "AKIRA Original",

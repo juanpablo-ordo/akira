@@ -89,6 +89,21 @@ class KnowledgeStore:
             analyzed=db.execute("SELECT count(*) FROM sources WHERE status='analyzed'").fetchone()[0]
         return {'sources':n,'analyzed':analyzed,'storage':'memoria local con fuentes y fechas'}
 
+    def passages(self,query,limit=4):
+        """Bound dated, readable context for a conversational turn."""
+        items=[]
+        for hit in self.search(query,limit=8):
+            if hit['status'] in ('discovered','unavailable','failed'):
+                continue
+            source=self.get(hit['url'])
+            if not source:continue
+            text=str(hit.get('retrieved_passage') or source['body']).strip()
+            if not text:continue
+            items.append({'url':source.get('resolved_url') or hit['url'],'title':hit['title'],
+                'published':hit['published'],'fetched':hit['fetched'],'passage':text[:650]})
+            if len(items)>=limit:break
+        return items
+
     def remember(self,role,body):
         with self.db() as db:
             db.execute('INSERT INTO conversation(at,role,body) VALUES (?,?,?)',(time.time(),role,str(body)[:16000]))
@@ -162,10 +177,16 @@ class TextHTML(HTMLParser):
         if not self.skip and data.strip():self.parts.append(data.strip())
 
 
-def read_web(url):
-    raw,final=read_public(url)
+def read_web(url,*,timeout=10,prefer_main=False):
+    raw,final=read_public(url,timeout=timeout)
     parser=TextHTML(); parser.feed(raw)
     body='\n'.join(parser.parts) if '<html' in raw.lower() or '<body' in raw.lower() else raw
+    if prefer_main:
+        main=re.search(r'<main\b[^>]*>(.*?)</main\s*>',raw,re.I|re.S)
+        if main:
+            content=TextHTML();content.feed(main.group(1))
+            extracted='\n'.join(content.parts)
+            if len(extracted.split())>=35:body=extracted
     return {'url':final,'title':' '.join(parser.title) or urlsplit(final).hostname,'body':body[:120000],
             'kind':'web','fetched':time.time(),'status':'read','summary':body[:2500]}
 

@@ -163,9 +163,26 @@ class SettingsPanel(QWidget):
         self.field(card,'management.protect_progress','Proteger el avance aunque falte un pivote M15',help='Al alcanzar el umbral R configurado, solicita un SL que cubra costes estimados. Afecta runners directas y pendientes activadas gestionadas como runners; conserva el TP. Respeta la espera mínima y los límites del bróker. No garantiza el precio de ejecución ni elimina pérdidas por saltos de precio.')
         note=label('El equilibrio se evalúa con el precio ejecutable y costes conocidos. Valores de millones de R desactivan la protección en la práctica; Akira los señalará sin modificar preferencias anteriores. Perfiles nuevos: 0.95R para equilibrio y 1.4R para trailing. La espera mínima de seguridad sigue en 60 segundos y se puede ajustar. No garantiza un cierre sin pérdidas.','muted');note.setWordWrap(True);card.body.addWidget(note)
         for path,title in [('management.breakeven_at_r','Equilibrio a partir de R'),('management.trail_at_r','Trailing a partir de R'),('management.trail_atr','Distancia de trailing (ATR)'),('management.minimum_hold_seconds','Espera mínima antes de proteger (segundos)'),('management.modify_seconds','Separación entre solicitudes SLTP (segundos)'),('management.runner_structure_only','Gestión estructural de runners'),('management.pending_fills_as_runners','Gestionar pendientes activadas como runners'),('management.respect_entry_horizon','Respetar horizonte temporal original'),('management.extend_targets','Permitir ampliación de objetivos por estructura')]:self.field(card,path,title)
+        for symbol,instrument in (('BTCUSDm','Bitcoin'),('XAUUSDm','Oro')):
+            prefix='instrument_risk.'+symbol+'.'
+            card=self.card(1,'PERFIL DE '+instrument.upper(),'shield')
+            self.field(card,prefix+'risk_mode','Límite por orden',
+                       [('inherit','Heredar los límites generales'),('money','Importe en la moneda de MT5'),('percent','Porcentaje del patrimonio')])
+            self.field(card,prefix+'risk_value','Valor del límite por orden',limits=(0,1e8))
+            self.field(card,prefix+'lot_mode','Dimensionamiento',[('inherit','Heredar'),('automatic','Automático'),('fixed','Fijo')])
+            self.field(card,prefix+'strategy','Estrategia de sesión',
+                       [('inherit','Heredar de Operaciones'),('AKIRA_ADAPTATIVA','Akira Adaptativa'),
+                        ('RUNNER_M30','Solo Runner M30 · demo'),('SESION_CON_M30','Sesión estructural y M30 · demo')])
+            self.field(card,prefix+'lot','Lote fijo o base',limits=(.001,100))
+            self.field(card,prefix+'lot_cap','Lote máximo adicional (0 = heredar)',limits=(0,100))
+            self.field(card,prefix+'max_positions','Máximo de posiciones (0 = heredar)',limits=(0,100))
+            self.field(card,prefix+'max_pending','Máximo de pendientes (0 = heredar)',limits=(0,100))
+            self.field(card,prefix+'daily_loss','Pérdida realizada del día UTC en moneda MT5 (0 = heredar)',limits=(0,1e8))
+            self.field(card,prefix+'exposure_cap','Riesgo total del símbolo en moneda MT5 (0 = heredar)',limits=(0,1e8))
         self.risk_paths=set(self.fields)-before
         for path in self.risk_paths:
-            widget=self.fields[path][0];signal=widget.toggled if isinstance(widget,QCheckBox) else widget.valueChanged
+            widget=self.fields[path][0]
+            signal=widget.toggled if isinstance(widget,QCheckBox) else widget.currentIndexChanged if isinstance(widget,QComboBox) else widget.valueChanged
             signal.connect(lambda *args:self.refresh_risk_preview(force=True))
         self.tabs.currentChanged.connect(lambda index:self.refresh_risk_preview(force=True) if index==1 else None)
         self.refresh_risk_preview(force=True)
@@ -185,7 +202,7 @@ class SettingsPanel(QWidget):
         if not hasattr(self,'risk_paths') or (not force and not self.risk_preview.isVisible()):return
         from studio_presenter import risk_dashboard
         config={'risk':dict(self.controller.cfg['risk']),'runner':dict(self.controller.cfg['runner']),'capital_protection':dict(self.controller.cfg['capital_protection']),
-                'management':dict(self.controller.cfg['management'])}
+                'management':dict(self.controller.cfg['management']),'instrument_risk':copy.deepcopy(self.controller.cfg['instrument_risk'])}
         for path in self.risk_paths:put(config,path,self.fields[path][1]())
         data=risk_dashboard(self.controller.view,config,self.window.private)
         currency=data['limits'].get('currency') if data['ready'] else None
@@ -193,6 +210,12 @@ class SettingsPanel(QWidget):
             if path.startswith('risk.') and 'money' in path:
                 self.fields[path][0].setSuffix(' '+currency if currency else '')
         text='Vista previa de lo que estás editando\n'+data['configured']
+        if data['ready'] and not self.window.private:
+            from risk_limits import instrument_order_cap
+            limits=data['limits'];base=limits['per_trade']
+            for symbol,profile in config['instrument_risk'].items():
+                cap=instrument_order_cap(config,symbol,limits['equity'],base)
+                text+=f"\n{symbol}: hasta {cap:.2f} {limits['currency']} por orden; {profile['lot_mode']}."
         text+='\n\nEl motor recalcula el lote admisible con estos límites y conserva la protección estructural. El margen disponible y el lote mínimo del bróker también deben permitir la orden.'
         from management_safety import protection_config_warning
         warning=protection_config_warning(config['management'])
@@ -305,6 +328,7 @@ class SettingsPanel(QWidget):
         self.field(card,'knowledge.mode','Actualización de conocimiento',(('automatic','Automática'),('request','Solo al solicitarla')))
         self.field(card,'knowledge.interval_hours','Intervalo de biblioteca (horas)',limits=(1,168))
         self.add_button(card,'ACTUALIZAR CONOCIMIENTO',self.window.refresh_knowledge)
+        self.add_button(card,'ESTADO DE LA BIBLIOTECA',self.window.show_knowledge_status)
     def reveal_key(self,name):
         if name in self.revealed_keys:
             self.hide_revealed_keys()
@@ -371,6 +395,12 @@ class SettingsPanel(QWidget):
     def application(self):
         card=self.card(5,'APLICACIÓN','settings')
         for path,title in [('desktop.privacy','Ocultar importes al iniciar'),('desktop.notifications','Avisos'),('desktop.notification_popup','Avisos emergentes'),('desktop.notification_sound','Sonido de avisos')]:self.field(card,path,title)
+        self.field(card,'desktop.close_behavior','Al pulsar X',
+                   [('exit','Cerrar AKIRA completamente'),('background','Continuar en segundo plano')])
+        self.field(card,'desktop.start_with_windows','Abrir AKIRA al iniciar Windows')
+        self.field(card,'studio.save_call_transcripts','Guardar el texto de llamadas en este equipo',
+                   help='Se activa al iniciar la próxima llamada. Guarda hasta 500 turnos durante 30 días, incluido lo que dices. El audio no se guarda.')
+        self.add_button(card,'HISTORIAL DE LLAMADAS',self.window.show_call_history)
         self.add_button(card,'DESCARGAR DIAGNÓSTICO',self.window.export_diagnostic)
         self.add_button(card,'DESCARGAR INFORME',self.window.export_report)
         self.add_button(card,'GESTIONAR CACHÉ',self.window.manage_cache)

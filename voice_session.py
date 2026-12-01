@@ -412,7 +412,7 @@ class SpeechServer:
 
 class VoiceSession:
  def __init__(self,root,emit,options,voice):
-  self.root=Path(root);self.emit=emit;self.options=dict(options);self.voice=dict(voice)
+  self.root=Path(root);self.emit=emit;self.options=dict(options);self.voice=dict(voice);self.response_voice=None
   self.session_id=uuid.uuid4().hex
   self.stop_event=threading.Event();self.paused=threading.Event();self.awaiting=threading.Event();self.speaking=threading.Event();self.interrupt_event=threading.Event()
   self.audio=queue.Queue(maxsize=120);self.started=False;self.stream=None;self.process=None
@@ -481,6 +481,7 @@ class VoiceSession:
    except OSError:pass
   self.awaiting.clear()
  def start_response(self):
+  self.response_voice=None
   self.interrupt_event.clear();self._response_streaming.set();self.awaiting.set();self.event('turn_started');self.event('state',text='Pensando la respuesta…')
  def finish_response(self):
   self._response_streaming.clear()
@@ -629,7 +630,7 @@ class VoiceSession:
     import numpy as np,sounddevice as sd
     with tempfile.TemporaryDirectory(prefix='akira_voice_') as tmp:
      folder=Path(tmp);path=folder/'answer.wav';request=folder/'request.json'
-     request.write_text(json.dumps({'voice':self.voice,'path':str(path),'text':clean_speech(text),'rate':self.options.get('rate',180),'volume':self.options.get('volume',.8)}),encoding='utf-8')
+     request.write_text(json.dumps({'voice':self.response_voice or self.voice,'path':str(path),'text':clean_speech(text),'rate':self.options.get('rate',180),'volume':self.options.get('volume',.8)}),encoding='utf-8')
      args=[sys.executable,'--speech-worker',str(request)] if getattr(sys,'frozen',False) else [sys.executable,str(Path(__file__).with_name('Akira.py')),'--speech-worker',str(request)]
      if self.options.get('streaming_call'):
       if self._speech_server is None:self._speech_server=SpeechServer()

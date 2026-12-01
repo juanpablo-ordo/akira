@@ -5,34 +5,41 @@ import math
 from trade_quality_gate import family
 
 ADAPTIVE='AKIRA_ADAPTATIVA'
+M30='RUNNER_M30'
+COMBINED='SESION_CON_M30'
 FAMILIES=('PENDIENTE_RETROCESO','PENDIENTE_RUPTURA','RUNNER_CONTINUACION_M15','RUNNER_RETEST_M5','REVERSION_CONFIRMADA','RANGO_RECHAZO')
 STRATEGY_VERSION=2
 SELECTOR_VERSION=2
 
-def selected(cfg):return (cfg.get('strategy_choice') or {}).get('selected',ADAPTIVE)
+def selected(cfg,symbol=None):
+    specific=((cfg.get('instrument_risk') or {}).get(symbol) or {}).get('strategy','inherit')
+    return (cfg.get('strategy_choice') or {}).get('selected',ADAPTIVE) if specific=='inherit' else specific
 
 @lru_cache(maxsize=1)
 def variants():
     from strategy_lab import definitions
     return {d['id']:d for d in definitions() if d.get('spec') and not d.get('research_only')}
 
-def known(choice):return choice in (ADAPTIVE,*FAMILIES) or choice in variants()
+def known(choice):return choice in (ADAPTIVE,M30,COMBINED,*FAMILIES) or choice in variants()
 
 def allows(plan,cfg):
-    choice=selected(cfg)
+    choice=selected(cfg,plan.symbol)
     if not known(choice):return False
+    plan_family=family(plan)
+    if choice==COMBINED:return True
+    if plan_family==M30 or choice==M30:return choice==plan_family
     target=variants()[choice]['base_family'] if choice in variants() else choice
-    return target==ADAPTIVE or family(plan)==target
+    return target==ADAPTIVE or plan_family==target
 
 def tag(plan,cfg):
     from akira_version import BUILD_ID
     return replace(plan,strategy_id=family(plan),strategy_version=STRATEGY_VERSION,
-                   selector_id=selected(cfg),selector_version=SELECTOR_VERSION,execution_build=BUILD_ID)
+                   selector_id=selected(cfg,plan.symbol),selector_version=SELECTOR_VERSION,execution_build=BUILD_ID)
 
 
 def variant_decision(plan,cfg,frames):
     """Refine an existing validated technical proposal; never synthesize live levels."""
-    d=variants().get(selected(cfg))
+    d=variants().get(selected(cfg,plan.symbol))
     if not d:return True,''
     def get(obj,key,default=None):
         return obj.get(key,default) if isinstance(obj,dict) else getattr(obj,key,default)

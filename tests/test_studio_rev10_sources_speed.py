@@ -214,10 +214,10 @@ class LibraryFieldTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
     def test_redirected_catalog_page_is_cached_under_its_canonical_url(self):
-        from reference_library import update_reference,CATALOG
+        from reference_library import update_reference,CATALOG,REFERENCE_PAGES
         from knowledge import KnowledgeStore
-        canonical=CATALOG[0][1];actual=canonical+'index.html'
-        with patch('reference_library.read_web',return_value={'url':actual,'title':'Official','body':'Reference text','fetched':NOW}):update_reference(self.root,canonical)
+        canonical=CATALOG[0][1];actual=REFERENCE_PAGES[0][0]+'index.html'
+        with patch('reference_library.read_web',return_value={'url':actual,'title':'Official','body':'Reference text '*40,'fetched':NOW}):update_reference(self.root,canonical)
         row=KnowledgeStore(self.root).get(canonical);self.assertEqual(row['resolved_url'],actual);self.assertEqual(row['fetched'],NOW)
     def test_tls_failure_is_readable_without_discarding_cached_content_or_blocking_trades(self):
         from knowledge_update import KnowledgeUpdater

@@ -39,6 +39,7 @@ def pending_admission(config,plan):
 
 def family(plan):
     key=str(value(plan,'key','')).upper();kind=value(plan,'kind');lane=value(plan,'lane')
+    if key.startswith('RUN:M30:'):return 'RUNNER_M30'
     if lane=='RUNNER':return 'RUNNER_RETEST_M5' if value(plan,'signal_timeframe')=='M5' else 'RUNNER_CONTINUACION_M15'
     if any(x in key for x in ('REV','SWEEP','RECLAIM')):return 'REVERSION_CONFIRMADA'
     if 'RANGE' in key:return 'RANGO_RECHAZO'

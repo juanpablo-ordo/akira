@@ -90,6 +90,21 @@ def load_config(path):
             if cfg.get(section,{}).get(key) in api_aliases:
                 cfg[section][key]=api_aliases[cfg[section][key]]
     if 'symbols' in raw:cfg['symbols']=copy.deepcopy(raw['symbols'])
+    for symbol,profile in cfg['instrument_risk'].items():
+        from strategy_choice import known
+        if profile['strategy']!='inherit' and not known(profile['strategy']):
+            raise ValueError(f'{symbol}: estrategia desconocida')
+        if profile['risk_mode'] not in ('inherit','money','percent') or profile['lot_mode'] not in ('inherit','fixed','automatic'):
+            raise ValueError(f'{symbol}: modo de riesgo o lote inválido')
+        for key in ('risk_value','lot','lot_cap','daily_loss','exposure_cap'):
+            value=profile[key]
+            if type(value) not in (int,float) or not math.isfinite(value) or value<0:
+                raise ValueError(f'{symbol}: {key} debe ser un número finito no negativo')
+        if profile['lot']<=0 or profile['risk_mode']=='percent' and profile['risk_value']>100:
+            raise ValueError(f'{symbol}: lote o porcentaje fuera de rango')
+        for key in ('max_positions','max_pending'):
+            if type(profile[key]) is not int or not 0<=profile[key]<=100:
+                raise ValueError(f'{symbol}: {key} debe ser un entero entre 0 y 100')
     if 'symbol_profiles' in raw:
         cfg['symbol_profiles']={s:merge(DEFAULT['symbol_profiles'].get(s,{}),v) for s,v in raw['symbol_profiles'].items() if s in cfg['symbols']}
     if int(raw.get('schema_version',0))<1000:
@@ -106,6 +121,10 @@ def load_config(path):
         for k in ('enabled','youtube','investing','coinglass','coinglass_public_fallback','local_model','local_ai_summary'):
             cfg['research'][k]=True
     cfg['schema_version']=DATA_SCHEMA
+    if cfg['desktop']['close_behavior'] not in ('exit','background') or type(cfg['desktop']['start_with_windows']) is not bool:
+        raise ValueError('Configuración de cierre o inicio de Windows inválida')
+    if type(cfg['studio']['save_call_transcripts']) is not bool:
+        raise ValueError('El historial de llamadas debe estar activado o desactivado')
     if type(cfg['desktop'].get('adaptive_resources',True)) is not bool:raise ValueError('El ajuste automático de recursos debe estar activado o desactivado')
     if cfg['desktop'].get('low_resource_mode','auto') not in ('auto','ultra','off'):raise ValueError('Perfil para equipos limitados inválido')
     if type(cfg.get('follow_terminal_account',True)) is not bool:raise ValueError('La adaptación de cuenta debe estar activada o desactivada')

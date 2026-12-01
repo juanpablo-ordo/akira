@@ -11,7 +11,7 @@ def _number(value, default=0.0):
 
 
 def entry_cap(gateway, plan, snapshot):
-    cap = gateway.trade_cap(snapshot)
+    cap = gateway.trade_cap(snapshot,plan.symbol)
     if plan.lane == 'RUNNER':
         fraction = _number(gateway.cfg['runner'].get('max_trade_budget_pct', 50)) / 100
         cap *= max(0.0, min(1.0, fraction))

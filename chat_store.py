@@ -4,6 +4,8 @@ from contextlib import contextmanager
 import sqlite3,threading,time,uuid,re
 
 class ChatStore:
+ CALL_RETENTION_SECONDS=30*86400
+
  def __init__(self,root,seed=()):
   self.root=Path(root);self.path=self.root/'state'/'chats.sqlite';self.path.parent.mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock()
@@ -16,6 +18,8 @@ class ChatStore:
    migrated=db.execute("SELECT value FROM meta WHERE key='legacy_migrated'").fetchone()
    total=db.execute('SELECT count(*) FROM messages').fetchone()[0]
    chats=db.execute('SELECT count(*) FROM chats').fetchone()[0]
+   db.execute('CREATE TABLE IF NOT EXISTS call_turns(id INTEGER PRIMARY KEY, session TEXT, at REAL, heard TEXT, answer TEXT)')
+   self._expire_calls(db,time.time())
   if not exists:
    self.active=self.create('Conversación anterior' if seed else 'Nuevo chat',initial=True)
   if seed and not migrated and not total and chats<=1:
@@ -54,6 +58,23 @@ class ChatStore:
    title=' '.join(str(body).split())[:60] if role=='user' and row['title']=='Nuevo chat' else row['title']
    db.execute('UPDATE chats SET title=?,updated=? WHERE id=?',(title,now,cid))
    db.execute('DELETE FROM messages WHERE chat=? AND id NOT IN (SELECT id FROM messages WHERE chat=? ORDER BY id DESC LIMIT 1000)',(cid,cid))
+ def _expire_calls(self,db,now):
+  db.execute('PRAGMA secure_delete=ON')
+  db.execute('DELETE FROM call_turns WHERE at<?',(now-self.CALL_RETENTION_SECONDS,))
+ def record_call_turn(self,session,heard,answer):
+  now=time.time()
+  with self.lock,self.db() as db:
+   self._expire_calls(db,now)
+   db.execute('INSERT INTO call_turns(session,at,heard,answer) VALUES (?,?,?,?)',(str(session),now,str(heard)[:4000],str(answer)[:8000]))
+   db.execute('DELETE FROM call_turns WHERE id NOT IN (SELECT id FROM call_turns ORDER BY id DESC LIMIT 500)')
+ def call_history(self):
+  with self.lock,self.db() as db:
+   self._expire_calls(db,time.time())
+   return [dict(row) for row in db.execute('SELECT session,at,heard,answer FROM call_turns ORDER BY id DESC')]
+ def clear_call_history(self):
+  with self.lock,self.db() as db:
+   db.execute('PRAGMA secure_delete=ON')
+   return db.execute('DELETE FROM call_turns').rowcount
  def rename(self,cid,title):
   if not str(title).strip():raise ValueError('Escribe un nombre para el chat')
   with self.lock,self.db() as db:db.execute('UPDATE chats SET title=? WHERE id=?',(str(title).strip()[:100],cid))

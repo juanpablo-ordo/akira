@@ -120,6 +120,20 @@ def application_root():
   return (base/'AKIRA').resolve()
  return Path(__file__).resolve().parent
 
+def configure_windows_startup(enabled,root):
+ if os.name!='nt' or not getattr(sys,'frozen',False):
+  if enabled:raise RuntimeError('El inicio con Windows requiere AKIRA instalado.')
+  return
+ import subprocess,winreg
+ key=r'Software\Microsoft\Windows\CurrentVersion\Run'
+ with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key) as run:
+  if enabled:
+   command=subprocess.list2cmdline([sys.executable,'--app-root',str(Path(root).resolve())])
+   winreg.SetValueEx(run,APP_ID,0,winreg.REG_SZ,command)
+  else:
+   try:winreg.DeleteValue(run,APP_ID)
+   except FileNotFoundError:pass
+
 if __name__=='__main__':
  import argparse
  parser=argparse.ArgumentParser();parser.add_argument('--shortcut');parser.add_argument('--executable');parser.add_argument('--root');parser.add_argument('--repair-pins');parser.add_argument('--previous-root');parser.add_argument('--diagnostic');args=parser.parse_args()

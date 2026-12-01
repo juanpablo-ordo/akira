@@ -266,8 +266,40 @@ class StudioController:
     def begin_call(self,voice):
         self.end_call()
         from voice_conversation import CallConversation
-        self.call_conversation=CallConversation(self.assistant,lambda:self.cfg,lambda:self.view,voice)
+        from voice_session import voice_matches_language
+        def find_voice(language):
+            if voice_matches_language(voice.voice,language):return voice.voice
+            return next((row for row in self.voice_rows if row.get('installed') and voice_matches_language(row,language)),None)
+        def save_turn(heard,answer):
+            if self.cfg['studio'].get('save_call_transcripts',False):
+                self.assistant.chats.record_call_turn(voice.session_id,heard,answer)
+        self.call_conversation=CallConversation(self.assistant,lambda:self.cfg,lambda:self.view,voice,
+                                               operation=self.call_operation,find_voice=find_voice,
+                                               save_turn=save_turn if self.cfg['studio'].get('save_call_transcripts',False) else None)
         self.call_conversation.prepare()
+
+    def call_operation(self,text,snapshot):
+        """Use the same actor and operational answer as the chat for consultations."""
+        from conversation_intent import nonliteral_hint
+        from conversation_state import is_operational
+        from decision_brain import fast_command,instant_review,simple_order_request,trade_result_text
+        from mentor_context import diagnostic_reply,system_question
+        if nonliteral_hint(text):return None
+        simple=simple_order_request(text)
+        if simple=='ALL':return '¿Quieres que revise una propuesta de Bitcoin o de oro?'
+        if simple or is_operational(text) or system_question(text):
+            command={'action':'assistant_analyze_pending','symbol':simple} if simple else None
+        else:
+            command=fast_command(text,analysis_only=True)
+            if not command:return instant_review(text,snapshot,now=time.time())
+        if command:
+            result=self.bridge.request(command)
+            answer=trade_result_text(result)
+            return answer+'\nPara enviar una candidata vigente, selecciónala y confírmala en Pendientes.' if simple else answer
+        if self.bridge.connected:
+            result=self.bridge.request({'action':'assistant_snapshot'})
+            if result.get('ok') and result.get('snapshot'):snapshot=result['snapshot']
+        return diagnostic_reply(text,snapshot,time.time()) or self.assistant._operational_answer(text,snapshot)
 
     def ask_call(self,text,language=None):
         if not self.call_conversation:
@@ -336,7 +368,7 @@ class StudioController:
             # Financial settings save is isolated from visual settings, chat,
             # account identity and any stale baseline normalization. In particular,
             # emitting a desktop/studio path here would rebuild the avatar.
-            prefixes=('risk.','runner.','capital_protection.','management.')
+            prefixes=('risk.','runner.','capital_protection.','management.','instrument_risk.')
             paths=[path for path in paths if path.startswith(prefixes)]
         def at(data,path):
             for key in path.split('.'):data=data[key]
