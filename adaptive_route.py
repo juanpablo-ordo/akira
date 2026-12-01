@@ -5,7 +5,7 @@ setup, modifies stops, overrides a manual strategy choice, or treats a score
 as validated trading profitability.
 """
 import math
-from trade_quality_gate import family
+from trade_quality_gate import family,value
 from strategy_choice import ADAPTIVE,selected
 
 PREFERENCES={
@@ -24,7 +24,7 @@ def route(plan,cfg,regime):
     name=str((regime or {}).get('regime') or '')
     try:conf=float((regime or {}).get('confidence') or 0)
     except (TypeError,ValueError):conf=0.
-    symbol=plan.get('symbol') if isinstance(plan,dict) else plan.symbol
+    symbol=value(plan,'symbol')
     if selected(cfg,symbol)!=ADAPTIVE or not math.isfinite(conf) or conf<.55 or name not in PREFERENCES:
         return {'regime':name or 'UNKNOWN','family':group,'adjustment':0.0,
                 'state':'MANUAL_OR_UNCERTAIN','entry_allowed':True,
