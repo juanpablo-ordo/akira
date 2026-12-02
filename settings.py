@@ -453,6 +453,9 @@ def load_config(path):
     for k in ('max_trade_money','max_trade_pct','minimum_margin_level_pct','portfolio_capital_pct'):
         if isinstance(cfg['risk'][k],bool) or not isinstance(cfg['risk'][k],(int,float)) or cfg['risk'][k]<0:
             raise ValueError('risk.'+k+' debe ser un número finito no negativo')
+    target = cfg['risk'].setdefault('profit_target_usd', 0.0)
+    if type(target) not in (int, float) or not math.isfinite(target) or target < 0:
+        raise ValueError('El objetivo de ganancia en USD debe ser finito y no negativo')
     if cfg['risk'].get('min_lot_structural_override_enabled',False):
         if not 0 < float(cfg['risk'].get('min_lot_structural_override_max_pct',0)) <= 40:
             raise ValueError('El override de lote mínimo debe estar entre 0 y 40%')

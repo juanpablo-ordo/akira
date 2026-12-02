@@ -113,6 +113,14 @@ class PositionManager:
                     self.restore_wider_stop(p, row, initial, exit, side, now)
                 if now-self.last_stats_save>=10:g.journal.save();self.last_stats_save=now
                 if p.symbol in g.journal.data['intents']:continue
+                target_usd = float(plan.get('profit_target_usd') or 0)
+                if target_usd and side * (p.price_open - p.sl) > 0:
+                    fees = g.cfg['risk']['round_turn_commission_per_lot'] * p.volume
+                    net = float(getattr(p, 'profit', 0)) + float(getattr(p, 'swap', 0)) - fees
+                    if net >= target_usd / 2 and g.update_stop(p, p.price_open, tp=p.tp, reason='Mitad de la meta USD: proteger al precio de entrada'):
+                        row['last_modify'] = now
+                        g.journal.save()
+                        continue
                 if now-float(row.get('time',getattr(p,'time',now)))<g.cfg['management']['minimum_hold_seconds']:continue
                 if now-float(row.get('last_modify',0))<g.cfg['management']['modify_seconds']:continue
                 if structural_runner and f:
@@ -124,7 +132,7 @@ class PositionManager:
                     if reason:
                         if g.close_runner(p,reason):g.reconcile(g.snapshot())
                         continue
-                if structural_runner and f and g.cfg['management'].get('extend_targets',False) and rr>=g.cfg['management'].get('extension_min_r',1.8):
+                if not target_usd and structural_runner and f and g.cfg['management'].get('extend_targets',False) and rr>=g.cfg['management'].get('extension_min_r',1.8):
                     h1=frames.get('H1')
                     strong=h1 and side*h1.trend>.18 and side*f.trend>.25 and f.extra.get('adx',0)>=22
                     if strong and row.get('last_extension_bar')!=f.bars[-1].time:

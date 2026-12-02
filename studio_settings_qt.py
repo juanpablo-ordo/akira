@@ -146,6 +146,7 @@ class SettingsPanel(QWidget):
         card=self.card(1,'CUÁNTO PUEDE ARRIESGAR CADA ORDEN','shield')
         self.field(card,'risk.max_trade_money','Tope por orden en dinero',limits=(0,1e8),help='Pérdida máxima estimada si una orden llega a su protección. También se aplica el porcentaje: manda el menor. Con 0 no se habilita riesgo para nuevas órdenes.')
         self.field(card,'risk.max_trade_pct','Tope por orden sobre el patrimonio',limits=(0,100),help='Con 40 USD de patrimonio, 5% equivale a 2 USD. Manda el menor entre este porcentaje y el tope en dinero. Con 0 no se habilita riesgo para nuevas órdenes.')
+        self.field(card,'risk.profit_target_usd','Ganancia objetivo por orden (USD)',limits=(0,1e8),help='0 conserva el objetivo estructural. Para cuentas USD, MT5 calcula el TP con el volumen real y la comisión estimada. Al alcanzar media meta se solicita equilibrio al precio de entrada.')
         card=self.card(1,'PRESUPUESTO PARA TODAS LAS ÓRDENES','wallet')
         self.field(card,'risk.portfolio_capital_pct','Parte del capital disponible para riesgo',limits=(0,100),help='Es el límite conjunto de pendientes y posiciones. Se calcula sobre el menor valor entre balance y patrimonio.')
         self.field(card,'risk.portfolio_money_cap','Tope adicional del presupuesto en dinero',limits=(0,1e8),help='Con 0 se usa solo el porcentaje de arriba. Con otro importe se aplica el menor de ambos. La barra de uso mide las reservas, incluidas las solicitudes provisionales, no cuánto subas este límite.')

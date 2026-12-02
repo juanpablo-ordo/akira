@@ -186,6 +186,7 @@
   },
   "risk": {
     "max_trade_money": 3.0,
+    "profit_target_usd": 0.0,
     "max_trade_pct": 6.0,
     "minimum_margin_level_pct": 300.0,
     "round_turn_commission_per_lot": 0.0,

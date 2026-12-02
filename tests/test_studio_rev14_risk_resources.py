@@ -67,11 +67,12 @@ class RiskMeaningTests(unittest.TestCase):
         self.view['account']['equity']=30
         row=configured_limits(self.cfg,self.view['account'])
         self.assertEqual(row['capital_basis'],30);self.assertEqual(row['portfolio'],30);self.assertEqual(row['per_trade'],30)
-    def test_structural_minimum_override_remains_explicit(self):
+    def test_legacy_minimum_lot_setting_cannot_raise_the_authorized_cap(self):
         self.cfg['risk'].update(max_trade_money=1,max_trade_pct=1,min_lot_structural_override_enabled=True,
             min_lot_structural_override_money_cap=3,min_lot_structural_override_max_pct=8)
         row=configured_limits(self.cfg,self.view['account'])
-        self.assertTrue(row['override']);self.assertEqual(row['per_trade'],3)
+        self.assertFalse(row['override'])
+        self.assertAlmostEqual(row['per_trade'], min(1, self.view['account']['equity'] * .01))
 
 
 class LaptopPolicyTests(unittest.TestCase):

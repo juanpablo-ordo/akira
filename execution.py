@@ -375,6 +375,33 @@ class Gateway:
         reward=self.profit(plan.symbol,plan.side,volume,plan.entry,plan.tp,evaluation)-fee
         return risk,reward
 
+    def monetary_target(self, plan, volume, step, target, evaluation):
+        # Determine the nearest executable tick meeting the estimated net target.
+        required = target + self.cfg['risk']['round_turn_commission_per_lot'] * volume
+        def proceeds(ticks):
+            price = plan.entry + plan.side * ticks * step
+            if price <= 0:
+                raise Blocked('El precio de TP monetario queda fuera del rango del símbolo')
+            return self.profit(plan.symbol, plan.side, volume, plan.entry, price, evaluation)
+        ceiling = math.ceil(plan.entry / step) - 1 if plan.side < 0 else 2**48
+        # MT5 may round the profit from one tick to zero on a 0.01-lot order.
+        high = min(ceiling, max(1, math.ceil(abs(plan.tp - plan.entry) / step)))
+        low = 0
+        while high > 0 and proceeds(high) < required:
+            low = high
+            high = min(ceiling, high * 2)
+            if high == low:
+                raise Blocked('Objetivo en USD fuera del rango valorable por MT5')
+        if high <= 0:
+            raise Blocked('Objetivo sin precio válido')
+        while high - low > 1:
+            mid = (high + low) // 2
+            if proceeds(mid) >= required:
+                high = mid
+            else:
+                low = mid
+        return replace(plan, tp=plan.entry + plan.side * high * step, profit_target_usd=target)
+
     def volume_for_plan(self,plan,snap=None,ignore_orders=(),boost=True,evaluation=None):
         """Dimensionar por SL real; más impulso nunca aumenta el presupuesto."""
         snap=snap or self.snapshot();info=self.valuation_call(evaluation,'symbol_info',plan.symbol)
@@ -518,6 +545,11 @@ class Gateway:
         if runner:
             plan=replace(plan,entry=q.ask if plan.side==1 else q.bid,trigger=plan.trigger or plan.entry)
         plan=normalize(plan,step)
+        target = float(self.cfg['risk'].get('profit_target_usd', 0))
+        if target and not editing:
+            if str(getattr(snap.account, 'currency', '')).upper() != 'USD':
+                raise Blocked('La meta en USD requiere cuenta USD o conversión verificada')
+            plan = normalize(self.monetary_target(plan, volume, step, target, evaluation), step)
         minimum=max(float(info.trade_stops_level)*float(info.point),step)
         if editing:minimum=max(minimum,float(info.trade_freeze_level)*float(info.point))
         side=plan.side;ref=q.ask if side==1 else q.bid

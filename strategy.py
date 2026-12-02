@@ -109,6 +109,7 @@ class Plan:
     execution_build: str = ''
     base_quality_score: float | None = None
     base_activation_score: float | None = None
+    profit_target_usd: float = 0.0
 
     @property
     def rr(self):
