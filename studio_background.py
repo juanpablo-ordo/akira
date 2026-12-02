@@ -143,7 +143,7 @@ class WallpaperWorker:
             import imageio_ffmpeg
             width,height=self.size;fps=max(1,min(144,int(self.config.get('fps',24))))
             flags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0)
-            command=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-v','error','-threads','1',*(['-stream_loop','-1'] if self.config.get('loop',True) else []),*(['-ignore_loop','1'] if Path(self.config['file']).suffix.lower()=='.gif' else []),'-i',str(self.config['file']),'-an','-sn','-vf',video_filter(self.size,self.config),'-threads','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1']
+            command=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-v','error','-threads','1','-filter_threads','1',*(['-stream_loop','-1'] if self.config.get('loop',True) else []),*(['-ignore_loop','1'] if Path(self.config['file']).suffix.lower()=='.gif' else []),'-i',str(self.config['file']),'-an','-sn','-vf',video_filter(self.size,self.config),'-threads','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1']
             errors=tempfile.TemporaryFile()
             if not self.stop_event.is_set():
                 process=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=errors,creationflags=flags,close_fds=True)
