@@ -1,7 +1,7 @@
 {
   ".gitattributes": "4c51e4f7ad01965964bcbc681943db08c7b82af8256bf63b0d45b14c9024d564",
   ".github/workflows/akira-android-0.3.yml": "e717eeffe60dd6c8c2b3a39d21c2a0567a8c6a32a050610a7c6a06610e088076",
-  ".github/workflows/build-windows.yml": "MXC launcher: The target executable 'C:\\Program Files\\WindowsApps\\OpenAI.CodexPrimaryRuntime.v26-1123-915-0_26.1123.915.0_x64__3k8sg7r9htsxt\\dependencies\\native\\powershell\\pwsh.exe' appears to be a packaged (MSIX) app. Packaged apps cannot be launched inside a sandboxed container. Uninstall the packaged version and install an unpackaged build. (CreateProcessW, Win32 error 206)",
+  ".github/workflows/build-windows.yml": "8748622c1f1d5a915b3726228c129bbc2abfcffca6f1deb5b80ce1a6766f6340",
   ".github/workflows/publish-release.yml": "95928044323cf8a6e10e53cb289b72d593fbcd63145aaeb60fd4f9f55d6d3e0d",
   ".github/workflows/verify-installed-voice.yml": "8805535bafe7f72176a59fcda943758232a9edc515cb4e60a5564f60c1f1fd60",
   ".gitignore": "8e9a2da7b06f023142ca46e39e97dd0c180af159cdeb1eb9811eef17e96b6282",
