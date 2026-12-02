@@ -4,10 +4,11 @@ import copy,json,re,threading,time
 
 def call_research_query(text,history):
     """Resolve an explicit source follow-up without treating arbitrary speech as a new search."""
-    if re.search(r'(?i)\b(?:otras? fuentes?|m[aá]s fuentes?|otra referencia|investiga m[aá]s|busca m[aá]s)\b',str(text)):
+    follow_up = re.compile(r'(?i)\b(?:otras? fuentes?|m[aá]s fuentes?|otra referencia|investiga m[aá]s|busca m[aá]s)\b')
+    if follow_up.search(str(text)):
         for row in reversed(history):
             previous=str(row.get('content') or '').strip()
-            if row.get('role')=='user' and previous and not re.search(r'(?i)\b(?:otras? fuentes?|m[aá]s fuentes?|busca m[aá]s)\b',previous):
+            if row.get('role')=='user' and previous and not follow_up.search(previous):
                 return previous
     return str(text)
 
