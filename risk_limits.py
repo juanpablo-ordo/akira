@@ -25,13 +25,14 @@ def portfolio_cap(rules,balance,equity,protection=None):
 
 
 def trade_cap(rules,equity,protection=None):
-    base=min(float(rules['max_trade_money']),float(equity)*float(rules['max_trade_pct'])/100)
-    if bool(rules.get('min_lot_structural_override_enabled',False)):
-        pct=float(rules.get('min_lot_structural_override_max_pct',rules['max_trade_pct']))
-        money=float(rules.get('min_lot_structural_override_money_cap',rules['max_trade_money']))
-        base=max(base,min(money,float(equity)*pct/100))
-    if protection and protection.get('enabled'):base=min(base,max(0,float(equity))*float(protection['trade_pct'])/100)
-    return base
+    limits = [float(rules['max_trade_money']), float(equity) * float(rules['max_trade_pct']) / 100]
+    if not math.isfinite(float(equity)) or float(equity) <= 0:
+        return 0.0
+    if protection and protection.get('enabled'):
+        limits.append(float(equity) * float(protection['trade_pct']) / 100)
+    if not all(math.isfinite(limit) and limit >= 0 for limit in limits):
+        return 0.0
+    return min(limits)
 
 
 def instrument_profile(config,symbol):
@@ -62,7 +63,7 @@ def configured_limits(config,account):
     return {**raw,'capital_protection':protection,'ready':True,'balance':balance,'equity':equity,'capital_basis':basis,
         'per_trade':trade,'runner':trade*max(0,min(1,raw['runner_pct']/100)),
         'portfolio':total,'portfolio_capital_pct':min(100,max(0,total/basis*100)) if basis>0 else 0,
-        'override':bool(rules.get('min_lot_structural_override_enabled',False)),
+        'override':False,
         'explanation':EffectiveRiskResolver.explain(config,equity,balance)}
 
 
@@ -74,16 +75,11 @@ class EffectiveRiskResolver:
         r=config['risk'];p=protection_rules(config)
         constraints=[{'rule':'risk.max_trade_money','label':'Tope monetario','amount':float(r['max_trade_money'])},
                      {'rule':'risk.max_trade_pct','label':'Porcentaje del patrimonio','amount':float(equity)*float(r['max_trade_pct'])/100}]
-        normal=min(x['amount'] for x in constraints)
-        if r.get('min_lot_structural_override_enabled',False):
-            extra=min(float(r.get('min_lot_structural_override_money_cap',r['max_trade_money'])),float(equity)*float(r.get('min_lot_structural_override_max_pct',r['max_trade_pct']))/100)
-            constraints.append({'rule':'risk.min_lot_structural_override','label':'Permiso adicional de lote mínimo','amount':extra,'operation':'MAX_AFTER_BASE'})
-            normal=max(normal,extra)
         if p['enabled']:constraints.append({'rule':'capital_protection.trade_pct','label':'Tope protegido','amount':max(0,float(equity))*p['trade_pct']/100})
         final=trade_cap(r,equity,p)
         winners=[c['rule'] for c in constraints if abs(c['amount']-final)<1e-9]
         return {'constraints':constraints,'effective':final,'binding_rules':winners,
-            'formula':'menor(tope monetario, patrimonio × porcentaje), permiso adicional explícito si existe, luego tope protegido',
+            'formula':'menor(tope monetario, patrimonio × porcentaje), limitado por la protección de capital incluso para el lote mínimo',
             'portfolio_effective':portfolio_cap(r,balance,equity,p)}
     @staticmethod
     def profile(config,account):
