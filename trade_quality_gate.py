@@ -103,20 +103,20 @@ def evaluate(plan,frames,outcomes,now,strict=True,config=None):
     from entry_momentum import adverse_impulse
     impulse=adverse_impulse(plan,frames,now)
     if impulse:check('Impulso contrario cerca de la entrada',False,impulse['reason'])
+    if m15 and value(plan,'kind')=='LIMIT' and side*num(value(m15,'trend'))<-.18:
+        m5=frames.get('M5');short=value(m5,'bars',[]) or []
+        recovering=False
+        if len(short)>=2:
+            last,previous=short[-1],short[-2];stamp=num(value(last,'time'))
+            body=side*(num(value(last,'close'))-num(value(last,'open')))
+            edge=num(value(previous,'high' if side==1 else 'low'))
+            recovering=(0<=now-(stamp+300)<=600 and body>=num(value(m5,'atr'))*.2>0
+                and side*(num(value(last,'close'))-edge)>0)
+        check('Recuperación antes de LIMIT contra M15',recovering,'La LIMIT va contra el impulso M15: esperar un cierre M5 de recuperación que supere el extremo de la vela anterior. Una H1 favorable no confirma el rebote por sí sola.')
     if strict and m15 and h1:
         atr=num(value(m15,'atr'));horizon=num(value(plan,'horizon_atr')) or num(value(plan,'signal_atr')) or atr
         risk=side*(num(value(plan,'entry'))-num(value(plan,'sl')))
         check('Espacio estructural de SL',horizon>0 and risk>=horizon*.35,'El SL debe dejar al menos 0,35 ATR del horizonte declarado. Un presupuesto bajo no autoriza estrechar su invalidación.')
-        if value(plan,'kind')=='LIMIT' and side*num(value(m15,'trend'))<-.18:
-            m5=frames.get('M5');short=value(m5,'bars',[]) or []
-            recovering=False
-            if len(short)>=2:
-                last,previous=short[-1],short[-2];stamp=num(value(last,'time'))
-                body=side*(num(value(last,'close'))-num(value(last,'open')))
-                edge=num(value(previous,'high' if side==1 else 'low'))
-                recovering=(0<=now-(stamp+300)<=600 and body>=num(value(m5,'atr'))*.2>0
-                    and side*(num(value(last,'close'))-edge)>0)
-            check('Recuperación antes de LIMIT contra M15',recovering,'La LIMIT va contra el impulso M15: esperar un cierre M5 de recuperación que supere el extremo de la vela anterior. Una H1 favorable no confirma el rebote por sí sola.')
         contrary=side*num(value(h1,'trend'))<-.18
         if contrary:
             # A future reversal STOP needs a trigger outside the whole M15 range,

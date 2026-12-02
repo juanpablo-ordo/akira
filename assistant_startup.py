@@ -55,6 +55,8 @@ class AssistantStartup:
         self.lock = threading.Lock(); self.process = None; self.attempted = False
         self.started = 0.0; self.failure = ''; self.last_progress = {}
         self.auto_retries=0;self.auto_due=0.0;self.auto_error=''
+        self.progress_key = None
+        self.progress_since = self.clock()
         self.local_profile = self.root / 'state/akira_local_ai_profile.json'
         self.shared_profile = (Path(os.environ['LOCALAPPDATA']) / 'AKIRA/assistant_startup.json'
             if self.platform == 'nt' and os.environ.get('LOCALAPPDATA') else self.local_profile)
@@ -81,6 +83,7 @@ class AssistantStartup:
             fresh=0 <= self.clock()-_number(profile.get('heartbeat')) < 120
             failed=profile.get('phase')=='FAILED'
             stalled=not fresh and self.clock()-self.started >= 120
+            stalled = stalled or self.clock() - self.progress_since >= 900
             if not force or not (failed or stalled):
                 return {'accepted':True,'action':'SHARED','phase':profile.get('phase') or 'STARTING',
                     'detail':'La preparación sigue en curso; se conserva su progreso.'}
@@ -97,6 +100,8 @@ class AssistantStartup:
         if self.attempted and not force:
             return {'accepted':False,'action':'ALREADY_ATTEMPTED','detail':'Pulsa REPARAR ASISTENTE para reintentar.'}
         self.attempted = True; self.failure = ''; self.started = self.clock();self._failure_captured=False
+        self.progress_since = self.started
+        self.progress_key = None
         script = self.root / 'PREPARAR_OLLAMA.ps1'
         if not script.is_file():
             self.failure = 'Falta el componente de preparación. Reinstala esta actualización de AKIRA.'
@@ -235,6 +240,13 @@ class AssistantStartup:
             if self.failure:
                 row.update(phase='FAILED', error=self.failure, detail=self.failure); return self._auto_recover(row,now)
             if running or external_busy:
+                progress_key = tuple(profile.get(k) for k in ('pid','phase','layer','completed_bytes','progress_pct','text_model','inference_ok'))
+                if self.progress_key != progress_key:
+                    self.progress_key = progress_key
+                    self.progress_since = now
+                elif running and phase in ACTIVE_PHASES and not current_proof and now-self.progress_since >= 900:
+                    row.update(phase='STALLED',detail='El preparador sigue activo, pero lleva 15 minutos sin avanzar de fase, bytes o verificación.')
+                    return self._auto_recover(row,now)
                 current = bool(fresh and (external_busy or (running
                     and profile.get('pid')==getattr(self.process,'pid',None) and heartbeat>=self.started-1)))
                 if current and phase == 'FAILED':

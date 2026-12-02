@@ -299,9 +299,6 @@ class AvatarWidget(QWidget):
     def _neural_paint(self):
         """Draw a transparent, state-dependent neural molecule, not a bitmap."""
         p=QPainter(self)
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-        p.fillRect(self.rect(),Qt.GlobalColor.transparent)
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         options=getattr(self.window(),'_visual_studio',{})
         state=str(getattr(self,'name','idle'))
@@ -384,11 +381,7 @@ class AvatarWidget(QWidget):
             self.cache[key]=QPixmap.fromImage(qimage)
             while len(self.cache)>12:self.cache.popitem(last=False)
         self._current=self.cache[key];p=QPainter(self)
-        # Clear the complete frame in source mode: an old expression must not
-        # remain beneath the new transparent sprite during a state change.
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-        p.fillRect(self.rect(),Qt.GlobalColor.transparent)
-        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        # Qt restores the parent background before painting this transparent child.
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         ratio=min(available[0]/self._current.width(),available[1]/self._current.height());width=self._current.width()*ratio;height=self._current.height()*ratio
         target=QRectF((self.width()-width)/2,(self.height()-height)/2,width,height)

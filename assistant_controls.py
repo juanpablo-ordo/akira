@@ -14,6 +14,23 @@ class AssistantControls:
 
     def reply(self, owner, text, channel):
         words = ' '.join(text.casefold().strip(' .!¡¿?').split())
+        # Local chat and speech can launch explicitly named system applications.
+        # Only fixed Windows executables are accepted; user text is never executed.
+        app = re.fullmatch(r'(?:abre|abrir|abrí) (?:el |la )?(calculadora|bloc de notas|explorador de archivos)', words)
+        if app:
+            import os
+            import subprocess
+            from pathlib import Path
+            if os.name != 'nt':
+                return 'Esta acción necesita Windows.'
+            names = {'calculadora':'calc.exe','bloc de notas':'notepad.exe','explorador de archivos':'explorer.exe'}
+            windows = Path(os.environ['SystemRoot'])
+            folder = windows if app[1] == 'explorador de archivos' else windows / 'System32'
+            try:
+                subprocess.Popen([str(folder / names[app[1]])], shell=False)
+            except OSError as error:
+                return f'Windows no pudo abrir {app[1]}: {error}'
+            return f'Windows recibió la solicitud para abrir {app[1]}.'
         cancel = re.fullmatch(r'(?:cancela|retira) (?:la )?pendiente(?: número)? #?([0-9]+)', words)
         change = re.fullmatch(r'(activa|desactiva) (btc|bitcoin|oro|xau|m30 (?:en|para) (?:bitcoin|btc|oro|xau))', words)
         pause = words in ('pausa las entradas','pausa nuevas entradas','pausa la operativa')
