@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - akira-0.3
-      - akira-0.5-integral
     paths:
       - 'mobile/**'
       - 'mobile_companion.py'
@@ -62,7 +61,7 @@ jobs:
       - name: Conservar APK firmado de prueba
         uses: actions/upload-artifact@v4
         with:
-          name: AKIRA-Android-desarrollo-PRUEBAS
+          name: AKIRA-0.3.0-Android-PRUEBAS-NO-PUBLICACION
           path: mobile-output/AKIRA_0.3.0_Android.apk
           if-no-files-found: error
           retention-days: 7

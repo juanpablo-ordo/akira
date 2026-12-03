@@ -66,7 +66,6 @@ public final class MainActivity extends Activity {
         page.addView(invitation);
         add("Emparejar", () -> pair(invitation.getText().toString().trim()));
         add("Comprobar estado de la PC", () -> action("status"));
-        add("Conversar con AKIRA", this::chat);
         add("Abrir página autorizada en la PC", () -> action("open_website"));
         add("Abrir programa autorizado en la PC", () -> action("open_application"));
         add("Consultar último recibo", this::receipt);
@@ -141,32 +140,6 @@ public final class MainActivity extends Activity {
         run("Enviando solicitud a la PC…", () -> CompanionClient.load(prefs).post("/action",
                 new JSONObject().put("id", request).put("action", name)
                         .put("expires", System.currentTimeMillis() / 1000.0 + 65)).getString("status"));
-    }
-
-    private void chat() {
-        EditText input = new EditText(this);
-        input.setHint("Escribe tu mensaje");
-        new AlertDialog.Builder(this).setTitle("Conversar con AKIRA").setView(input)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Enviar", (dialog, which) -> {
-                    String message = input.getText().toString().trim();
-                    if (message.isEmpty() || message.length() > 1200) {
-                        showStatus("Escribe un mensaje de hasta 1200 caracteres."); return;
-                    }
-                    String request = UUID.randomUUID().toString();
-                    lastRequest = request;
-                    run("AKIRA está pensando…", () -> {
-                        CompanionClient pc = CompanionClient.load(prefs);
-                        pc.post("/action", new JSONObject().put("id", request).put("action", "chat")
-                                .put("message", message).put("expires", System.currentTimeMillis() / 1000.0 + 65));
-                        for (int attempt = 0; attempt < 90; attempt++) {
-                            Thread.sleep(1000);
-                            String result = pc.post("/action/status", new JSONObject().put("id", request)).getString("status");
-                            if (!result.equals("Procesando chat")) return result;
-                        }
-                        return "AKIRA sigue procesando. Consulta el último recibo.";
-                    });
-                }).show();
     }
 
     private void receipt() {

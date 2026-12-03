@@ -246,7 +246,7 @@ class StudioController:
                     self.emit('notice',{'title':'SL sin modificar · #'+str(ticket),
                         'body':reason,'severity':'warning','ticket':ticket})
 
-    def ask(self,message,use_cloud=False,request_id=None):
+    def ask(self,message,use_cloud=False):
         message=str(message).strip()
         if not message or self.chat_busy or 'repair_ai' in getattr(self,'_jobs',()) or getattr(self.assistant,'_repair_loading',False):return False
         self.chat_busy=True;self.assistant.reset_cancel();snapshot={**self.view,'network_available':self.online if self.online is not None else self.view.get('network_available',True)}
@@ -260,7 +260,7 @@ class StudioController:
                 else:
                     self.assistant.chats.append('user',message,cid)
                     self.assistant.chats.append('assistant',answer,cid)
-                self.emit('chat_reply',{'request_id':request_id,'text':answer,'chat':cid,'error':bool(getattr(self.assistant,'_last_response_error','')),
+                self.emit('chat_reply',{'text':answer,'chat':cid,'error':bool(getattr(self.assistant,'_last_response_error','')),
                     'origin':getattr(self.assistant,'_last_response_kind','direct'),
                     'truncated':bool(getattr(self.assistant,'_last_completion',{}).get('truncated'))})
             except Exception as error:
@@ -271,7 +271,7 @@ class StudioController:
                     if not rows or rows[-1]!={'role':'user','text':message}:self.assistant.chats.append('user',message,cid)
                     self.assistant.chats.append('assistant',answer,cid)
                 except Exception:pass
-                self.emit('chat_reply',{'request_id':request_id,'text':answer,'chat':cid,'error':True})
+                self.emit('chat_reply',{'text':answer,'chat':cid,'error':True})
             finally:self.chat_busy=False
         self._chat_thread=threading.Thread(target=run,name='AkiraInteractiveChat',daemon=True)
         self._chat_thread.start();return True
