@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-PERMISSIONS = frozenset({'status', 'open_website', 'open_application'})
+PERMISSIONS = frozenset({'status', 'open_website', 'open_application', 'chat'})
 
 
 def private_ipv4(address):
@@ -208,14 +208,24 @@ class Companion:
             if earlier:
                 if earlier[0]!=action:raise PermissionError('La solicitud debe tener un identificador nuevo.')
                 return {'status':earlier[1],'id':identifier}
-            status='AKIRA activo' if action=='status' else 'Esperando confirmación en la PC'
+            message = str(body.get('message') or '').strip() if action == 'chat' else ''
+            if action == 'chat' and (not message or len(message) > 1200):
+                raise ValueError('El mensaje debe tener entre 1 y 1200 caracteres.')
+            status='AKIRA activo' if action=='status' else 'Procesando chat' if action=='chat' else 'Esperando confirmación en la PC'
             target=self.actions.get(action)
-            if action!='status' and not target:raise PermissionError('La acción requiere un destino configurado en la PC.')
+            if action not in ('status','chat') and not target:raise PermissionError('La acción requiere un destino configurado en la PC.')
             db.execute('DELETE FROM receipts WHERE at<?',(now-86400,))
             db.execute('INSERT INTO receipts VALUES (?,?,?,?,?)',(device,identifier,now,action,status))
-        if action!='status':
+        if action == 'chat':
+            self.emit('mobile_chat', {'device':device,'id':identifier,'message':message})
+        elif action!='status':
             self.emit('mobile_action',{'device':device,'id':identifier,'action':action,'target':target,'expires':expiry})
         return {'status':status,'id':identifier}
+
+    def complete_chat(self, request, answer):
+        with self.lock,self.db() as db:
+            db.execute("UPDATE receipts SET status=? WHERE device=? AND request=? AND action='chat' AND status='Procesando chat'",
+                       (str(answer).encode('utf-8')[:2800].decode('utf-8','ignore'), request['device'], request['id']))
 
     def confirm(self,request,approved):
         device,identifier=request['device'],request['id']

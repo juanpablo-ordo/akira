@@ -607,6 +607,15 @@ class StudioWindow(QMainWindow):
             self.refresh_mobile_devices()
         elif kind=='mobile_pair':
             self.approve_mobile(data)
+        elif kind=='mobile_chat':
+            if not self.mobile or not self.mobile.server:return
+            if getattr(self, '_mobile_chat_request', None) or self.controller.chat_busy:
+                self.mobile.complete_chat(data, 'AKIRA está ocupada. Intenta de nuevo.')
+                return
+            self._mobile_chat_request = data
+            if not self.controller.ask(data['message'], request_id=data['id']):
+                self.mobile.complete_chat(data, 'AKIRA está ocupada. Intenta de nuevo.')
+                self._mobile_chat_request = None
         elif kind=='mobile_action':
             self.confirm_mobile_action(data)
         elif kind=='chat_progress':
@@ -616,6 +625,10 @@ class StudioWindow(QMainWindow):
             else:self.chat_progress.setText(human(data.get('stage',''))+' · '+human(data.get('detail','')))
             self.sync_chat_activity()
         elif kind=='chat_reply':
+            request = getattr(self, '_mobile_chat_request', None)
+            if request and self.mobile and data.get('request_id') == request['id']:
+                self.mobile.complete_chat(request, data['text'])
+                self._mobile_chat_request = None
             self.director.busy(False);self._stream_text=''
             from akira_live2d import expression_for_reply
             self.director.publish('alert' if data.get('error') else expression_for_reply(data['text']),'respuesta',force=True);self.chat_progress.setText('');self.render_chat();self.chat_send.setEnabled(True)
@@ -1365,6 +1378,8 @@ class StudioWindow(QMainWindow):
         if not self.mobile or not self.mobile.server:return
         scope={'status'}
         if self.confirm('Emparejar teléfono',f"¿Autorizar el teléfono {data['name']} durante 30 días?"):
+            if self.confirm('Permiso móvil', '¿Permitir a este teléfono conversar usando el chat activo de AKIRA?'):
+                scope.add('chat')
             for action,title in (('open_website','abrir la página configurada'),('open_application','abrir el programa elegido')):
                 if self.mobile.actions.get(action) and self.confirm('Permiso móvil',f"¿Permitir a {data['name']} solicitar {title}?"):
                     scope.add(action)
