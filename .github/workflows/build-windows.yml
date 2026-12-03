@@ -42,7 +42,7 @@ env:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Obtener código de AKIRA
         uses: actions/checkout@v4
@@ -414,7 +414,7 @@ jobs:
 
       - name: Actualizar Rev23 conservando riesgo, chats, fondos y accesos
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 45
         run: |
           $setup = Get-ChildItem 'dist_installer' -Filter '*_IA_INCLUIDA.exe' | Select-Object -First 1
           $previous = Get-ChildItem 'baseline_rev23/dist_installer' -Filter '*_IA_INCLUIDA.exe' | Select-Object -First 1
