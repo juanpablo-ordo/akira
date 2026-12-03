@@ -1,7 +1,7 @@
 {
   ".gitattributes": "4c51e4f7ad01965964bcbc681943db08c7b82af8256bf63b0d45b14c9024d564",
   ".github/workflows/akira-android-0.3.yml": "e71fbab1e1ac1f3187c8779f373ca6c770775a92918cecaab28f62e54313b3db",
-  ".github/workflows/build-windows.yml": "6a4a97cbec4f5b24649db0648352503cb5f5052326cfed49c3ab79cf95c2e43d",
+  ".github/workflows/build-windows.yml": "a5d307598d21770f9195d4705559606a75872a87c74272b2b40325688e6110c7",
   ".github/workflows/publish-release.yml": "95928044323cf8a6e10e53cb289b72d593fbcd63145aaeb60fd4f9f55d6d3e0d",
   ".github/workflows/verify-installed-voice.yml": "8805535bafe7f72176a59fcda943758232a9edc515cb4e60a5564f60c1f1fd60",
   ".gitignore": "8e9a2da7b06f023142ca46e39e97dd0c180af159cdeb1eb9811eef17e96b6282",
@@ -164,7 +164,7 @@
   "akira_secrets.py": "74388396cb31c66c4a8d7f550077a2ad613b67525741489f54657dfabc62f89b",
   "akira_studio.py": "0f37b1f9ad9705018f727390b0eb7adf2263f88d29ce9e4f610acaf0210170fe",
   "akira_studio_ui.py": "331f94266a65afdf2381eca0e27c68dfe110e4ecd9cdde8bc670244656fdbc32",
-  "akira_version.py": "a3d6c3a0a524f542505c713a8bb23a88fba9cbe0853fc3f547a92ea81c38c2ad",
+  "akira_version.py": "397c907f018a9bcab62e64abbe33e1bb00fb572f4b467e886a471c194f3f782d",
   "analysis_details.py": "f2bc0a1a7951e7ff78c9efc58bfe4dfd218c2fab7d7102ec5d3371736612d615",
   "answer_grounding.py": "ddba688d0c306f04dd06b3181c3ecbeb52c8d4ff9d58ec582902413c9dc4c7d1",
   "application_management.py": "3cab39733b17fe6bb06bcd55dfbff552fc64f573e930cc5063b4181e96bf1914",
