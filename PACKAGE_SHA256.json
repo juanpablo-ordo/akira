@@ -1,6 +1,6 @@
 {
   ".gitattributes": "4c51e4f7ad01965964bcbc681943db08c7b82af8256bf63b0d45b14c9024d564",
-  ".github/workflows/akira-android-0.3.yml": "e717eeffe60dd6c8c2b3a39d21c2a0567a8c6a32a050610a7c6a06610e088076",
+  ".github/workflows/akira-android-0.3.yml": "e71fbab1e1ac1f3187c8779f373ca6c770775a92918cecaab28f62e54313b3db",
   ".github/workflows/build-windows.yml": "6a4a97cbec4f5b24649db0648352503cb5f5052326cfed49c3ab79cf95c2e43d",
   ".github/workflows/publish-release.yml": "95928044323cf8a6e10e53cb289b72d593fbcd63145aaeb60fd4f9f55d6d3e0d",
   ".github/workflows/verify-installed-voice.yml": "8805535bafe7f72176a59fcda943758232a9edc515cb4e60a5564f60c1f1fd60",
