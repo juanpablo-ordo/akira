@@ -24,15 +24,14 @@ class SentinelV125EngineTests(PendingCase, unittest.TestCase):
         self.assertLessEqual(self.cfg['symbol_profiles']['BTCUSDm']['pending_hard_max_rr'], 4.4)
         self.assertLessEqual(self.cfg['symbol_profiles']['XAUUSDm']['pending_hard_max_rr'], 4.0)
 
-    def test_minimum_lot_risk_override_is_explicit_and_never_silent(self):
+    def test_minimum_lot_never_exceeds_the_configured_risk(self):
         self.api.account.balance = self.api.account.equity = self.api.account.margin_free = 30.47
         snap = self.g.snapshot()
         base = self.g.trade_cap(snap)
         self.assertAlmostEqual(base, 30.47 * .06, places=4)
         self.cfg['risk']['min_lot_structural_override_enabled'] = True
         raised = self.g.trade_cap(self.g.snapshot())
-        self.assertAlmostEqual(raised, 30.47 * .08, places=4)
-        self.assertGreater(raised, base)
+        self.assertAlmostEqual(raised, base, places=4)
 
     def test_dual_scenario_book_always_exposes_buy_and_sell_parameters(self):
         engine = Engine(self.g, self.cfg, self.g.log)

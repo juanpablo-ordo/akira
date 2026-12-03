@@ -8,6 +8,7 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+ 'Ganancia objetivo por orden (USD)':'Profit target per order (USD)',
  'INICIAR OPERATIVA':'START TRADING',
  'PAUSAR NUEVAS ENTRADAS':'PAUSE NEW ENTRIES',
  'VOLVER A DETECTAR':'DETECT AGAIN',
