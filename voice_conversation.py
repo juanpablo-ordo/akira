@@ -30,8 +30,16 @@ class SentenceStream:
         self.text=str(cumulative)
         remaining=self.text[self.sent:]
         while True:
-            match=re.search(r'[.!?](?=\s|$)',remaining)
+            # CJK sentences normally have no space after their punctuation.
+            # ASCII punctuation still requires whitespace to avoid splitting
+            # decimal prices such as 3.50 into separate spoken fragments.
+            match=re.search(r'[.!?](?=\s|$)|[。！？]',remaining)
             if match is None:break
+            if (match.group()=='.' and match.end()==len(remaining) and
+                    match.start()>0 and remaining[match.start()-1].isdigit()):
+                # A streamed decimal can arrive as "3." followed by "50".
+                # Wait for the next token; finish() emits a true final period.
+                break
             end=match.end();piece=remaining[:end].strip()
             if piece:self.emit(piece)
             self.sent+=end;remaining=remaining[end:]
@@ -48,7 +56,7 @@ class CallConversation:
         self.operation=operation;self.find_voice=find_voice
         self.save_turn=save_turn
         self.voice.on_barge_in=self.interrupt
-        self.history=[];self.cancel=threading.Event();self.closed=False;self.busy=False
+        self.history=[];self.cancel=threading.Event();self.closed=False;self.busy=False;self.pending_turn=None
         self.lock=threading.Lock();self.metrics={}
         self.lifetime=threading.Event();self.preparation=None
 
@@ -69,11 +77,20 @@ class CallConversation:
     def ask(self,text,language=None):
         if not str(text).strip():return False
         with self.lock:
-            if self.closed or self.busy:return False
-            self.busy=True;self.cancel=threading.Event()
-        self.voice.start_response()
-        threading.Thread(target=self._reply,args=(str(text).strip(),self.cancel,language),name='AkiraSpokenTurn',daemon=True).start()
+            if self.closed:return False
+            if self.busy:
+                if not self.cancel.is_set():return False
+                # Recognition can finish before the interrupted model call
+                # unwinds. Preserve the latest turn instead of discarding it.
+                self.pending_turn=(str(text).strip(),language)
+                return True
+            self._start_locked(str(text).strip(),language)
         return True
+
+    def _start_locked(self,text,language):
+        self.busy=True;self.cancel=threading.Event()
+        self.voice.start_response()
+        threading.Thread(target=self._reply,args=(text,self.cancel,language),name='AkiraSpokenTurn',daemon=True).start()
 
     def _reply(self,text,cancel,language=None):
         started=time.monotonic();metrics={'first_token_seconds':None,'complete_seconds':None,'channel':'call'}
@@ -198,8 +215,15 @@ class CallConversation:
                 self.voice.event('error',text='No pude responder en la llamada: '+str(error)[:200])
         finally:
             metrics['complete_seconds']=round(time.monotonic()-started,3);self.metrics=metrics
-            with self.lock:self.busy=False
-            if not self.closed:self.voice.finish_response()
+            with self.lock:
+                self.busy=False
+                if not self.closed:
+                    self.voice.finish_response()
+                    if self.pending_turn is not None:
+                        pending=self.pending_turn;self.pending_turn=None
+                        self._start_locked(*pending)
 
     def interrupt(self):self.cancel.set();self.voice.interrupt()
-    def close(self):self.closed=True;self.lifetime.set();self.interrupt();self.history.clear()
+    def close(self):
+        with self.lock:self.closed=True;self.pending_turn=None
+        self.lifetime.set();self.interrupt();self.history.clear()

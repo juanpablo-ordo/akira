@@ -77,6 +77,8 @@ class DesktopFlowTests(PendingCase,unittest.TestCase):
         stack.enter_context(patch('desktop.AkiraLive2D',Widget));stack.enter_context(patch('desktop.CandleChart',Widget))
         bases=desktop.SymbolPanel.__bases__;desktop.SymbolPanel.__bases__=(Widget,)
         stack.callback(setattr,desktop.SymbolPanel,'__bases__',bases)
+        stack.enter_context(patch('resource_optimizer.desktop_hardware',return_value={
+            'ram_gb':8,'gpu_vram_gb':0,'logical_cores':4,'physical_cores':2,'gpus':[]}))
         stack.enter_context(patch('desktop.threading.Thread.start'))
         self.window=Widget();self.app=desktop.Desktop(self.window,self.root,preview=True)
     def test_all_restored_panels_render_real_actor_snapshot_without_mt5_calls_in_tk(self):

@@ -9,6 +9,15 @@ from settings import DEFAULT,load_config
 from tests.test_studio_rev5 import wait_for
 
 class MediaAndSelection(unittest.TestCase):
+    def test_background_temporarily_slows_and_recovers_with_ui_load(self):
+        from studio_background import WallpaperWorker
+        worker=WallpaperWorker({'fps':30},(640,360))
+        worker.adjust_for_ui_delay(100);worker.adjust_for_ui_delay(100)
+        self.assertEqual(worker.ui_throttle,4)
+        worker.adjust_for_ui_delay(40)
+        self.assertEqual(worker.ui_throttle,4)
+        worker.adjust_for_ui_delay(10);worker.adjust_for_ui_delay(10)
+        self.assertEqual(worker.ui_throttle,1)
     def test_nonlooping_gif_finishes_on_last_frame_and_releases_file(self):
         from studio_background import WallpaperWorker
         with tempfile.TemporaryDirectory() as t:

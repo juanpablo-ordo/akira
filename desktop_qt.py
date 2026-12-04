@@ -545,6 +545,9 @@ class StudioWindow(QMainWindow):
             self._model_status=status
             self.repair_button.setVisible(not self.controller.preview and status.get('phase') in ('FAILED','MISSING','ERROR'))
             self.notice_button.setText(str(self.controller.notices.unread()));self.controller.collect_resources(getattr(self.surface.worker,'process',None))
+            if self.surface.worker and not self.isMinimized() and self.isVisible() and len(self.ui_delays)>=5:
+                recent=self.ui_delays[-10:]
+                self.surface.worker.adjust_for_ui_delay(sum(recent)/len(recent))
             stats=getattr(self.surface.worker,'status',{}) or self.surface.media_status
             if stats:
                 state=str(stats.get('state',''));self.settings_panel.wallpaper_status.setText(state+' · '+str(stats.get('effective_fps','—'))+' FPS · '+number(stats.get('decoder_ram_mb'),1)+' MB · '+('CPU limitada por Windows' if stats.get('cpu_hard_limit') else 'CPU con control adaptativo')+('\n'+str(stats['error']) if stats.get('error') else ''))
@@ -585,6 +588,7 @@ class StudioWindow(QMainWindow):
             detail=f"AKIRA {data['version']} disponible" if data.get('available') else data.get('detail','')
             self.settings_panel.update_status.setText(detail)
             self.settings_panel.download_update_button.setEnabled(bool(data.get('available')))
+            self.settings_panel.install_update_button.setEnabled(bool(data.get('available') and self.controller.update_artifact))
             if data.get('available'):
                 self.settings_panel.update_status.setToolTip(data.get('notes',''))
                 if data.get('explicit'):

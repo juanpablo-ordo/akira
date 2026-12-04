@@ -594,6 +594,9 @@ class SpriteEditor(QDialog):
         layout=QVBoxLayout(self);top=QHBoxLayout();top.addWidget(button(self.tr.text('IMPORTAR SPRITES'),self.import_files,'primary'));self.grid_rows=QSpinBox();self.grid_cols=QSpinBox()
         for widget in (self.grid_rows,self.grid_cols):widget.setRange(0,32);widget.setSpecialValueText('Auto')
         top.addWidget(label('Filas'));top.addWidget(self.grid_rows);top.addWidget(label('Columnas'));top.addWidget(self.grid_cols);top.addStretch();layout.addLayout(top)
+        self.remove_black=QCheckBox('Quitar fondo negro conectado al borde al importar')
+        self.remove_black.setToolTip('Úsalo solo si el negro es fondo. Las zonas negras conectadas al borde se volverán transparentes.')
+        layout.addWidget(self.remove_black)
         self.profile=ChoiceBox();self.profile.addItem('Todos los perfiles','ALL')
         for state in STATES:self.profile.addItem(STATE_TITLES[state],state)
         self.profile.currentIndexChanged.connect(self.filter_profile);layout.addWidget(self.profile);self.preview_label=QLabel();self.preview_label.setFixedHeight(120);self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter);layout.addWidget(self.preview_label)
@@ -628,10 +631,10 @@ class SpriteEditor(QDialog):
     def import_files(self):
         paths,_=QFileDialog.getOpenFileNames(self,self.tr.text('IMPORTAR SPRITES'),'','Sprites (*.png *.webp *.gif *.jpg *.jpeg)')
         if not paths:return
-        self.status.setText('Importando y proponiendo estados en segundo plano…');existing=self.entries();rows=self.grid_rows.value();cols=self.grid_cols.value()
+        self.status.setText('Importando y proponiendo estados en segundo plano…');existing=self.entries();rows=self.grid_rows.value();cols=self.grid_cols.value();remove_black=self.remove_black.isChecked()
         def work():
             from sprite_recognition import annotate
-            return annotate(import_sprites(self.window.controller.folder,paths,current=existing,rows=rows,columns=cols),existing_ids=[row['id'] for row in existing])
+            return annotate(import_sprites(self.window.controller.folder,paths,current=existing,rows=rows,columns=cols,remove_black=remove_black),existing_ids=[row['id'] for row in existing])
         self.window._sprite_dialog=self
         self.window.controller.job('sprite_import',work,'sprites_imported')
     def result_avatar(self):

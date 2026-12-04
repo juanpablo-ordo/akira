@@ -562,11 +562,16 @@ class StudioController:
                 trust=ReleaseTrust.load()
                 release=check_channel(trust)
             except (UpdateError, OSError) as error:
+                self.update_offer=None
+                self.update_artifact=None
                 self._update_due=time.monotonic()+15*60
                 return {'available':False,'detail':str(error),'explicit':explicit}
             if release is None:
                 self.update_offer=None
+                self.update_artifact=None
                 return {'available':False,'detail':'AKIRA está actualizado.','explicit':explicit}
+            if self.update_offer != (release,trust):
+                self.update_artifact=None
             self.update_offer=(release,trust)
             if self.notices.add_once('Actualización disponible',
                     'AKIRA '+release.version+' está disponible. Abre Ajustes → Actualizaciones para descargarla.',

@@ -123,8 +123,14 @@ class WallpaperWorker:
         self.frames=deque(maxlen=1);self.stop_event=threading.Event();self.visible=threading.Event();self.visible.set()
         self.finished=threading.Event();self.shutdown_error=None
         self.process=None;self.lock=threading.Lock();self.status={'state':'STARTING','frames_buffered':0,'gpu_decode':False}
+        self.ui_throttle=1
         self.thread=threading.Thread(target=self.run,name='AkiraWallpaper',daemon=True)
     def start(self):self.thread.start()
+    def adjust_for_ui_delay(self,delay_ms):
+        """Temporarily slow an animated background when the UI falls behind."""
+        if delay_ms>=80:self.ui_throttle=min(8,self.ui_throttle*2)
+        elif delay_ms<=25:self.ui_throttle=max(1,self.ui_throttle//2)
+        self.status['ui_throttle']=self.ui_throttle
     def stop(self):
         self.stop_event.set();self.visible.set()
         with self.lock:process=self.process
@@ -170,7 +176,8 @@ class WallpaperWorker:
                             raise RuntimeError(detail or 'No se pudo decodificar el fondo')
                         break
                     self.frames.append((bytes(data),width,height));now=time.monotonic()
-                    self.status.update(state='PLAYING',frames_buffered=len(self.frames),last_frame=now,effective_fps=round(1/delay,1))
+                    effective_delay=max(delay,self.ui_throttle/fps)
+                    self.status.update(state='PLAYING',frames_buffered=len(self.frames),last_frame=now,effective_fps=round(1/effective_delay,1))
                     if meter and now-last_meter>=1:
                         last_meter=now
                         try:
@@ -183,7 +190,7 @@ class WallpaperWorker:
                             if not self.status['decoder_memory_hard_limit'] and rss>self.config.get('max_memory_mb',128):
                                 raise MemoryError('El decodificador superó el presupuesto. Reduce calidad o amplía su memoria.')
                         except (ProcessLookupError,OSError):pass
-                    next_frame=max(next_frame+delay,now)
+                    next_frame=max(next_frame+effective_delay,now)
                     if self.stop_event.wait(max(0,next_frame-time.monotonic())):break
         except Exception as error:
             if not self.stop_event.is_set():self.status.update(state='ERROR',error=str(error)[:500])

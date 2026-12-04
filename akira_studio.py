@@ -254,7 +254,46 @@ def _frame_visual_classification(previous,current):
     return None
 
 
-def import_sprites(folder,paths,current=None,rows=0,columns=0):
+def remove_black_border(image, threshold=20):
+    """Make near-black pixels connected to the outside transparent.
+
+    This is opt-in: artwork can deliberately contain black at its edges.
+    Enclosed dark details and the original alpha remain intact.
+    """
+    from PIL import Image, ImageChops
+    image=image.convert('RGBA')
+    red,green,blue,alpha=image.split()
+    brightness=ImageChops.lighter(ImageChops.lighter(red,green),blue)
+    dark=brightness.point(lambda value:255 if value<=threshold else 0)
+    outside=Image.new('L',(image.width+2,image.height+2),255)
+    outside.paste(dark,(1,1))
+    # Scanline fill avoids a Python operation for every background pixel in
+    # large images and keeps the work on the existing import worker.
+    width,height=outside.size;pixels=bytearray(outside.tobytes());stack=[0]
+    while stack:
+        seed=stack.pop()
+        if pixels[seed]!=255:continue
+        start=(seed//width)*width;end=start+width
+        left=max(start-1,pixels.rfind(b'\x00',start,seed),pixels.rfind(b'\x80',start,seed))+1
+        zeros=pixels.find(b'\x00',seed,end);visited=pixels.find(b'\x80',seed,end)
+        right=min((v for v in (zeros,visited,end) if v>=0))
+        pixels[left:right]=b'\x80'*(right-left)
+        for row in (start-width,start+width):
+            if row<0 or row>=width*height:continue
+            pos=row+(left-start);limit=row+(right-start)
+            while pos<limit:
+                pos=pixels.find(b'\xff',pos,limit)
+                if pos<0:break
+                stack.append(pos)
+                zeros=pixels.find(b'\x00',pos,limit);visited=pixels.find(b'\x80',pos,limit)
+                pos=min((v for v in (zeros,visited,limit) if v>=0))
+    outside=Image.frombytes('L',(width,height),bytes(pixels))
+    keep=outside.crop((1,1,image.width+1,image.height+1)).point(lambda value:0 if value==128 else 255)
+    image.putalpha(ImageChops.multiply(alpha,keep))
+    return image
+
+
+def import_sprites(folder,paths,current=None,rows=0,columns=0,remove_black=False):
     """Import images, animated GIFs/WebPs and sprite sheets as ordered frames.
 
     User supplied source files are never executed. The saved PNGs are canonical
@@ -281,9 +320,10 @@ def import_sprites(folder,paths,current=None,rows=0,columns=0):
                 durations=[180]*len(frames)
         file_state,source,confidence=detect_expression(src.name)
         original=frames[0]
-        sha=hashlib.sha256(src.read_bytes()+src.name.encode('utf-8')).hexdigest()[:16]
+        sha=hashlib.sha256(src.read_bytes()+src.name.encode('utf-8')+(b':remove-black' if remove_black else b'')).hexdigest()[:16]
         for frame_i,image in enumerate(frames):
             image.thumbnail((2048,2048),Image.Resampling.LANCZOS)
+            if remove_black:image=remove_black_border(image)
             digest=hashlib.sha256(f'{sha}:{frame_i}'.encode()).hexdigest()[:16]
             output=dest/(digest+'.png')
             if not output.exists():image.save(output,optimize=True)

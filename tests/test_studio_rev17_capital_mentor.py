@@ -100,6 +100,27 @@ class CapitalExecutionTests(PendingCase,unittest.TestCase):
         self.api.deals.append(deal(1,self.clock()-1,-6));self.api.account.balance=self.api.account.equity=94
         self.api.add_pending(self.plan());self.g.refresh_history(force=True)
         self.engine().enforce_capital_protection(self.g.snapshot());self.assertFalse(self.api.orders)
+    def test_lower_order_cap_retires_only_own_pending_even_when_guard_disabled(self):
+        self.cfg['capital_protection']['enabled']=False
+        self.cfg['risk'].update(max_trade_money=.1,max_trade_pct=100,portfolio_capital_pct=100)
+        own=self.api.add_pending(self.plan());manual=self.api.add_pending(self.plan('XAUUSDm'),magic=0)
+        self.engine().enforce_capital_protection(self.g.snapshot())
+        self.assertEqual(self.api.orders,[manual])
+        self.assertEqual(self.api.sent[-1]['order'],own.ticket)
+        self.assertEqual(self.api.sent[-1]['action'],REMOVE)
+    def test_lower_combined_cap_is_enforced_when_guard_disabled(self):
+        self.cfg['capital_protection']['enabled']=False
+        self.cfg['risk'].update(max_trade_money=20,max_trade_pct=100,
+                                portfolio_money_cap=1.5,portfolio_capital_pct=100)
+        self.api.add_pending(self.plan())
+        self.api.add_pending(self.plan('XAUUSDm'))
+        before=self.g.reservation_ledger(self.g.snapshot())
+        self.assertGreater(before['reserved_usd'],before['cap_usd'])
+        self.assertTrue(all(row['reserved_usd']<20 for row in before['rows']))
+        self.engine().enforce_capital_protection(self.g.snapshot())
+        after=self.g.reservation_ledger(self.g.snapshot())
+        self.assertLessEqual(after['reserved_usd'],after['cap_usd'])
+        self.assertTrue(all(row['action']==REMOVE for row in self.api.sent))
     def test_unconfirmed_cancellation_keeps_intent_and_does_not_open(self):
         self.api.account.balance=self.api.account.equity=4.85;self.api.add_pending(self.plan());self.api.drop_ack=True
         e=self.engine();e.enforce_capital_protection(self.g.snapshot())

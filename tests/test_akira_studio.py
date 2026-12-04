@@ -8,6 +8,22 @@ from settings import load_config,DEFAULT as APP_DEFAULT,save_config
 from akira_expressions import get_catalog
 
 class StudioTests(unittest.TestCase):
+    def test_optional_black_background_removal_preserves_enclosed_details(self):
+        from PIL import ImageDraw
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);source=root/'sprite.png'
+            image=Image.new('RGBA',(64,64),(4,4,4,255))
+            draw=ImageDraw.Draw(image);draw.rectangle((12,12,51,51),fill=(240,180,120,255))
+            draw.rectangle((24,24,30,30),fill=(0,0,0,255));image.save(source)
+            plain=import_sprites(root,[source],rows=1,columns=1)[0]
+            cleaned=import_sprites(root,[source],rows=1,columns=1,remove_black=True)[0]
+            self.assertNotEqual(plain['path'],cleaned['path'])
+            with Image.open(plain['path']) as original,Image.open(cleaned['path']) as result:
+                self.assertEqual(original.getpixel((0,0))[3],255)
+                self.assertEqual(result.getpixel((0,0))[3],0)
+                self.assertEqual(result.getpixel((26,26)),(0,0,0,255))
+                self.assertEqual(result.getpixel((15,15)),(240,180,120,255))
+
     def test_name_and_palette_invalid_rejected(self):
         item=copy.deepcopy(DEFAULT);item['brand_name']='Otro Nombre';self.assertEqual(validate_studio(item)['brand_name'],'Otro Nombre')
         item['brand_name']='../../hack'

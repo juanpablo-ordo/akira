@@ -12,6 +12,42 @@ from voice_session import VoiceSession, transcribe_with_recovery
 
 
 class CallFeedbackTests(unittest.TestCase):
+    def test_streaming_sentences_handles_cjk_without_splitting_decimal_prices(self):
+        from voice_conversation import SentenceStream
+        spoken=[];stream=SentenceStream(spoken.append)
+        stream.update('目标是3.50美元。现在继续！')
+        self.assertEqual(spoken,['目标是3.50美元。','现在继续！'])
+        stream.finish('目标是3.50美元。现在继续！')
+        self.assertEqual(len(spoken),2)
+        spoken=[];stream=SentenceStream(spoken.append)
+        stream.update('La meta es 3.')
+        self.assertEqual(spoken,[])
+        stream.update('La meta es 3.50 dólares. ')
+        self.assertEqual(spoken,['La meta es 3.50 dólares.'])
+        stream.finish('La meta es 3.50 dólares. ')
+        self.assertEqual(len(spoken),1)
+
+    def test_interruption_preserves_next_turn_until_previous_reply_unwinds(self):
+        entered=threading.Event();release=threading.Event();answered=threading.Event()
+        voice=Mock();assistant=SimpleNamespace(chats=Mock())
+        def operation(text,_snapshot):
+            if text=='primero':
+                entered.set();release.wait(3);return 'respuesta anterior'
+            answered.set();return 'respuesta nueva'
+        call=CallConversation(assistant,dict,dict,voice,operation=operation)
+        self.assertTrue(call.ask('primero'))
+        self.assertTrue(entered.wait(3))
+        call.interrupt()
+        self.assertTrue(call.ask('segundo'))
+        self.assertFalse(answered.is_set())
+        release.set()
+        self.assertTrue(answered.wait(3))
+        for thread in threading.enumerate():
+            if thread.name=='AkiraSpokenTurn':thread.join(3)
+        answers=[c.kwargs['text'] for c in voice.event.call_args_list if c.args and c.args[0]=='answer']
+        self.assertEqual(answers,['respuesta nueva'])
+        call.close()
+
     def test_voice_source_followup_preserves_the_subject(self):
         from voice_conversation import call_research_query
         history=[{'role':'user','content':'Busca noticias de Xbox'},{'role':'assistant','content':'Encontré una noticia.'}]

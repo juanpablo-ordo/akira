@@ -117,10 +117,22 @@ class PositionManager:
                 if target_usd and side * (p.price_open - p.sl) > 0:
                     fees = g.cfg['risk']['round_turn_commission_per_lot'] * p.volume
                     net = float(getattr(p, 'profit', 0)) + float(getattr(p, 'swap', 0)) - fees
-                    if net >= target_usd / 2 and g.update_stop(p, p.price_open, tp=p.tp, reason='Mitad de la meta USD: proteger al precio de entrada'):
-                        row['last_modify'] = now
-                        g.journal.save()
-                        continue
+                    last_attempt = row.get('target_breakeven_attempt') or {}
+                    if net >= target_usd / 2 and now-float(last_attempt.get('at_utc',0)) >= 5:
+                        try:
+                            sent = g.update_stop(p, p.price_open, tp=p.tp, reason='Mitad de la meta USD: proteger al precio de entrada')
+                        except Blocked as exc:
+                            # A broker restriction at the entry price must not
+                            # prevent the ordinary protection path below.
+                            row['target_breakeven_attempt'] = {'at_utc':now,'reason':str(exc)[:250]}
+                            g.log.report(p.symbol,'PROTECCIÓN',f'Ticket {p.ticket}: equilibrio de meta pendiente: {exc}')
+                            g.journal.save()
+                        else:
+                            if sent:
+                                row.pop('target_breakeven_attempt',None)
+                                row['last_modify'] = now
+                                g.journal.save()
+                                continue
                 if now-float(row.get('time',getattr(p,'time',now)))<g.cfg['management']['minimum_hold_seconds']:continue
                 if now-float(row.get('last_modify',0))<g.cfg['management']['modify_seconds']:continue
                 if structural_runner and f:

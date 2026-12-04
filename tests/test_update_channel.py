@@ -210,12 +210,22 @@ class UpdateChannelTests(unittest.TestCase):
                 check.assert_not_called()
 
     def test_up_to_date_check_clears_stale_offer(self):
-        controller=self.controller();controller.update_offer=('stale',None)
+        controller=self.controller();controller.update_offer=('stale',None);controller.update_artifact=('stale',None)
         with patch.object(updates.ReleaseTrust,'load',return_value=self.trust), \
                 patch.object(updates,'check_channel',return_value=None):
             controller.check_updates()
         self.assertIsNone(controller.update_offer)
+        self.assertIsNone(controller.update_artifact)
         self.assertEqual(controller.emitted[-1]['data']['detail'],'AKIRA está actualizado.')
+
+    def test_failed_check_clears_previous_download_and_reports_cause(self):
+        controller=self.controller();controller.update_offer=('stale',None);controller.update_artifact=('stale',None)
+        with patch.object(updates.ReleaseTrust,'load',side_effect=updates.UpdateError('identidad ausente')):
+            controller.check_updates(explicit=True)
+        self.assertIsNone(controller.update_offer)
+        self.assertIsNone(controller.update_artifact)
+        self.assertEqual(controller.emitted[-1]['data']['detail'],'identidad ausente')
+        self.assertFalse(controller.emitted[-1]['data']['available'])
 
 
 if __name__=='__main__':
