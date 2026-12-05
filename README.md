@@ -1,13 +1,10 @@
-# AKIRA 0.5.2 — reconstrucción limpia (candidato de ingeniería)
-Este árbol no reutiliza archivos de la aplicación anterior. La historia Git se conserva para auditoría.
-**NO es una entrega operativa ni un reemplazo listo para dinero real.** El núcleo y la UI de diagnóstico trabajan en simulación; no se envían órdenes a MT5. No hay promesas de rentabilidad. No se publica automáticamente en stable.
-## Ejecutar
-Python 3.12: `python -m unittest discover -s tests -v`. Para la interfaz instalar requirements.txt y ejecutar `python app.py`.
-## Diseño
-- Configuración independiente y versionada por símbolo, riesgo global y reservas con exclusión mutua.
-- Candidatos de continuación bidireccionales, marcos M15/M30/H1/H4, sin datos futuros; protección independiente de revisión IA.
-- Revisión estructurada con ID, revisión y expiración; no se considera aprobación por ausencia de datos.
-- Adaptador de lectura MT5 opcional, sin envío de órdenes. La UI indica explícitamente el modo de simulación.
-- CI Windows: pruebas, empaquetado candidato, smoke test del binario, instalador de evaluación y prueba de instalación. Sin firma ni publicación estable hasta completar criterios.
-## Pendiente
-Motor MT5 de escritura, conciliación persistente, gestión completa de órdenes, backtesting con costes reales y comparación fuera de muestra, fuentes y heatmaps en directo, gráficos completos, IA neuronal, voz multilingüe, instalación de modelos, actualizador firmado y pruebas de migración. Ver docs/acceptance.md.
+# AKIRA 0.5.2 — reconstrucción limpia, edición de evaluación
+No copia código o recursos de la aplicación anterior; historia Git conservada. No es una versión completa ni un robot para dinero real.
+Incluye UI Qt nueva, lectura MT5, indicadores, gráficos de velas, perfiles independientes, núcleo de riesgo simulado, replay causal básico, profundidad pública y eventos de liquidación de Bybit, noticias Fed, chat con servidor local configurado por el usuario, voz nativa Windows, reportes, bandeja y verificación criptográfica de manifiesto.
+El instalador de evaluación no incluye modelo neuronal ni credenciales de actualización. No envía ni modifica operaciones. No acredita ganancias o equivalencia con 0.5.1. Ver docs/acceptance.md.
+## Pruebas
+Python 3.12: python -m unittest discover -s tests -v. Instalar requirements.txt y ejecutar python app.py. CI compila y prueba el instalador Windows, no publica stable.
+## Fuentes
+https://bybit-exchange.github.io/docs/v5/market/orderbook
+https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation
+https://www.mql5.com/en/docs/python_metatrader5/mt5copyratesfrompos_py

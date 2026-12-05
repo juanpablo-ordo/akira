@@ -1,19 +1,19 @@
-# Puerta de aceptación de la reconstrucción
-Fuente: AKIRA_Especificacion_Tecnica_Integral.pdf (30/11/2026), pp. 21–24; capturas de Gustavo del 05/12/2026. La matriz es una obligación, no evidencia de cumplimiento.
+# AKIRA 0.5.2 reconstrucción limpia — trazabilidad
+Fuente: AKIRA_Especificacion_Tecnica_Integral.pdf (30/11/2026), 23 casos T01–T23 y capturas de Gustavo. No hay acreditación de producto completo.
 | Casos | Estado |
 |---|---|
-| T01–T08 perfiles/riesgo/aislamiento/configuración | Núcleo de simulación parcial; pruebas unitarias nuevas, falta persistencia y MT5 |
-| T09–T10 runners, cooldown | Hipótesis inicial y cooldown en memoria; falta calibrar M15/M30/H1/H4 y prueba fuera de muestra |
-| T11–T12 IA, fuentes | Contrato de revisión parcial; falta modelo, recuperación, fuentes |
-| T13–T15 chat/call/MT5 | Pendiente, sin permiso de escritura |
-| T16–T17 bandeja/cierre | Pendiente |
-| T18–T20 voz/idiomas/ondas | Pendiente |
-| T21–T22 continuidad, reportes, emergencia | Pausa simulada; resto pendiente |
-| T23 instalador, actualización, rollback | CI candidato, falta canal firmado y rollback |
-| Tester: R:R fijo y campos 100 | Núcleo nuevo configurable; pruebas unitarias |
-| Tester: offset monetario y trailing | Función pura, sin modificación real |
-| Tester: caché obsoleta | Revisión por instrumento; falta persistencia e integración |
-| Tester: IA bloqueada, órdenes huérfanas, GTX1650 | Pendiente supervisor, pruebas de hardware y broker |
-| Indicadores/mapas | Cálculo inicial; faltan gráficos y fuentes de liquidaciones y profundidad reales |
-| Aprendizaje/rentabilidad | Pendiente datos históricos, simulación con spread/comisiones/deslizamiento, walk-forward y comparación con 0.5.1 |
-No autorizar publicación estable ni cuenta real hasta verificar los casos críticos. No copiar recursos previos; diseñar nuevo arte y voz original. Android/móvil excluido. Reconciliar canal existente con clientes anteriores sin copiar código, verificar firmas y actualización. No borrar archivos del usuario ni modificar instalaciones existentes.
+| T01–T08 perfiles, riesgo, aislamiento, configuración | Núcleo de simulación, persistencia de perfiles y UI; falta reserva persistente y actor operativo |
+| T09–T10 runners y cooldown | Hipótesis momentum inicial, marcos configurables, replay básico; falta estrategias propias, calibración y persistencia de cooldown |
+| T11–T12 IA y fuentes | Contrato de revisión inicial, adaptador local conversacional y fuentes públicas; falta supervisión/reinicio del modelo y conexión al motor |
+| T13–T15 chat/llamada/MT5 | Lectura MT5 de cuenta, posiciones y pendientes; pausa explícita; no existe envío ni modificación de órdenes |
+| T16–T17 bandeja/cierre | UI y opción de ocultar; falta prueba física e instancia única |
+| T18–T20 voz/idiomas/ondas | SAPI y dictado por idioma instalado, sin voz neuronal, streaming, detección automática ni animación |
+| T21–T22 continuidad, informes y emergencia | Configuración atómica, eventos, exportación PDF/XLSX, pausa; falta reconciliación tras reinicio |
+| T23 instalador/actualización | CI Windows candidato; verificador Ed25519 y huella sin descarga/instalación ni vínculo con canal anterior |
+| Tester: R:R y campos 100 | Validación de núcleo; sin ejecución real |
+| Tester: breakeven y trailing | Función pura y pruebas; sin gestión de órdenes reales |
+| Tester: caché | Revisión y descarte de resultados del mercado al cambiar perfil; falta pruebas de carreras operativas |
+| Tester: IA bloqueada, órdenes huérfanas, GTX1650 | Pendiente modelo incluido, supervisor, broker y hardware |
+| Indicadores y mapas | Velas MT5, EMA 21/50, tabla de indicadores y profundidad Bybit; stream liquidaciones observado desde conexión; falta overlay de todas las series, mapa histórico y estimación modelada |
+| Rentabilidad | Replay causal simplificado en unidades de precio, no USD; falta backtest real con fills, costes, walk-forward y comparación |
+No publicar estable ni activar dinero real. Móvil excluido. No copiar módulos o recursos antiguos. Las credenciales de firma y el origen del canal requieren integración independiente y pruebas.

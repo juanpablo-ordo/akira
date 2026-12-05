@@ -1,2 +1,6 @@
 PySide6==6.8.3
 PyInstaller==6.12.0
+websocket-client==1.8.0
+openpyxl==3.1.5
+cryptography==44.0.2
+MetaTrader5>=5.0.45,<6; platform_system == "Windows"

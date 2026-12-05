@@ -1,0 +1,36 @@
+"""Read-only MT5 actor. Never sends or modifies orders in this evaluation build."""
+import time, threading
+from .market import Bar
+from .core import SYMBOLS, FRAMES
+
+_LOCK=threading.Lock()
+
+def market_snapshot(frames):
+    import MetaTrader5 as mt5
+    with _LOCK:
+        if not mt5.initialize(timeout=4000):
+            raise RuntimeError("MT5: "+str(mt5.last_error()))
+        try:
+            account=mt5.account_info()
+            if account is None: raise RuntimeError("MT5 sin cuenta")
+            positions=mt5.positions_get(); orders=mt5.orders_get()
+            if positions is None or orders is None: raise RuntimeError("No se pudo conciliar posiciones y pendientes")
+            result={"time":time.time(),"currency":account.currency,"balance":account.balance,"equity":account.equity,
+                    "positions":[{"symbol":p.symbol,"ticket":p.ticket,"volume":p.volume,"open":p.price_open,"sl":p.sl,"tp":p.tp,"profit":p.profit} for p in positions],
+                    "orders":[{"symbol":p.symbol,"ticket":p.ticket,"volume":p.volume_current,"entry":p.price_open,"sl":p.sl,"tp":p.tp} for p in orders],
+                    "symbols":{}}
+            for symbol in SYMBOLS:
+                try:
+                    if not mt5.symbol_select(symbol,True): raise RuntimeError("Símbolo no disponible")
+                    tf=frames[symbol]; span=FRAMES[tf]
+                    rate=mt5.copy_rates_from_pos(symbol,getattr(mt5,"TIMEFRAME_"+tf),1,240)
+                    tick=mt5.symbol_info_tick(symbol); spec=mt5.symbol_info(symbol)
+                    if rate is None or tick is None or spec is None: raise RuntimeError("Datos no disponibles")
+                    bars=[Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in rate if int(r["time"])+span<=result["time"]]
+                    result["symbols"][symbol]={"bars":bars,"frame":tf,"bid":tick.bid,"ask":tick.ask,"tick_time":tick.time,
+                        "volume_min":spec.volume_min,"volume_step":spec.volume_step,"volume_max":spec.volume_max,
+                        "tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"source":"MT5"}
+                except Exception as e:
+                    result["symbols"][symbol]={"error":str(e)}
+            return result
+        finally: mt5.shutdown()
