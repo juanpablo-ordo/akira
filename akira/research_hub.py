@@ -117,18 +117,46 @@ def coinglass():
         if i==len(xs)-1:last.append((v,ys[j]))
     return {"observed":number(d["update_time"])/1000,"grid":grid,"low":lo,"high":hi,"minutes":4320,
             "levels":[{"price":p,"intensity":v} for v,p in sorted(last,reverse=True)[:5]],"scope":"Binance BTCUSDT modelo estimado; intensidad sin moneda"}
+def bls_calendar():
+    from zoneinfo import ZoneInfo
+    raw=get("https://www.bls.gov/schedule/news_release/bls.ics",limit=2_000_000).decode("utf-8-sig")
+    raw=re.sub(r"\r?\n[ \t]","",raw)
+    if "BEGIN:VCALENDAR" not in raw:raise ValueError("Calendario inválido")
+    now=time.time();out=[]
+    for event in re.findall(r"BEGIN:VEVENT\s*([\s\S]*?)END:VEVENT",raw):
+        summary=re.search(r"^SUMMARY(?:;[^:]*)?:(.*)$",event,re.M)
+        dt=re.search(r"^DTSTART([^:]*):(.*)$",event,re.M)
+        if not summary or not dt or "STATUS:CANCELLED" in event:continue
+        params,value=dt.group(1),dt.group(2).strip()
+        try:
+            if value.endswith("Z"):stamp=datetime.strptime(value,"%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+            elif "TZID=America/New_York" in params or "TZID=US/Eastern" in params:
+                stamp=datetime.strptime(value,"%Y%m%dT%H%M%S").replace(tzinfo=ZoneInfo("America/New_York")).timestamp()
+            else:continue
+        except ValueError:continue
+        if now-1800<=stamp<=now+7*86400:
+            out.append({"title":title(summary.group(1)),"scheduled":stamp,"source":"BLS official calendar","kind":"scheduled_release","url":"https://www.bls.gov/schedule/news_release/bls.ics"})
+    return sorted(out,key=lambda x:x["scheduled"])[:20]
+def bybit_book():
+    from .feeds import book
+    d=book();b=sum(q for _,q in d["bids"]);a=sum(q for _,q in d["asks"])
+    if b+a<=0:raise ValueError("Libro vacío")
+    return {"observed":d["time"],"bid_quantity":b,"ask_quantity":a,"imbalance":(b-a)/(b+a),"scope":d["source"]}
 class NotConfigured(Exception):pass
 # source ID, assets, refresh seconds, max acceptable age, function
 BOTH=("BTCUSDm","XAUUSDm")
 SPECS=[
  ("Fed",BOTH,300,1800,lambda:rss("https://www.federalreserve.gov/feeds/press_all.xml","Federal Reserve")),
  ("BLS",BOTH,300,1800,lambda:rss("https://www.bls.gov/feed/bls_latest.rss","BLS")),
+ ("BLS calendar",BOTH,1800,7200,bls_calendar),
  ("News BTC",("BTCUSDm",),600,1800,lambda:gdelt('(bitcoin OR "crypto market")')),
  ("News XAU",("XAUUSDm",),600,1800,lambda:gdelt('("gold price" OR "gold futures" OR "gold bullion")')),
  ("OKX open interest",("BTCUSDm",),90,300,okx_oi),
  ("OKX funding",("BTCUSDm",),120,600,okx_funding),
  ("OKX premium",("BTCUSDm",),90,300,okx_premium),
  ("OKX depth",("BTCUSDm",),90,300,okx_depth),
+ ("Bybit depth",("BTCUSDm",),90,300,bybit_book),
+ ("Macro news",BOTH,900,3600,lambda:gdelt('("Federal Reserve" OR "US inflation" OR "central bank gold" OR "geopolitical risk")')),
  ("FRED real yield",BOTH,3600,7*86400,lambda:fred("DFII10")),
  ("FRED dollar",BOTH,3600,7*86400,lambda:fred("DTWEXBGS")),
  ("CoinGlass modeled",("BTCUSDm",),300,900,coinglass),
@@ -176,7 +204,7 @@ class ResearchHub:
             if row["status"]!="OK":continue
             d=row.get("data")
             if isinstance(d,list):
-                d=[{k:v for k,v in item.items() if k in ("title","source","published","indexed_at","published_iso","kind")} for item in d[:3]]
+                d=[{k:v for k,v in item.items() if k in ("title","source","published","indexed_at","published_iso","kind","scheduled")} for item in d[:(12 if name=="BLS calendar" else 3)]]
                 # No old official headlines presented as fresh releases.
                 d=[x for x in d if x.get("kind")!="official_headline" or x.get("published") is not None and 0<=time.time()-x["published"]<=48*3600]
             elif isinstance(d,dict):d={k:v for k,v in d.items() if k!="grid"}
@@ -187,6 +215,10 @@ class ResearchHub:
 def event_guard(symbol,evidence,now):
     """Conservative short pause after a recent official macro release, not sentiment trading."""
     terms=("fomc statement","federal funds rate","consumer price index","employment situation","producer price index")
+    for item in evidence.get("BLS calendar",{}).get("data",[]):
+        t=item.get("scheduled")
+        if t is not None and -900<=now-t<=900 and any(k in item.get("title","").casefold() for k in terms):
+            return {"code":"SCHEDULED_MACRO_WINDOW","source":"BLS calendar","title":item["title"],"scheduled":t}
     for name in ("Fed","BLS"):
         for item in evidence.get(name,{}).get("data",[]):
             t=item.get("published")

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal
 from PySide6.QtGui import QPainter,QColor,QPen,QTextDocument
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog)
 from akira import VERSION
 from akira.core import Core,SYMBOLS,FRAMES
 from akira.store import Store
@@ -119,7 +119,7 @@ class Window(QMainWindow):
     call_turn=Signal(str,str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None;self.research=ResearchHub()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None;self.research=ResearchHub()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -162,7 +162,7 @@ class Window(QMainWindow):
         for name,fn in (("Enviar",self.ask),("Nuevo chat",self.new_chat),("Escuchar última respuesta",self.speak),("Detener voz",self.stop_voice)):
             b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
         r=QHBoxLayout();l.addLayout(r);self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN"]);r.addWidget(self.lang)
-        b=QPushButton("Dictar (reconocedor Windows instalado)");b.clicked.connect(self.listen);r.addWidget(b);self.tabs.addTab(a,"IA y voz")
+        b=QPushButton("Dictar (reconocedor Windows instalado)");b.clicked.connect(self.listen);r.addWidget(b);voice_scroll=QScrollArea();voice_scroll.setWidgetResizable(True);voice_scroll.setWidget(a);self.tabs.addTab(voice_scroll,"IA y voz")
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
@@ -172,6 +172,9 @@ class Window(QMainWindow):
         self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain();l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_turn.connect(self.on_call_turn)
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
+        b=QPushButton("Color del cerebro en estado actual");b.clicked.connect(self.brain_color);l.addWidget(b)
+        for k,v in self.options.get("brain_colors",{}).items():
+            if k in self.brain.colors and QColor(v).isValid():self.brain.colors[k]=v
         a=QWidget();l=QVBoxLayout(a)
         self.profile_switches={}
         for s in SYMBOLS:
@@ -194,7 +197,7 @@ class Window(QMainWindow):
         self.daily_limit=QDoubleSpinBox();self.daily_limit.setRange(.01,1000000);self.daily_limit.setValue(self.core.snapshot()["daily_limit"]);self.daily_limit.setSuffix(" USD");l.addWidget(QLabel("Límite diario UTC de pérdidas realizadas + exposición estimada"));l.addWidget(self.daily_limit);b=QPushButton("Aplicar límite diario");b.clicked.connect(self.apply_daily);l.addWidget(b)
         self.pause=QCheckBox("Pausar propuestas");self.pause.toggled.connect(lambda v:self.core.pause(v));l.addWidget(self.pause)
         self.background=QCheckBox("Ocultar al cerrar, continuar en bandeja");self.background.setChecked(self.options.get("background",False));self.background.toggled.connect(lambda _:self.save());l.addWidget(self.background)
-        self.tabs.addTab(a,"Ajustes")
+        scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(a);self.tabs.addTab(scroll,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
         l.addWidget(QLabel("Canal estable: consultar manifiesto firmado; no se instala automáticamente en esta edición."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
@@ -213,6 +216,10 @@ class Window(QMainWindow):
         compact={k:{**v,"data":{a:b for a,b in v["data"].items() if a!="grid"} if isinstance(v.get("data"),dict) else v.get("data")} for k,v in rows.items()}
         self.research_text.setPlainText(dump(compact))
         cg=rows.get("CoinGlass modeled",{});self.model_heat.data=cg.get("data",{}) if cg.get("status")=="OK" else {};self.model_heat.update()
+    def brain_color(self):
+        state=self.brain.state
+        color=QColorDialog.getColor(QColor(self.brain.colors.get(state,"#7892a5")),self,"Color de "+state)
+        if color.isValid():self.brain.colors[state]=color.name();self.brain.update();self.save()
     def apply_daily(self):
         self.core.set_daily(self.daily_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite diario UTC actualizado; se invalidaron propuestas anteriores.")
@@ -220,10 +227,10 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={"model":self.model.text(),"background":self.background.isChecked()};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors)};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
-            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm") else self.ai_pool if key in ("auto","demo-order","chat","call") else self.pool
+            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
         for key,(f,done) in list(self.jobs.items()):
@@ -247,7 +254,8 @@ class Window(QMainWindow):
             if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
             if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
                 research={s:self.research.evidence(s) for s in SYMBOLS}
-                self.submit("auto",lambda:self.auto.step(value,model,commission,slip,research),self.auto_result)
+                for symbol in SYMBOLS:
+                    self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
@@ -432,7 +440,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.auto_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 

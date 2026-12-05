@@ -16,7 +16,7 @@ class Autopilot:
             self.epoch+=1;self.enabled=True;self.seen.clear()
     def stop(self):
         with self.lock:self.enabled=False;self.epoch+=1
-    def step(self,snapshot,model,commission,slip,research=None):
+    def step(self,snapshot,model,commission,slip,research=None,only_symbol=None):
         with self.lock:
             if not self.enabled:return []
             epoch=self.epoch
@@ -28,20 +28,24 @@ class Autopilot:
         # Reconciliation and protection are a separate worker, even without a model.
         occupied={x["symbol"] for x in snapshot.get("orders",[])+snapshot.get("positions",[])}
         out=[]
-        for symbol in SYMBOLS:
+        for symbol in ((only_symbol,) if only_symbol in SYMBOLS else SYMBOLS):
             p,rev=self.core.profile(symbol);data=snapshot.get("symbols",{}).get(symbol,{})
             if not p.enabled or symbol in occupied or data.get("frame")!=p.frame or not data.get("bars"):continue
             try:
                 now=time.time();bars=data["bars"];ind=extra(bars,p.frame,now)
                 if now-data.get("tick_time",0)>10:continue
                 key=(symbol,rev,ind["closed_at"])
-                with self.lock:
-                    if not self.enabled or self.epoch!=epoch:return out
-                    if self.seen.get(symbol)==key:continue
-                    self.seen[symbol]=key
                 external=(research or {}).get(symbol,{})
                 guard=event_guard(symbol,external,now)
                 if guard:out.append({"symbol":symbol,**guard});continue
+                with self.lock:
+                    if not self.enabled or self.epoch!=epoch:return out
+                    previous=self.seen.get(symbol)
+                    if previous and previous[0]==key:
+                        if previous[3] or now<previous[2]:continue
+                        attempt=previous[1]+1
+                    else:attempt=1
+                    self.seen[symbol]=(key,attempt,now,True)
                 choices,diagnostic=ranked(symbol,p,rev,data,now)
                 if not choices:
                     out.append({"symbol":symbol,**diagnostic});continue
@@ -51,7 +55,9 @@ class Autopilot:
                     evidence={"mt5_closed_bars":ind,"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
                     try:review=self.reviewer(proposal,model,evidence)
                     except Exception as exc:
-                        out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","detail":str(exc)[:180]});break
+                        with self.lock:
+                            if self.epoch==epoch and attempt<2:self.seen[symbol]=(key,attempt,time.time()+30,False)
+                        out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","attempt":attempt,"retry_allowed":attempt<2,"detail":str(exc)[:180]});break
                     # Serialize final permission against stop and configuration revisions.
                     with self.lock:
                         if not self.enabled or self.epoch!=epoch or self.core.snapshot()["paused"]:return out
