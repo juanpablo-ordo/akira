@@ -23,3 +23,6 @@ Gateway demo USD con autorización explícita, revisión IA ligada a propuesta, 
 
 ## Piloto y protección demo
 Piloto opt-in por vela cerrada, sin aprobación inventada, salida de revisión vencida y una exposición global. Gestión de SL propia con procedencia de cuenta/orden, preserva TP y evita retrocesos. Mapa de eventos observados Bybit por tiempo y precio, no liquidaciones futuras. Estudio temporal básico de R:R, sin habilitación automática de parámetros. Pruebas físicas de MT5/voz/GPU a cargo del usuario; no hay acreditación de dinero real. Restan instalación de modelos, voz neuronal y canal firmado; el piloto no sustituye gestión y conciliación completas.
+
+## Componentes incluidos en CI
+Qwen2.5-1.5B-Instruct Q4_K_M y llama.cpp b10896 CPU/Vulkan con hashes de proveedor. El instalador candidato los incorpora si el paso de descarga pasa. Selector de capas GPU manual. Voz neuronal Azure opcional con clave de entorno, selección ES/EN/ZH, no streaming ni reconocimiento neuronal; no se incluye credencial. No se ha acreditado equivalencia de calidad a video. Canal estable y real siguen deshabilitados.

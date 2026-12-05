@@ -8,7 +8,7 @@ permissions:
 jobs:
   candidate:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +28,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name AKIRA app.py
+      - name: Include pinned CPU and Vulkan runtimes and local Qwen model
+        run: python tools/fetch_components.py
       - name: Smoke test binary
         shell: pwsh
         run: |

@@ -24,6 +24,7 @@ from akira.autopilot import Autopilot
 from akira.protection import manage
 from akira.liquidity_map import realized_grid
 from akira.learning_lab import walk_forward
+from akira.neural_voice import NeuralVoice
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -86,7 +87,7 @@ class Heat(QWidget):
 class Window(QMainWindow):
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -120,13 +121,16 @@ class Window(QMainWindow):
         self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo en servidor local 127.0.0.1:8080 (no incluido)");l.addWidget(self.model)
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Pregunta a AKIRA");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
         r=QHBoxLayout();l.addLayout(r)
-        for name,fn in (("Enviar",self.ask),("Nuevo chat",self.new_chat),("Escuchar última respuesta",self.speak),("Detener voz",self.voice.stop)):
+        for name,fn in (("Enviar",self.ask),("Nuevo chat",self.new_chat),("Escuchar última respuesta",self.speak),("Detener voz",self.stop_voice)):
             b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
         r=QHBoxLayout();l.addLayout(r);self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN"]);r.addWidget(self.lang)
         b=QPushButton("Dictar (reconocedor Windows instalado)");b.clicked.connect(self.listen);r.addWidget(b);self.tabs.addTab(a,"IA y voz")
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
+        self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(0);l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
+        b=QPushButton("Iniciar IA incluida");b.clicked.connect(self.bundled_model);l.addWidget(b)
+        self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
         a=QWidget();l=QVBoxLayout(a)
         for s in SYMBOLS:
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
@@ -226,6 +230,13 @@ class Window(QMainWindow):
             review=request_review(p,model,evidence)
             return self.demo.execute(p,review,evidence,commission,slip)
         self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
+    def bundled_model(self):
+        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        layers=int(self.gpu_layers.value()); mode="vulkan" if layers else "cpu"
+        exe=next(iter((root/mode).rglob("llama-server.exe")),None);model=root/"qwen2.5-1.5b-instruct-q4_k_m.gguf"
+        if not exe or not model.is_file():self.runtime_status.setText("Componentes no instalados");return
+        self.model.setText(model.name)
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=min(4,os.cpu_count() or 2),context=2048,layers=layers),lambda _:self.runtime_status.setText("Cargando modelo incluido"))
     def launch_model(self):
         exe,_=QFileDialog.getOpenFileName(self,"Servidor llama.cpp","","Ejecutable (*.exe)")
         if not exe:return
@@ -261,7 +272,12 @@ class Window(QMainWindow):
         def done(a):self.history.extend([("user",q),("assistant",a)]);self.chat.appendPlainText("AKIRA: "+a)
         self.submit("chat",lambda:local_chat(q,context,model,old),done)
     def speak(self):
-        if self.history:self.submit("voice",lambda:self.voice.run("speak",{"text":self.history[-1][1],"voice":""}),lambda _:None)
+        if self.history:
+            text=self.history[-1][1];lang=self.lang.currentText()
+            if self.neural_switch.isChecked():self.submit("voice",lambda:self.neural.speak(text,lang),lambda _:None)
+            else:self.submit("voice",lambda:self.voice.run("speak",{"text":text,"voice":""}),lambda _:None)
+    def stop_voice(self):
+        self.voice.stop();self.neural.stop()
     def listen(self):
         language=self.lang.currentText();self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
     def export_xlsx(self):
@@ -276,7 +292,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.voice.stop();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
