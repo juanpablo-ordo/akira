@@ -34,27 +34,48 @@ def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
 class Chart(QWidget):
     def __init__(self):
-        super().__init__(); self.bars=[]; self.setMinimumHeight(230)
+        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio'; self.values={};self.cache_key=None;self.setMinimumHeight(230)
+    def set_data(self,bars,frame,mode):
+        key=(frame,tuple(bars[-130:]),mode)
+        if self.cache_key!=key:
+            self.cache_key=key;self.bars=bars[-130:];self.frame=frame;self.mode=mode
+            keys=("ema21","ema50","sma20","bollinger_upper","bollinger_lower","vwap20","support20","resistance20") if mode=="Precio" else (mode,)
+            self.values=series(self.bars,frame,keys) if self.bars and mode!="Volumen" else {}
+        self.update()
     def paintEvent(self,event):
         p=QPainter(self); p.fillRect(self.rect(),QColor("#091524"))
         bars=self.bars[-80:]
         if not bars:
             p.setPen(QColor("#a8c7d8")); p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"Sin velas de MT5 disponibles");return
-        low=min(b.l for b in bars); high=max(b.h for b in bars)
-        rng=max(high-low,1e-9); left=8; right=self.width()-70; top=12; bottom=self.height()-20
-        def y(v): return bottom-(v-low)/rng*(bottom-top)
+        overlays=self.values
+        if self.mode=="Volumen":overlays={"Volumen":[b.v for b in self.bars]}
+        vals=[v for seq in overlays.values() for v in seq[-80:] if v is not None]
+        if self.mode=="Precio":vals += [v for b in bars for v in (b.l,b.h)]
+        if not vals:return
+        low,high=min(vals),max(vals)
+        if self.mode in ("rsi14","adx14_simple"):low,high=0,100
+        elif self.mode in ("macd","Volumen","atr14"):low=min(low,0);high=max(high,0)
+        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-85);top=24;bottom=max(top+1,self.height()-25)
+        def y(v):return bottom-(v-low)/rng*(bottom-top)
         step=max(1,(right-left)/len(bars))
-        for i,b in enumerate(bars):
-            x=left+step*(i+.5); color=QColor("#30d1a0" if b.c>=b.o else "#ef6880")
-            p.setPen(QPen(color,1));p.drawLine(QPointF(x,y(b.h)),QPointF(x,y(b.l)))
-            p.fillRect(QRectF(x-step*.32,min(y(b.o),y(b.c)),step*.64,max(1,abs(y(b.o)-y(b.c)))),color)
-        for n,c in ((21,"#f6c65d"),(50,"#65b7ff")):
-            v=bars[0].c; pts=[]
+        for frac in (0,.25,.5,.75,1):
+            p.setPen(QPen(QColor("#294459"),1));yy=top+(bottom-top)*frac;p.drawLine(QPointF(left,yy),QPointF(right,yy))
+            p.setPen(QColor("#a8c7d8"));p.drawText(right+3,int(yy)+4,f"{high-frac*rng:.3g}")
+        if self.mode=="Precio":
             for i,b in enumerate(bars):
-                v+=(b.c-v)*2/(n+1); pts.append(QPointF(left+step*(i+.5),y(v)))
-            p.setPen(QPen(QColor(c),1.5))
-            for a,b in zip(pts,pts[1:]):p.drawLine(a,b)
-        p.setPen(QColor("#c7e3f2"));p.drawText(right+4,int(y(high))+10,f"{high:.2f}");p.drawText(right+4,int(y(low)),f"{low:.2f}")
+                x=left+step*(i+.5);color=QColor("#30d1a0" if b.c>=b.o else "#ef6880")
+                p.setPen(QPen(color,1));p.drawLine(QPointF(x,y(b.h)),QPointF(x,y(b.l)))
+                p.fillRect(QRectF(x-step*.32,min(y(b.o),y(b.c)),step*.64,max(1,abs(y(b.o)-y(b.c)))),color)
+        colors=("#f6c65d","#65b7ff","#c29dff","#9ad7ce","#9ad7ce","#ff9cbb","#8ccf7e","#eb8b78")
+        for n,(name,seq) in enumerate(overlays.items()):
+            color=QColor(colors[n%len(colors)]);p.setPen(QPen(color,1.3));prev=None
+            for i,v in enumerate(seq[-80:]):
+                if v is None:prev=None;continue
+                cur=QPointF(left+step*(i+.5),y(v))
+                if self.mode=="Volumen":p.fillRect(QRectF(cur.x()-step*.3,cur.y(),step*.6,max(1,bottom-cur.y())),color)
+                elif prev is not None:p.drawLine(prev,cur)
+                prev=cur
+        p.setPen(QColor("#c7e3f2"));p.drawText(left,15,self.mode+" · "+self.frame+" · MT5, velas cerradas")
 
 class Depth(QWidget):
     def __init__(self):
@@ -97,7 +118,7 @@ class Window(QMainWindow):
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
-        layout.addWidget(title);layout.addWidget(QLabel("LECTURA MT5 Y SIMULACIÓN • Envíos manualmente confirmados solo en demo; real deshabilitado."))
+        layout.addWidget(title);layout.addWidget(QLabel("MT5 • Piloto automático solo demo autorizado; cuenta real deshabilitada."))
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
@@ -106,7 +127,7 @@ class Window(QMainWindow):
         b=QPushButton("Leer MT5");b.clicked.connect(self.refresh);r.addWidget(b)
         b=QPushButton("Replay de velas");b.clicked.connect(self.do_replay);r.addWidget(b)
         b=QPushButton("Estudio fuera de muestra");b.clicked.connect(self.study);r.addWidget(b)
-        self.chart=Chart();l.addWidget(self.chart);l.addWidget(QLabel("Velas cerradas • EMA 21 amarilla / EMA 50 azul"));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
+        self.chart=Chart();l.addWidget(self.chart);self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.currentTextChanged.connect(self.render);l.addWidget(self.chart_mode);l.addWidget(QLabel("Precio: EMA21/50, SMA20, Bollinger, VWAP, soporte y resistencia; osciladores seleccionables."));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Demo USD únicamente. Revisa la propuesta y costes. No se activa dinero real."))
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
         self.demo_choice=QComboBox();l.addWidget(self.demo_choice)
@@ -124,7 +145,7 @@ class Window(QMainWindow):
         self.heat=Heat();l.addWidget(QLabel("Mapa histórico de ejecuciones de liquidación observadas • Bybit BTCUSDT"));l.addWidget(self.heat)
         self.feed=QPlainTextEdit();self.feed.setReadOnly(True);l.addWidget(self.feed);self.liq=QPlainTextEdit();self.liq.setReadOnly(True);l.addWidget(self.liq);self.tabs.addTab(a,"Fuentes y liquidez")
         a=QWidget();l=QVBoxLayout(a);self.chat=QPlainTextEdit();self.chat.setReadOnly(True);l.addWidget(self.chat)
-        self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo en servidor local 127.0.0.1:8080 (no incluido)");l.addWidget(self.model)
+        self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo local incluido o servidor 127.0.0.1:8080");l.addWidget(self.model)
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Pregunta a AKIRA");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
         r=QHBoxLayout();l.addLayout(r)
         for name,fn in (("Enviar",self.ask),("Nuevo chat",self.new_chat),("Escuchar última respuesta",self.speak),("Detener voz",self.stop_voice)):
@@ -157,6 +178,7 @@ class Window(QMainWindow):
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
+        self.global_limit=QDoubleSpinBox();self.global_limit.setRange(.01,1000000);self.global_limit.setValue(self.core.snapshot()["global_limit"]);self.global_limit.setSuffix(" USD");l.addWidget(QLabel("Riesgo máximo conjunto de BTC y oro"));l.addWidget(self.global_limit);b=QPushButton("Aplicar límite global");b.clicked.connect(self.apply_global);l.addWidget(b)
         self.pause=QCheckBox("Pausar propuestas");self.pause.toggled.connect(lambda v:self.core.pause(v));l.addWidget(self.pause)
         self.background=QCheckBox("Ocultar al cerrar, continuar en bandeja");self.background.setChecked(self.options.get("background",False));self.background.toggled.connect(lambda _:self.save());l.addWidget(self.background)
         self.tabs.addTab(a,"Ajustes")
@@ -169,6 +191,9 @@ class Window(QMainWindow):
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh)
         self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
         self.setStyleSheet("QWidget {background:#111e2e;color:#deedf6;font-size:13px;} QTabWidget::pane {border:1px solid #2e485a;} QPushButton {background:#16435d;padding:7px;border-radius:4px;} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {background:#0b1725;border:1px solid #30556b;}")
+    def apply_global(self):
+        self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
+        self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
         self.options={"model":self.model.text(),"background":self.background.isChecked()};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
@@ -194,7 +219,7 @@ class Window(QMainWindow):
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
-        bars=data.get("bars",[]);self.chart.bars=bars;self.chart.update()
+        bars=data.get("bars",[]);self.chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText())
         if not bars:self.analysis.setPlainText(data.get("error","Sin datos"));return
         p,rev=self.core.profile(s);now=time.time()
         try:
@@ -292,7 +317,7 @@ class Window(QMainWindow):
         if self.call and self.call.running:return
         language=self.lang.currentText();self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
     def start_call(self):
-        if self.call and self.call.running:return
+        if "call" in self.jobs or (self.call and self.call.running):return
         if "voice" in self.jobs:return
         if QMessageBox.question(self,"Micrófono","¿Activar micrófono durante la llamada por turnos? Puedes finalizar en cualquier momento.")!=QMessageBox.StandardButton.Yes:return
         model=self.model.text();language=self.lang.currentText();neural=self.neural_switch.isChecked()

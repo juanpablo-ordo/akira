@@ -95,6 +95,11 @@ class Core:
             self._profiles[symbol] = profile
             self._revision[symbol] += 1
             return self._revision[symbol]
+    def set_global(self,value):
+        if not finite(value) or not .01<=value<=1e6:raise ValueError("Límite global inválido")
+        with self._lock:
+            self._global=value
+            for symbol in self._revision:self._revision[symbol]+=1
     def pause(self, paused=True):
         with self._lock:
             self._paused = bool(paused)

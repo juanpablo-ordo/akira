@@ -31,7 +31,7 @@ class LocalModel:
         with self.lock:
             if self.proc is None:return "No gestionado"
             now=time.monotonic()
-            if self.healthy():self.failures=0;return "Modelo disponible"
+            if self.proc.poll() is None and self.healthy():self.failures=0;return "Modelo disponible"
             if now-self.started<90 and self.proc.poll() is None:return "Cargando modelo"
             self.failures+=1
             if self.failures<3 or now-self.last_restart<120:return "Modelo degradado"
