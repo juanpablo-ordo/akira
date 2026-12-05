@@ -16,6 +16,10 @@ from akira.feeds import book,news,Liquidations
 from akira.assistant import local_chat
 from akira.voice import Voice
 from akira.report import excel
+from akira.demo import DemoGateway
+from akira.model_control import LocalModel
+from akira.review import request_review
+from akira.strategies import proposals
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -60,11 +64,11 @@ class Depth(QWidget):
 class Window(QMainWindow):
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice()
+        self.demo=DemoGateway(self.core,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
-        layout.addWidget(title);layout.addWidget(QLabel("LECTURA MT5 Y SIMULACIÓN • No envía ni modifica órdenes reales."))
+        layout.addWidget(title);layout.addWidget(QLabel("LECTURA MT5 Y SIMULACIÓN • Envíos manualmente confirmados solo en demo; real deshabilitado."))
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
@@ -73,6 +77,14 @@ class Window(QMainWindow):
         b=QPushButton("Leer MT5");b.clicked.connect(self.refresh);r.addWidget(b)
         b=QPushButton("Replay de velas");b.clicked.connect(self.do_replay);r.addWidget(b)
         self.chart=Chart();l.addWidget(self.chart);l.addWidget(QLabel("Velas cerradas • EMA 21 amarilla / EMA 50 azul"));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
+        a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Demo USD únicamente. Revisa la propuesta y costes. No se activa dinero real."))
+        self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
+        self.demo_choice=QComboBox();l.addWidget(self.demo_choice)
+        self.demo_commission=QDoubleSpinBox();self.demo_commission.setRange(0,10000);self.demo_commission.setSuffix(" USD/lote");l.addWidget(QLabel("Comisión ida/vuelta estimada (verificar con broker)"));l.addWidget(self.demo_commission)
+        self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(10);l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
+        for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta demo",self.arm_demo),("Revisar y enviar a demo",self.send_demo),("Desautorizar demo",self.disarm_demo)):
+            b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
+        self.tabs.addTab(a,"Operaciones demo")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         b=QPushButton("Consultar Bybit y Fed");b.clicked.connect(self.sources);r.addWidget(b)
         self.live=QCheckBox("Liquidaciones Bybit BTCUSDT en directo");self.live.toggled.connect(lambda v:self.liquidations.start() if v else self.liquidations.stop());r.addWidget(self.live)
@@ -86,6 +98,9 @@ class Window(QMainWindow):
             b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
         r=QHBoxLayout();l.addLayout(r);self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN"]);r.addWidget(self.lang)
         b=QPushButton("Dictar (reconocedor Windows instalado)");b.clicked.connect(self.listen);r.addWidget(b);self.tabs.addTab(a,"IA y voz")
+        b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
+        b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
+        self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
         a=QWidget();l=QVBoxLayout(a)
         for s in SYMBOLS:
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
@@ -100,7 +115,7 @@ class Window(QMainWindow):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
                     self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),**values),rev)
-                    self.save();self.snapshot={};self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
+                    self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
         self.pause=QCheckBox("Pausar propuestas");self.pause.toggled.connect(lambda v:self.core.pause(v));l.addWidget(self.pause)
@@ -113,6 +128,7 @@ class Window(QMainWindow):
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh)
+        self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
         self.setStyleSheet("QWidget {background:#111e2e;color:#deedf6;font-size:13px;} QTabWidget::pane {border:1px solid #2e485a;} QPushButton {background:#16435d;padding:7px;border-radius:4px;} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {background:#0b1725;border:1px solid #30556b;}")
     def save(self):
         self.options={"model":self.model.text(),"background":self.background.isChecked()};self.store.save(self.core,self.options)
@@ -143,6 +159,39 @@ class Window(QMainWindow):
             prop=None if self.core.snapshot()["paused"] else candidate(s,p,rev,bars,now)
             self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"estado":"SIMULACIÓN; sin aprobación ni envío"}))
         except Exception as e:self.analysis.setPlainText(str(e))
+    def prepare_demo(self):
+        s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
+        p,rev=self.core.profile(s)
+        try:
+            self.demo_proposals=proposals(s,p,rev,data.get("bars",[]),time.time())
+            self.demo_choice.clear()
+            for x in self.demo_proposals:self.demo_choice.addItem(f"{x.symbol} {'BUY' if x.side==1 else 'SELL'} {x.kind} {x.entry:.2f}")
+            self.demo_text.setPlainText(dump([vars(x) for x in self.demo_proposals]))
+        except Exception as e:self.demo_text.setPlainText(str(e))
+    def arm_demo(self):
+        if QMessageBox.question(self,"Autorizar demo","¿Autorizar envío a la cuenta DEMO USD actualmente conectada? No se autoriza dinero real.")!=QMessageBox.StandardButton.Yes:return
+        self.submit("demo-arm",self.demo.arm,lambda r:self.demo_text.appendPlainText(dump(r)))
+    def disarm_demo(self):
+        self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Demo desautorizada"))
+    def send_demo(self):
+        i=self.demo_choice.currentIndex()
+        if i<0 or i>=len(self.demo_proposals):return
+        p=self.demo_proposals[i]; data=self.snapshot.get("symbols",{}).get(p.symbol,{})
+        if not data.get("bars"):return
+        try:evidence={"mt5_closed_bars":extra(data["bars"],data["frame"],time.time())}
+        except Exception as e:self.demo_text.appendPlainText(str(e));return
+        model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
+        if QMessageBox.question(self,"Enviar a demo",dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar solo a demo si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
+        def run():
+            review=request_review(p,model,evidence)
+            return self.demo.execute(p,review,evidence,commission,slip)
+        self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
+    def launch_model(self):
+        exe,_=QFileDialog.getOpenFileName(self,"Servidor llama.cpp","","Ejecutable (*.exe)")
+        if not exe:return
+        model,_=QFileDialog.getOpenFileName(self,"Modelo GGUF","","Modelo (*.gguf)")
+        if not model:return
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model),lambda _:self.runtime_status.setText("Servidor iniciado; esperando salud"))
     def do_replay(self):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         bars=data.get("bars",[])
@@ -181,7 +230,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.cycle.stop();self.timer.stop();self.liquidations.stop();self.voice.stop();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.voice.stop();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
@@ -189,7 +238,7 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==5;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==6;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     w=Window(path);w.show();return app.exec()

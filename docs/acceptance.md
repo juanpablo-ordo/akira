@@ -17,3 +17,6 @@ Fuente: AKIRA_Especificacion_Tecnica_Integral.pdf (30/11/2026), 23 casos T01–T
 | Indicadores y mapas | Velas MT5, EMA 21/50, tabla de indicadores y profundidad Bybit; stream liquidaciones observado desde conexión; falta overlay de todas las series, mapa histórico y estimación modelada |
 | Rentabilidad | Replay causal simplificado en unidades de precio, no USD; falta backtest real con fills, costes, walk-forward y comparación |
 No publicar estable ni activar dinero real. Móvil excluido. No copiar módulos o recursos antiguos. Las credenciales de firma y el origen del canal requieren integración independiente y pruebas.
+
+## Iteración adicional
+Gateway demo USD con autorización explícita, revisión IA ligada a propuesta, cálculo broker, check y envío único; rechaza cuenta real, exposición existente y estados inciertos. No es ejecución autónoma ni gestión de posiciones reales. Supervisor de llama.cpp propio mediante selección de ejecutable y GGUF; watchdog de salud, no incluye modelo ni prueba de GPU. Nuevas hipótesis de limit/stop por estructura sin validación de rentabilidad. Pendientes: automatización completa, conciliación persistente, trailing real, voz neuronal incluida, mapas completos, publicación estable y pruebas físicas de demo.
