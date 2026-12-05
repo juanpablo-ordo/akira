@@ -626,6 +626,11 @@ class Engine:
             for p in funded:by_key[p.key]=p
             plans=list(by_key.values())
         if m30 is not None:plans.append(tag(m30,self.cfg))
+        from runner import breakout_retest
+        from strategy_choice import allows,variant_decision
+        retest=breakout_retest(symbol,cache.frames,q,now,symbol_strategy(self.cfg,symbol)['min_rr_pending'])
+        if retest and allows(retest,self.cfg) and variant_decision(retest,self.cfg,cache.frames)[0]:
+            plans.append(tag(retest,self.cfg))
         plans=sorted(plans,key=lambda p:self.oracle_priority(symbol,p),reverse=True)
         # Conservar auditoría de ambos pases. Antes el pase PRESENCE borraba el
         # diagnóstico estricto y la interfaz parecía no tener un escenario opuesto.
@@ -976,6 +981,30 @@ class Engine:
             self.log.report('IA','CONTEXTO',detail)
             return {'fusion':{},'sources':{'context_worker':{'fresh':False,'age_seconds':None,'inflight':False,'error':detail}}}
 
+    def retire_unreviewed(self,snap,now):
+        duration=int(self.cfg['execution'].get('orphan_review_minutes',0))*60
+        context=self.planner.research_context or {}
+        status=(context.get('sources') or {}).get('pending_ai') or {}
+        failed=bool(status.get('error')) and not status.get('usable')
+        if not (duration and failed and self.cfg['mode']=='trade' and not self.paused):
+            self._review_outage_since=None
+            return
+        since=getattr(self,'_review_outage_since',None)
+        if since is None:
+            self._review_outage_since=now
+            return
+        if now-since<duration:return
+        from pending_verification import identity
+        for order in snap.orders:
+            if not self.g.owned_order(order) or order.symbol in self.g.journal.data['intents']:continue
+            meta=self.g.journal.data['orders'].get(str(order.ticket)) or {}
+            if not meta.get('plan') or now-float(getattr(order,'time_setup',now))<duration:continue
+            review=(context.get('pending_reviews') or {}).get(identity({'symbol':order.symbol,'ticket':order.ticket})) or {}
+            if review.get('state')=='COMPLETE' and now-float(review.get('updated',0))<duration:continue
+            self.g.cancel(order,'Pendiente propia sin revisión vigente durante interrupción de IA')
+            self.g.reconcile(self.g.snapshot())
+            break
+
     def step(self):
         started=time.perf_counter();g=self.g;now=g.clock();self.cycle+=1
         if not self.initialized:self.warmup(fast=True)
@@ -995,6 +1024,7 @@ class Engine:
         snap=self.review_loss_pendings(snap)
         # Research can be slow or unavailable; it is never a stop-management dependency.
         self.planner.research_context=self.read_context()
+        self.retire_unreviewed(snap,now)
         self.observe_market_events(now)
         symbols=list(self.planner.caches)
         for symbol,enabled in self.cfg['symbols'].items():
@@ -1042,10 +1072,16 @@ class Engine:
                     self.status[symbol]={'state':'PERMISOS MT5','detail':'Trading algorítmico o permisos de cuenta no disponibles; consultar MT5.'};continue
                 if self.cfg['mode']!='trade':self.status[symbol]={'state':'OBSERVAR','detail':f'Solo análisis: {len(plans)} candidatas evaluadas; no se envían órdenes. Activa la operativa desde el encabezado o Ajustes → Operación.'};continue
                 if symbol in g.journal.data['intents']:self.status[symbol]={'state':'RECONCILIANDO','detail':'Esperando evidencia MT5 de la solicitud anterior'};continue
-                # Fund valid pending entries first. Runners use remaining capacity
-                # and cannot cancel a confirmed map under the default policy.
-                self.execute_pending_map(symbol,plans,q)
-                if symbol not in g.journal.data['intents']:self.try_runner(symbol,q)
+                # Evaluate a confirmed breakout before allocating new pending capital.
+                from runner import impulse_side
+                first=(self.cfg['runner'].get('momentum_first') and self.cfg['runner']['enabled']
+                       and not self.cfg['execution'].get('pending_only') and impulse_side(cache.frames,now))
+                if first and self.try_runner(symbol,q,first):
+                    continue
+                if symbol not in g.journal.data['intents']:
+                    self.execute_pending_map(symbol,plans,q)
+                if not first and symbol not in g.journal.data['intents']:
+                    self.try_runner(symbol,q)
             except MarketPaused as e:
                 # No fabricar nuevas órdenes con el último precio de oro durante
                 # el cierre diario. Mantener la última propuesta visible.
@@ -1156,6 +1192,27 @@ class Engine:
             account=g.api.account_info()
             if account is None or account_identity(account)!=tuple(cmd['action_account']) or cmd.get('action_revision')!=getattr(self,'settings_revision',0):
                 return {'ok':False,'error':'La cuenta o la configuración cambió antes de aplicar la acción.'}
+        if action=='preview_assistant_order':
+            from pending_verification import identity
+            symbol=cmd.get('symbol')
+            plans=self.candidates.get(symbol,())
+            if self.paused or self.cfg['mode']!='trade' or g.runtime_execution_block:
+                return {'ok':False,'error':g.runtime_execution_block or 'Entradas pausadas o en observación.'}
+            for plan in plans:
+                if plan.lane!='PENDING' or cmd.get('side') not in (None,plan.side):continue
+                try:prepared=g.prepare(plan)
+                except Blocked as exc:return {'ok':False,'error':str(exc)}
+                req=prepared.request
+                side='BUY' if plan.side==1 else 'SELL'
+                return {'ok':True,'cmd':{'action':'assistant_plan','symbol':symbol,'side':side,'kind':plan.kind,
+                        'candidate_id':identity(plan.to_dict()),'entry':plan.entry,'sl':plan.sl,'tp':plan.tp,
+                        'expected_volume':req['volume'],'maximum_risk':prepared.risk},
+                        'summary':f"{symbol} {side} {plan.kind}, {req['volume']:g} lotes, entrada {req['price']:g}, SL {req['sl']:g}, TP {req['tp']:g}, riesgo estimado {prepared.risk:.2f} en moneda de cuenta"}
+            return {'ok':False,'error':'No hay una candidata vigente en esa dirección.'}
+        if action=='chart_history':
+            cache=self.planner.caches.get(cmd.get('symbol'))
+            current=cache.frames.get(cmd.get('timeframe')) if cache else None
+            return {'ok':bool(current),'bars':[b.to_dict() for b in current.bars] if current else []}
         if action=='network_state':
             if type(cmd.get('online')) is not bool:return {'ok':False,'error':'Estado de conexión inválido'}
             g.network_available=cmd['online']
@@ -1219,7 +1276,19 @@ class Engine:
             self.g.journal.save()
             paths=cmd.get('changed_paths') or [r['path'] for r in rows]
             if any(not p.startswith(('desktop.','assistant.','knowledge.','charts.','studio.')) for p in paths):
-                self.map_cache.clear();self.allocation_cache.clear();self._analysis_evaluations.clear()
+                for state in (self.map_cache,self.allocation_cache,self._analysis_evaluations,self.candidates,
+                              self.allocation_checks,self.allocation_reasons,self.pending_cycles,self.runner_views,
+                              self._last_pending_decision,self.pending_checks,self.pending_check_queue,
+                              self.pending_verification_requests,self.execution_review_expected,self.entry_checks,
+                              self.planner.pending_candidate_audit,self.planner.pending_filter_reasons):
+                    state.clear()
+                getattr(g,'verification_receipts',{}).clear()
+                self._last_view={}
+                self._pending_auto_due=0.
+                self._last_research_submit=0.
+                for symbol in active:
+                    self.last_scan.pop(symbol,None)
+                    self.status[symbol]={'state':'RECALCULANDO','detail':'Configuración aplicada. Esperando la primera evaluación del nuevo perfil.'}
             if self.context and any(p.startswith(('research.','assistant.','extensions.')) for p in paths):self.context.refresh()
             return {'ok':True,'settings_applied':True,'configuration':dict(self.configuration),'changed_paths':paths,'detail':'Cambios aplicados por sus componentes: '+', '.join(paths),'effective':{p:__import__('settings_effects').value_at(self.cfg,p) for p in paths}}
         if action=='reverify':
@@ -1309,7 +1378,10 @@ class Engine:
                         if any(float(getattr(original,key))!=float(cmd[key]) for key in ('entry','sl','tp')) or original.side!=side or original.kind!=str(cmd.get('kind')).upper():
                             raise Blocked('Los niveles o la dirección cambiaron. No se envió una propuesta distinta de la seleccionada.')
                         plan=original
-                    accepted=g.send_immediate_plan(self.with_learning_features(plan,q))
+                    plan=self.with_learning_features(plan,q)
+                    if 'expected_volume' in cmd:
+                        accepted=g.send_immediate_plan(plan,expected_volume=cmd['expected_volume'],maximum_risk=cmd['maximum_risk'])
+                    else:accepted=g.send_immediate_plan(plan)
                 else:
                     if self.context:self.planner.research_context=self.read_context()
                     cache=self.planner.caches[symbol];self.planner.tapes[symbol].update(q,cache.frames,g.clock());self.update_book(symbol)

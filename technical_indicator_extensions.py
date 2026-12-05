@@ -21,8 +21,8 @@ def hma(values,n):
     """Hull MA with an explicit finite history; uses no future candles."""
     if n<2 or len(values)<n+int(math.sqrt(n)):return None
     half=n//2;root=max(1,int(math.sqrt(n)))
-    raw=[2*wma(values[:i+1],half)-wma(values[:i+1],n)
-         for i in range(n-1,len(values))]
+    raw=[2*wma(values[i-half+1:i+1],half)-wma(values[i-n+1:i+1],n)
+         for i in range(len(values)-root,len(values))]
     return wma(raw,root)
 
 
@@ -80,7 +80,8 @@ def _supertrend(bars,period=14,multiplier=3):
     atr=sum(ranges[:period])/period
     upper=lower=0.0;direction=1;st=0.0
     for i in range(period,len(bars)):
-        atr=(atr*(period-1)+ranges[i-1])/period
+        if i>period:
+            atr=(atr*(period-1)+ranges[i-1])/period
         mid=(bars[i].high+bars[i].low)/2
         next_upper=mid+multiplier*atr;next_lower=mid-multiplier*atr
         if i>period:

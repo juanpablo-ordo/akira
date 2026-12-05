@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'juanpablo-ordo/akira' && github.ref == 'refs/heads/akira-0.3-web-voz-recuperacion'
+    if: github.repository == 'juanpablo-ordo/akira' && (github.ref == 'refs/heads/akira-0.3-web-voz-recuperacion' || github.ref == 'refs/heads/akira-0.5.2-windows')
     runs-on: windows-latest
     timeout-minutes: 90
     environment: release
@@ -129,7 +129,11 @@ jobs:
         shell: pwsh
         run: |
           $tag = "v$env:AKIRA_RELEASE_VERSION"
-          gh release create $tag $env:AKIRA_SETUP release.json "$env:AKIRA_REPORTS/VERIFICATION_REV19.json" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "AKIRA $env:AKIRA_RELEASE_VERSION" --notes-file release-notes.md
+          $assets = @($env:AKIRA_SETUP)
+          if ((Get-Content release.json -Raw | ConvertFrom-Json).release.parts) {
+            $assets = @(Get-ChildItem "$env:AKIRA_SETUP.part*" | Sort-Object Name | ForEach-Object FullName)
+          }
+          gh release create $tag @assets release.json "$env:AKIRA_REPORTS/VERIFICATION_REV19.json" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "AKIRA $env:AKIRA_RELEASE_VERSION" --notes-file release-notes.md
           if ($LASTEXITCODE) { throw 'No se pudo crear el borrador; no sobrescribir una versión publicada.' }
           gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
           if ($LASTEXITCODE) { throw 'La publicación sigue en borrador; revisar antes de reintentar.' }

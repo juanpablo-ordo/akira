@@ -3,6 +3,58 @@ from strategy import Plan, structural_target
 import math
 
 
+def impulse_side(frames, now):
+    """Confirmed break of a six-bar M15 range with participation and a fresh H1 trend."""
+    m15, h1 = frames.get('M15'), frames.get('H1')
+    if not m15 or not h1 or len(m15.bars) < 7 or not h1.bars or m15.atr <= 0:
+        return 0
+    last = m15.bars[-1]
+    if not 0 <= now - last.time - 900 < 900 or not 0 <= now - h1.bars[-1].time - 3600 < 3600:
+        return 0
+    recent = m15.bars[-7:]
+    if any(b.time-a.time != 900 for a,b in zip(recent,recent[1:])):
+        return 0
+    body = last.close - last.open
+    if abs(body) < .65*m15.atr or m15.volume_ratio < 1.1:
+        return 0
+    side = 1 if body > 0 else -1
+    boundary = max(b.high for b in recent[:-1]) if side == 1 else min(b.low for b in recent[:-1])
+    if side*h1.trend < .18 or side*m15.trend < .12 or side*(last.close-boundary) < .04*m15.atr:
+        return 0
+    return side
+
+
+def breakout_retest(symbol, frames, quote, now, minimum_rr):
+    """After expansion, stage a limit at the broken range while price is still beyond it."""
+    side = impulse_side(frames, now)
+    if not side:
+        return None
+    m15, h1 = frames['M15'], frames['H1']
+    last = m15.bars[-1]
+    prior = m15.bars[-7:-1]
+    level = max(b.high for b in prior) if side == 1 else min(b.low for b in prior)
+    # Tick-varying quotes only decide eligibility. Levels stay fixed for the closed-bar thesis.
+    stop = min(b.low for b in prior[-3:]) if side == 1 else max(b.high for b in prior[-3:])
+    stop -= side*.12*m15.atr
+    distance = side*(level-stop)
+    travel = side*((quote.ask if side == 1 else quote.bid)-level)
+    if not .35*m15.atr <= distance <= 2.4*m15.atr or not quote.spread < travel <= 2.5*m15.atr:
+        return None
+    levels = h1.highs if side == 1 else h1.lows
+    targets = [price for price, _ in levels if side*(price-level) > 0]
+    if not targets:
+        return None
+    target = min(targets, key=lambda p: abs(p-level)) - side*.06*m15.atr
+    if side*(target-level) < minimum_rr*distance:
+        return None
+    strength = min(95., 84.+min(5., abs((last.close-last.open)/m15.atr))+min(6., m15.volume_ratio*2))
+    return Plan(symbol, f'RETEST:IMPULSE:M15:{side}:{last.time}', side, 'PENDING', 'LIMIT',
+                level, stop, target, m15.atr, strength,
+                'Retest del rango M15 roto con volumen y tendencia H1 confirmada', last.time,
+                trigger=level, horizon_atr=m15.atr, quality_score=strength,
+                activation_score=max(0., 90.-14.*travel/m15.atr), signal_timeframe='M15', signal_atr=m15.atr)
+
+
 def _m15_runner_plan(symbol, frames, quote, cfg, context=None):
     rules = cfg['runner']
     if not rules['enabled']:

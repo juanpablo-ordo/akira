@@ -25,6 +25,18 @@ class ChatStore:
   if seed and not migrated and not total and chats<=1:
    for row in seed:self.append(row.get('role','user'),row.get('text',''))
    with self.db() as db:db.execute("INSERT OR REPLACE INTO meta VALUES ('legacy_migrated','1')")
+  from akira_version import RELEASE_VERSION
+  if RELEASE_VERSION=='0.5.2':
+   with self.lock,self.db() as db:
+    key='conversation_release'
+    version=db.execute('SELECT value FROM meta WHERE key=?',(key,)).fetchone()
+    if not version or version[0]!=RELEASE_VERSION:
+     if db.execute('SELECT 1 FROM messages WHERE chat=? LIMIT 1',(self.active,)).fetchone():
+      self.active=uuid.uuid4().hex
+      now=time.time()
+      db.execute('INSERT INTO chats(id,title,created,updated) VALUES (?,?,?,?)',(self.active,'Nuevo chat',now,now))
+      db.execute("INSERT OR REPLACE INTO meta VALUES ('active',?)",(self.active,))
+     db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',(key,RELEASE_VERSION))
  @contextmanager
  def db(self):
   db=sqlite3.connect(self.path,timeout=5)

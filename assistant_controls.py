@@ -31,11 +31,24 @@ class AssistantControls:
             except OSError as error:
                 return f'Windows no pudo abrir {app[1]}: {error}'
             return f'Windows recibió la solicitud para abrir {app[1]}.'
+        if re.fullmatch(r'(?:cuáles son |cuantas |cuántas |muestra(?:me)? |muéstrame |qué |que )?(?:mis |las )?(?:operaciones|posiciones|órdenes|ordenes|pendientes)(?: (?:tengo|activas|abiertas|actuales|hay|en mt5))*',words):
+            if not owner.bridge.connected:return 'MT5 está desconectado. No puedo confirmar las operaciones actuales.'
+            reply=owner.bridge.request({'action':'assistant_snapshot'})
+            view=reply.get('snapshot') or {}
+            if not view.get('connected'):return 'MT5 todavía no confirmó el estado de tu cuenta.'
+            lines=[]
+            for key,title in (('positions','Posiciones abiertas'),('orders','Órdenes pendientes')):
+                rows=view.get(key) or []
+                lines.append(title+' ('+str(len(rows))+')')
+                for row in rows[:20]:
+                    lines.append(f"#{row.get('ticket')} {row.get('symbol')} · {row.get('volume')} lotes · entrada {row.get('entry')} · SL {row.get('sl')} · TP {row.get('tp')}")
+            return '\n'.join(lines)
+        order=re.fullmatch(r'(?:mete|pon|coloca|envía|envia) (?:una? |la )?(compra|venta|pendiente|orden)(?: pendiente)? (?:en |de |para )?(bitcoin|btc|oro|xau)(?: ahora)?',words)
         cancel = re.fullmatch(r'(?:cancela|retira) (?:la )?pendiente(?: número)? #?([0-9]+)', words)
         change = re.fullmatch(r'(activa|desactiva) (btc|bitcoin|oro|xau|m30 (?:en|para) (?:bitcoin|btc|oro|xau))', words)
         pause = words in ('pausa las entradas','pausa nuevas entradas','pausa la operativa')
         confirm = words == 'confirmo la acción'
-        if not (cancel or change or pause or confirm or words=='descarta la acción'):
+        if not (order or cancel or change or pause or confirm or words=='descarta la acción'):
             return None
         now = time.monotonic()
         with self.lock:
@@ -65,9 +78,20 @@ class AssistantControls:
                 accepted = owner.save(draft,action_binding=binding)
                 return 'Cambio solicitado. Ajustes mostrará el resultado del motor.' if accepted else 'El cambio no se pudo solicitar.'
             result = owner.bridge.request({**previous['cmd'], **binding})
+            if previous['cmd']['action']=='assistant_plan':
+                from decision_brain import trade_result_text
+                return trade_result_text(result)
             return str(result.get('detail') or result.get('error') or ('Entradas pausadas.' if result.get('ok') else 'Solicitud sin confirmar.'))
         proposal = {'until':now+45,'binding':binding}
-        if pause:
+        if order:
+            if view.get('paused') or view.get('mode')!='trade':return 'Las entradas están pausadas o en modo de observación.'
+            symbol='BTCUSDm' if order[2] in ('bitcoin','btc') else 'XAUUSDm'
+            side={'compra':1,'venta':-1}.get(order[1])
+            result=owner.bridge.request({'action':'preview_assistant_order','symbol':symbol,'side':side,**binding})
+            if not result.get('ok'):return result.get('error') or 'Sin candidata vigente para esta solicitud.'
+            proposal['cmd']=result['cmd']
+            summary=result['summary']
+        elif pause:
             proposal['cmd'] = {'action':'pause','paused':True}
             summary = 'Pausar nuevas entradas en esta cuenta'
         elif cancel:

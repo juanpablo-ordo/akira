@@ -113,8 +113,19 @@ class PositionManager:
                     self.restore_wider_stop(p, row, initial, exit, side, now)
                 if now-self.last_stats_save>=10:g.journal.save();self.last_stats_save=now
                 if p.symbol in g.journal.data['intents']:continue
+                if now-float(row.get('time',getattr(p,'time',now)))<g.cfg['management']['minimum_hold_seconds']:continue
+                if now-float(row.get('last_modify',0))<g.cfg['management']['modify_seconds']:continue
+                confirm_close=g.cfg['management'].get('breakeven_closed_bar',False)
+                floor=g.cfg['management']['breakeven_at_r']
+                entry_time=float(row.get('time',getattr(p,'time',now)))
+                closed=f.bars[-1] if f and f.bars else None
+                confirmed=(not confirm_close or (closed is not None and closed.time>=entry_time and
+                           side*(closed.close-float(p.price_open))>=floor*risk))
+                row['last_protection_review'].update(required_r=floor,closed_bar_required=confirm_close,
+                                                      progress_confirmed=bool(confirmed))
                 target_usd = float(plan.get('profit_target_usd') or 0)
-                if target_usd and side * (p.price_open - p.sl) > 0:
+                offset=float(g.cfg['management'].get('breakeven_offset_money',0))
+                if target_usd and not offset and confirmed and rr>=floor and side * (p.price_open - p.sl) > 0:
                     fees = g.cfg['risk']['round_turn_commission_per_lot'] * p.volume
                     net = float(getattr(p, 'profit', 0)) + float(getattr(p, 'swap', 0)) - fees
                     last_attempt = row.get('target_breakeven_attempt') or {}
@@ -133,8 +144,6 @@ class PositionManager:
                                 row['last_modify'] = now
                                 g.journal.save()
                                 continue
-                if now-float(row.get('time',getattr(p,'time',now)))<g.cfg['management']['minimum_hold_seconds']:continue
-                if now-float(row.get('last_modify',0))<g.cfg['management']['modify_seconds']:continue
                 if structural_runner and f:
                     entry_time=float(row.get('time',getattr(p,'time',now)))
                     reason=runner_exit(plan,frames,side,rr,g.cfg,entry_time=entry_time,now=now)
@@ -155,12 +164,18 @@ class PositionManager:
                             extended=min(observed,key=lambda v:side*(v-exit))-side*f.atr*.06
                             if g.update_stop(p,float(p.sl),tp=extended,reason='continuación M15/H1: siguiente pivote observado, SL conservado'):
                                 row['last_extension_bar']=f.bars[-1].time;row['last_modify']=now;g.journal.save();continue
-                if rr<g.cfg['management']['breakeven_at_r']:continue
+                if rr<floor or not confirmed:continue
                 # Cover spread/estimated fee; no profit closure at a cent target.
                 fee=max(g.cfg['risk']['round_turn_commission_per_lot'],float(row.get('entry_fees_per_lot',0) or 0))*float(p.volume)
                 unit=abs(g.profit(p.symbol,side,float(p.volume),float(p.price_open),float(p.price_open)+side))
                 noise=max(q.spread*1.5,fee/max(unit,1e-9))
                 target=float(p.price_open)+side*noise
+                if offset>0:
+                    if unit<=0:continue
+                    target+=side*offset/unit
+                    if side*(exit-target)<=max(q.spread,1e-8):
+                        row['protection_state']='Esperando recorrido para proteger el importe elegido'
+                        continue
                 if structural_runner:
                     entry_time=float(row.get('time',getattr(p,'time',now)))
                     # A structural pivot can improve protection, but must not veto
@@ -178,7 +193,7 @@ class PositionManager:
                     else:
                         swing=max(swings) if side==1 else min(swings)
                         structural=swing-side*max(f.atr*g.cfg['management']['trail_atr'],noise)
-                        if not progress or side*(structural-target)>0:
+                        if (not progress and offset==0) or side*(structural-target)>0:
                             target=structural
                             reason=f'runner: pivote {exit_tf} posterior confirmado; conservar margen ATR'
                         else:

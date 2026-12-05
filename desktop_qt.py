@@ -302,11 +302,17 @@ class StudioWindow(QMainWindow):
             card=self.card('ORO' if symbol.startswith('XAU') else 'BITCOIN','gold' if symbol.startswith('XAU') else 'bitcoin')
             text=label('Esperando la primera evaluación','body');text.setWordWrap(True);text.setTextFormat(Qt.TextFormat.PlainText);card.body.addWidget(text);activity.addWidget(card,1);self.asset_activity_labels[symbol]=text
         layout.addLayout(activity)
+        from chart_evidence import LiquidationFeed
+        self._liquidations=LiquidationFeed()
+        self._indicator_points={}
+        self._indicator_seeded=set()
+        self._chart_account=None
         self.analysis_split,(left,right)=self.split(layout,(3,2));self.analysis_widgets={}
         for symbol in ('BTCUSDm','XAUUSDm'):
             card=self.card(symbol,'analysis');price=label('—','title');card.heading.addWidget(price)
             stats=self.table(['Indicador','Valor','Contexto']);stats.setMinimumHeight(250);stats.setMaximumHeight(430);card.body.addWidget(stats)
-            chart=CandleChart();card.body.addWidget(chart,1)
+            chart=CandleChart();chart.setMinimumHeight(235);card.body.addWidget(chart,1)
+            stats.itemSelectionChanged.connect(self.render_analysis)
             legend=label('','muted');legend.setWordWrap(True);card.body.addWidget(legend)
             left.addWidget(card,1);self.analysis_widgets[symbol]=(price,stats,chart,legend)
         card=self.card('ESTADO Y ANTIGÜEDAD DE DATOS','clock');self.analysis_sources=self.table(['Fuente','Estado','Antigüedad','APORTE O MOTIVO']);card.body.addWidget(self.analysis_sources,1);right.addWidget(card,3)
@@ -583,6 +589,13 @@ class StudioWindow(QMainWindow):
             for key,value in list(self._review_overrides.items()):
                 if (key in required)==value:self._review_overrides.pop(key,None)
             self._snapshot_pending=data;self.react_snapshot(data)
+        elif kind=='indicator_history':
+            account,symbol,tf,points=data
+            if account==self._chart_account and points:
+                key=(symbol,tf)
+                self._indicator_points[key]={**points,**self._indicator_points.get(key,{})}
+                self._indicator_seeded.add(key)
+                self.render_analysis()
         elif kind=='log':self._logs_dirty=True
         elif kind=='update_checked':
             detail=f"AKIRA {data['version']} disponible" if data.get('available') else data.get('detail','')
@@ -948,6 +961,18 @@ class StudioWindow(QMainWindow):
         self.analysis_orders.update_rows(rows)
 
     def render_market_indicators(self,v,tf,orders,indicator_description,order_levels,price_overlays):
+        from chart_evidence import chart_marks,indicator_history
+        from market_state import PERIOD_SECONDS
+        account=v.get('account') or {}
+        identity=(account.get('server'),account.get('login'))
+        if identity!=self._chart_account:
+            self._chart_account=identity
+            self._indicator_points.clear()
+            self._indicator_seeded.clear()
+        if not self.controller.preview and self.heatmap_table.isVisible() and v.get('network_available',True):
+            self._liquidations.start()
+        feed_state,events=self._liquidations.snapshot()
+        scope='historical_intensity' if self.heatmap_scope.currentText()=='Histórico' else 'current_intensity'
         for symbol,widget in self.asset_activity_labels.items():widget.setText(market_activity(v,symbol)['text'])
         for symbol,(price,table,chart,legend) in self.analysis_widgets.items():
             info=(v.get('symbols') or {}).get(symbol) or {};frames=info.get('frames') or {};values=frames.get(tf) or {};price.setText(number(info.get('bid')))
@@ -959,7 +984,7 @@ class StudioWindow(QMainWindow):
             observed={**extra,**values}
             available=[k for k,value in observed.items()
                        if isinstance(value,(int,float)) and not isinstance(value,bool)
-                       and value is not None and k not in ('timestamp','time','last_bar','quote_time')]
+                       and value is not None and k not in ('timestamp','time','last_bar','quote_time','bars')]
             ordered=list(dict.fromkeys([*keys,*sorted(available)]))
             for key in ordered:
                 value=observed.get(key)
@@ -985,7 +1010,23 @@ class StudioWindow(QMainWindow):
                 bars=[*bars,forming]
                 overlays={name:[*series,None] for name,series in overlays.items()}
             levels=order_levels(info,orders,symbol)
-            chart.set_data(bars,levels,overlays)
+            key=(symbol,tf)
+            points=self._indicator_points.setdefault(key,{})
+            if last and not stale:
+                points[last]={k:observed[k] for k in available}
+                while len(points)>95:del points[min(points)]
+                if key not in self._indicator_seeded and chart.isVisible() and not self.controller.preview:
+                    def seed(symbol=symbol,tf=tf,account=identity):
+                        reply=self.controller.bridge.request({'action':'chart_history','symbol':symbol,'timeframe':tf})
+                        return account,symbol,tf,indicator_history(tf,reply.get('bars') or [])
+                    self.controller.job('chart-history:'+symbol+':'+tf,seed,'indicator_history')
+            selected=table.selected_key() or 'rsi'
+            indicator=(INDICATORS.get(selected,selected),tuple(points.get(b['time'],{}).get(selected) for b in bars))
+            heat=info.get('liquidity_heatmap') or {}
+            bands=tuple((row['low'],row['high'],row.get(scope,0)) for row in (heat.get('bands') or [])
+                        if heat.get('status') in ('ESTIMATED','PROVIDER_MODELLED'))
+            marks=chart_marks(events,bars,PERIOD_SECONDS.get(tf,60)) if symbol.startswith('BTC') and events else ()
+            chart.set_data(bars,levels,overlays,bands=bands,marks=marks,indicator=indicator)
             series_guide=[f'{name}: {indicator_description(name.lower().replace(" ",""))}' for name in overlays]
             chart.setToolTip('\n'.join(series_guide+[f'{name}  {number(value)}' for name,value in levels.items()]))
             legend.setText((f'MT5 · {tf} · última vela cerrada {when(last,self.cfg)}' if last else f'{tf} · sin velas disponibles')+
@@ -993,6 +1034,9 @@ class StudioWindow(QMainWindow):
                 (' · datos vencidos' if last and stale else '')+
                 (' · vela en formación' if forming and not stale else '')+
                 (' · '+', '.join(overlays) if overlays else '')+
+                (' · calor '+('del proveedor' if heat.get('status')=='PROVIDER_MODELLED' else 'estimado MT5') if bands else '')+
+                (' · liquidaciones Bybit BTCUSDT' if marks else '')+
+                ('\nSelecciona un indicador en la tabla para ver su curva.' if rows else '')+
                 ('\nMT5 línea continua · solicitud discontinua · propuesta punteada' if levels else ''))
         bands=[]
         scope='historical_intensity' if self.heatmap_scope.currentText()=='Histórico' else 'current_intensity'
@@ -1013,6 +1057,7 @@ class StudioWindow(QMainWindow):
             reported=f"CoinGlass · ejecuciones agregadas por periodo: LONG {real['long_liquidations_usd']:,.0f} USD; SHORT {real['short_liquidations_usd']:,.0f} USD. No tienen niveles de precio individuales."
         else:
             reported='Liquidaciones ejecutadas: sin datos agregados actuales confirmados.'
+        reported+=' Bybit BTCUSDT · '+feed_state+' · '+str(len(events))+' eventos recibidos en las últimas 24 h. Puntos por vela al precio de quiebra ponderado por BTC: rosa para largos y celeste para cortos. Oro muestra la actividad de MT5.'
         self.heatmap_note.setText('La procedencia y el instrumento se muestran por banda. La actividad estimada por ticks se distingue de ejecuciones confirmadas. '+reported)
         from market_preparation import preopen_text
         sections=[]
@@ -1355,6 +1400,7 @@ class StudioWindow(QMainWindow):
         self.controller.job('mobile_start',start,'mobile_started')
 
     def pause_mobile(self):
+        if hasattr(self,'_liquidations'):self._liquidations.stop.set()
         if self.mobile:self.mobile.close()
         self.mobile_status.setText('Servicio móvil en pausa')
 
@@ -1999,6 +2045,7 @@ class StudioWindow(QMainWindow):
                       'La gestión automática de AKIRA quedará detenida hasta volver a abrirlo. ¿Cerrar completamente?')
                 if not self.confirm('Cerrar AKIRA',body):event.ignore();return
         if getattr(self,'_tray',None):self._tray.hide()
+        if hasattr(self,'_liquidations'):self._liquidations.stop.set()
         if self.mobile:self.mobile.close()
         if hasattr(self,'settings_panel'):self.settings_panel.persist_visual()
         if hasattr(self,'_layout_file'):

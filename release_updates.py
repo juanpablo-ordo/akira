@@ -119,6 +119,15 @@ def verified_release(raw, trust, installed=RELEASE_VERSION, clock=None, *, allow
         official_url(payload['url'], trust.origins)
         if not urlsplit(payload['url']).path.lower().endswith('.exe'):
             raise ValueError('El activo oficial debe ser un instalador de Windows .exe')
+        if 'parts' in payload:
+            parts=payload['parts']
+            if not isinstance(parts,list) or not 2<=len(parts)<=24:raise ValueError('Partes inválidas')
+            for index,part in enumerate(parts,1):
+                if (part['url']!=payload['url']+f'.part{index:02d}' or
+                        type(part['size']) is not int or not 0<part['size']<=1024**3 or
+                        not re.fullmatch('[0-9a-f]{64}',part['sha256'])):raise ValueError('Parte inválida')
+                official_url(part['url'],trust.origins)
+            if sum(part['size'] for part in parts)!=payload['size']:raise ValueError('Tamaño de las partes inválido')
         candidate = version_tuple(payload['version'])
         minimum = version_tuple(payload['minimum_version'])
         legacy_base = installed==LEGACY_REVISION and payload.get('upgrade_from_rev23') is True
@@ -207,6 +216,36 @@ def download_installer(root, release, trust, cancelled, progress=lambda download
     if offset>size:
         partial.unlink()
         offset=0
+    if metadata.get('parts'):
+        # Keep only complete, verified parts across retries. Verify the whole executable below.
+        from hashlib import sha256
+        cursor=0
+        with partial.open('r+b' if partial.exists() else 'w+b') as stream:
+            for part in metadata['parts']:
+                length=part['size']
+                if offset>=cursor+length:
+                    stream.seek(cursor)
+                    digest=sha256()
+                    remaining=length
+                    while remaining:
+                        chunk=stream.read(min(1024*1024,remaining))
+                        if not chunk:break
+                        digest.update(chunk);remaining-=len(chunk)
+                    if not remaining and digest.hexdigest()==part['sha256']:
+                        cursor+=length
+                        continue
+                stream.seek(cursor);stream.truncate()
+                offset=cursor;digest=sha256()
+                with trusted_open(trust,part['url'],{'Accept-Encoding':'identity'}) as response:
+                    if response.status!=200:raise UpdateError('Parte no disponible.')
+                    while offset<cursor+length:
+                        if cancelled():raise UpdateError('Descarga pausada.')
+                        chunk=response.read(min(1024*1024,cursor+length-offset))
+                        if not chunk:raise UpdateError('Parte incompleta.')
+                        stream.write(chunk);digest.update(chunk);offset+=len(chunk);progress(offset,size)
+                    if response.read(1) or digest.hexdigest()!=part['sha256']:raise UpdateError('Parte incorrecta.')
+                cursor+=length
+        offset=cursor
     if offset<size:
         headers={'Accept-Encoding':'identity'}
         if offset:headers['Range']=f'bytes={offset}-'

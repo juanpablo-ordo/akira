@@ -264,6 +264,7 @@
     "fast_warmup_m15_h1_first": true,
     "pending_attempts_per_cycle": 8,
     "pending_rejection_retry_seconds": 15.0,
+    "orphan_review_minutes": 5,
     "pending_only": false
   },
   "learning": {
@@ -337,6 +338,8 @@
   },
   "management": {
     "breakeven_at_r": 0.95,
+    "breakeven_closed_bar": false,
+    "breakeven_offset_money": 0.0,
     "trail_at_r": 1.4,
     "minimum_hold_seconds": 60.0,
     "trail_atr": 0.7,
@@ -476,6 +479,7 @@
     "assistant_tool_rounds": 3
   },
   "runner": {
+    "momentum_first": true,
     "enabled": true,
     "min_score": 83.0,
     "min_quality": 85.0,

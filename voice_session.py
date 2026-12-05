@@ -14,7 +14,9 @@ def recognition_model(root,name):
    from faster_whisper import WhisperModel
    from resource_optimizer import desktop_hardware
    hw=desktop_hardware();threads=1 if 0<hw.get('ram_gb',0)<=9 and not hw.get('dedicated_gpu') else 2
-   model=WhisperModel(name,device='cpu',compute_type='int8',cpu_threads=threads,num_workers=1,download_root=str(Path(root)/'state'/'speech_models'))
+   bundled=Path(sys.executable).parent/'speech_models'/name
+   source=str(bundled) if getattr(sys,'frozen',False) and (bundled/'model.bin').is_file() else name
+   model=WhisperModel(source,device='cpu',compute_type='int8',cpu_threads=threads,num_workers=1,download_root=str(Path(root)/'state'/'speech_models'))
    _STT_MODEL=model;_STT_KEY=key
   return _STT_MODEL
 
@@ -133,6 +135,9 @@ def voice_inventory(root,include_online=False):
   if com_initialized:
    try:com.CoUninitialize()
    except Exception:pass
+ bundled=Path(sys.executable).parent/'voices'/'es_ES-davefx-medium.onnx'
+ if getattr(sys,'frozen',False) and bundled.is_file() and bundled.with_suffix('.onnx.json').is_file():
+  rows.append({'id':'bundled:es_ES-davefx','name':'Español · DaveFX · incluida','engine':'piper','installed':True,'language':'es_ES','model':str(bundled),'speaker':0,'files':[]})
  catalog=folder/'catalog.json';data={}
  try:data=json.loads(catalog.read_text(encoding='utf-8'))
  except (OSError,ValueError):pass
@@ -156,7 +161,7 @@ def voice_inventory(root,include_online=False):
   for name,speaker in speakers.items():
    rows.append({'id':'piper:'+key+':'+str(speaker),'name':display_name+(' · '+str(name) if len(speakers)>1 else ''),'engine':'piper','installed':installed,
     'language':(v.get('language') or {}).get('code',''),'model':str(local),'files':files,'file_metadata':v.get('files',{}),'speaker':int(speaker),'license_url':PIPER_ROOT+str(Path(model).parent.as_posix())+'/MODEL_CARD','license':'Licencia y características en la ficha del modelo; no se inventan edad o género'})
- return sorted(rows,key=lambda r:(not bool(re.search(r'(?i)(?:^es(?:[_-]|$)|spanish|español)',r.get('language',''))),not r.get('installed'),r.get('engine')!='system',r.get('name','')))
+ return sorted(rows,key=lambda r:(not r['id'].startswith('bundled:'),not bool(re.search(r'(?i)(?:^es(?:[_-]|$)|spanish|español)',r.get('language',''))),not r.get('installed'),r.get('engine')!='system',r.get('name','')))
 
 def install_voice(root,row,progress=lambda x:None,cancel=None,byte_progress=None):
  if row.get('engine')!='piper':return

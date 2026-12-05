@@ -597,8 +597,13 @@ class Gateway:
         risk,reward=self.plan_money(plan,volume,q,evaluation)
         if risk<=0 or risk>self.entry_cap(plan,snap)+1e-9:raise Blocked(f'Riesgo de operación {risk:.2f} supera límite estructural {self.entry_cap(plan,snap):.2f}')
         minimum_rr=float(cfg['pending_hard_min_rr'])
+        if runner:minimum_rr=max(minimum_rr,float(self.cfg['runner']['min_rr']))
         if not runner and admission['enabled']:minimum_rr=max(minimum_rr,admission['minimum_rr'])
-        if reward/risk+1e-9<minimum_rr:raise Blocked(f'R:R neto {reward/risk:.2f} inferior al mínimo {minimum_rr:g}')
+        if reward/risk+1e-9<minimum_rr:
+            currency=getattr(snap.account,'currency','')
+            raise Blocked(f'R:R neto {reward/risk:.2f} inferior al mínimo {minimum_rr:g}. '
+                          f'TP neto {reward:.2f} / riesgo al SL {risk:.2f} {currency}. '
+                          f'Entrada {plan.entry:g}, SL {plan.sl:g}, TP {plan.tp:g}, lote {volume:g}.')
         total=self.exposure_risk(snap,ignore_orders,evaluation)+risk
         if total>self.total_cap(snap)+1e-9:raise Blocked(f'Riesgo conjunto {total:.2f} supera {self.total_cap(snap):.2f}')
         if profile.get('exposure_cap',0) and risk>self.symbol_capacity(snap,plan.symbol,self.reservation_ledger(snap,ignore_orders,evaluation))+1e-9:
@@ -701,9 +706,11 @@ class Gateway:
         p=self.prepare(prepared.plan)
         return self._send(p.plan.symbol,p.request,'open',p.plan,risk=p.risk,reward=p.reward,margin=p.margin)
 
-    def send_immediate_plan(self,plan):
+    def send_immediate_plan(self,plan,*,expected_volume=None,maximum_risk=None):
         if plan.lane!='PENDING':raise Blocked('Este canal solo recibe pendientes LIMIT/STOP')
         p=self.prepare(plan)
+        if expected_volume is not None and (p.request['volume']!=expected_volume or p.risk>maximum_risk+1e-9):
+            raise Blocked('Cambió el lote o aumentó el riesgo. Solicita una nueva propuesta.')
         return self._send(plan.symbol,p.request,'open',p.plan,risk=p.risk,reward=p.reward,margin=p.margin)
 
     def market_fields(self,symbol,side):

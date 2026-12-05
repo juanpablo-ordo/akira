@@ -470,6 +470,12 @@ def load_config(path):
     if cfg['management']['trail_at_r']<cfg['management']['breakeven_at_r']:raise ValueError('El trailing debe empezar después del breakeven')
     if type(cfg['management']['protect_progress']) is not bool:raise ValueError('La protección de avance debe ser booleana')
     if cfg['strategy']['pending_hard_min_rr']<1:raise ValueError('R:R duro debe ser >=1')
+    for section, key in (('strategy', 'min_rr_pending'), ('runner', 'min_rr')):
+        value = cfg[section][key]
+        if type(value) not in (float, int) or not math.isfinite(value) or not 1 <= value <= 100:
+            raise ValueError('El R:R mínimo debe estar entre 1 y 100.')
+    if type(cfg['runner']['momentum_first']) is not bool:
+        raise ValueError('La prioridad de runners debe estar activada o desactivada.')
     if cfg['strategy']['max_tick_age_seconds']<=0:raise ValueError('La edad máxima de tick debe ser positiva')
     for k in ('news_refresh_seconds','coinglass_refresh_seconds','youtube_discovery_seconds','model_refresh_seconds'):
         if cfg['research'][k]<5:raise ValueError('Intervalo de fuente inválido: '+k)

@@ -61,7 +61,7 @@ def _model_gpu(executable, run=subprocess.run):
         # Give the fitter at least 1 GiB beyond the reserve to place tensors
         # and working buffers. Still report recognized cards under pressure.
         fit_target=(vulkan_free-available+_VRAM_RESERVE_MIB
-                    if available>=_VRAM_RESERVE_MIB+1024 else None)
+                    if available>=_VRAM_RESERVE_MIB+(512 if total<=4608 else 1024) else None)
         candidates.append({'device':device,'name':name,'available_mib':available,
                            'fit_target_mib':fit_target})
     return max(candidates,key=lambda gpu:gpu['available_mib'])
@@ -256,6 +256,7 @@ class ManagedLlamaProcess:
         if paths is None:raise FileNotFoundError('Faltan llama-server.exe y el modelo GGUF. Ejecuta el instalador de AKIRA completo.')
         port=self._port(self.endpoint_for(endpoint));desktop=self.desktop_policy(desktop);profile=self.profile
         ctx=min(8192,max(1024,int(desktop.get('model_context_tokens',profile['context_tokens']))),max(1024,int(desktop.get('memory_budget_mb',3072))*2))
+        if int(profile.get('logical_cores') or 99)<=4:ctx=min(ctx,2048)
         use_gpu=bool(desktop.get('model_use_gpu',True)) and not self._force_cpu
         selected=self._gpu_probe if use_gpu else None
         gpu=0

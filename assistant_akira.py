@@ -1344,6 +1344,15 @@ class AkiraAssistant:
         mode=self.cfg.get('assistant',{}).get('provider_mode','local');health=self.ai_health.snapshot()
         if mode=='cloud' or mode=='auto' and health.get('provider')=='cloud':
             return {**health,'models':[health.get('model','')],'detail':('Proveedor externo verificado por generación real' if health.get('ready') else health.get('last_error') or 'Proveedor externo pendiente de comprobación; usa Comprobar proveedor en Ajustes'),'provider_mode':mode}
+        now=time.monotonic()
+        if self._status.get('phase')=='FAILED' and self._managed_model.enabled():
+            since=getattr(self,'_unconfirmed_since',None)
+            if since is None:self._unconfirmed_since=now
+            elif now-since>=90 and now>=getattr(self,'_next_watchdog',0) and not self._repair_loading:
+                self._next_watchdog=now+300
+                self.retry_local_preparation()
+        elif self._status.get('ready'):
+            self._unconfirmed_since=None
         # Esta función se usa desde Tk: devuelve cache, nunca hace I/O en la interfaz.
         with self._status_lock:
             if not self._status_loading and not self._repair_loading and time.monotonic()>=self._status_due:

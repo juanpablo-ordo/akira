@@ -17,7 +17,7 @@ from release_updates import (ReleaseTrust, authenticode, canonical_json, officia
 def validate_build_run(run, expected_commit, repository):
     if (run.get('status')!='completed' or run.get('conclusion')!='success'
             or run.get('head_sha')!=expected_commit
-            or run.get('head_branch')!='akira-0.3-web-voz-recuperacion'
+            or run.get('head_branch') not in ('akira-0.3-web-voz-recuperacion','akira-0.5.2-windows')
             or run.get('path')!='.github/workflows/build-windows.yml'
             or run.get('repository',{}).get('full_name')!=repository
             or run.get('head_repository',{}).get('full_name')!=repository
@@ -44,6 +44,23 @@ def create_manifest(installer, evidence, trust, key, url, minimum, notes, expect
              'url':official_url(url,trust.origins),'size':installer.stat().st_size,
              'sha256':digest,'published_utc':issued.isoformat(),
              'expires_utc':(issued+timedelta(days=30)).isoformat(),'notes':notes[:2000]}
+    if installer.stat().st_size >= 2*1024**3:
+        import hashlib
+        release['parts']=[]
+        with installer.open('rb') as source:
+            remaining=installer.stat().st_size
+            while remaining:
+                suffix=f'.part{len(release["parts"])+1:02d}'
+                length=min(remaining,1024**3)
+                count=0;digest=hashlib.sha256()
+                with installer.with_name(installer.name+suffix).open('wb') as part:
+                    while count<length:
+                        block=source.read(min(1024**2,length-count))
+                        if not block:raise ValueError('Instalador truncado')
+                        part.write(block);digest.update(block);count+=len(block)
+                release['parts'].append({'url':url+suffix,'size':length,'sha256':digest.hexdigest()})
+                remaining-=length
+        release['minimum_version']='0.5.2'
     envelope=canonical_json({'release':release,
         'signature':base64.b64encode(key.sign(canonical_json(release))).decode('ascii')})
     verified_release(envelope,trust,minimum,allow_same=True)

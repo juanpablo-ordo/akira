@@ -34,7 +34,10 @@ class SentenceStream:
             # ASCII punctuation still requires whitespace to avoid splitting
             # decimal prices such as 3.50 into separate spoken fragments.
             match=re.search(r'[.!?](?=\s|$)|[。！？]',remaining)
-            if match is None:break
+            if match is None:
+                clause=re.search(r'[,;](?=\s)',remaining)
+                if clause is None or len(remaining[:clause.start()].split())<12:break
+                match=clause
             if (match.group()=='.' and match.end()==len(remaining) and
                     match.start()>0 and remaining[match.start()-1].isdigit()):
                 # A streamed decimal can arrive as "3." followed by "50".

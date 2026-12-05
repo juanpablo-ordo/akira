@@ -123,6 +123,9 @@ class SettingsPanel(QWidget):
         card.body.addWidget(self.use_mt5_button)
         self.field(card,'execution.pending_only','Permitir entradas directas',((True,'Desactivadas · solo nuevas pendientes'),(False,'Activadas · permite entradas directas')),
                    help='La selección se aplica a nuevas entradas a mercado. La gestión de posiciones propias abiertas conserva sus protecciones.')
+        self.field(card,'runner.enabled','Evaluar runners de compra y venta')
+        self.field(card,'runner.momentum_first','Evaluar primero la runner en rupturas confirmadas',
+                   help='Con M15 y H1 alineados, evalúa la entrada directa antes de reservar capital para nuevas pendientes.')
         note=label('Cada nueva exposición requiere dictamen neuronal vigente, validación de riesgo y comprobación en MetaTrader 5.','muted');note.setWordWrap(True);card.body.addWidget(note)
         self.field(card,'lot','Lote base',limits=(.001,100))
         self.field(card,'symbols.BTCUSDm','Bitcoin · BTCUSDm');self.field(card,'symbols.XAUUSDm','Oro · XAUUSDm')
@@ -130,6 +133,11 @@ class SettingsPanel(QWidget):
     def risk(self):
         before=set(self.fields)
         card=self.card(1,'TUS LÍMITES EN ESTA CUENTA','shield')
+        self.field(card,'strategy.min_rr_pending','R:R mínimo de pendientes',limits=(1,100),
+                   help='2.2 exige 2.20 de ganancia potencial por cada 1 de riesgo. El motor también aplica el piso estructural del activo y comprueba los costos antes del envío.')
+        self.field(card,'runner.min_rr','R:R mínimo de runners directas',limits=(1,100))
+        self.field(card,'management.breakeven_offset_money','Ganancia adicional a proteger en moneda de la cuenta',limits=(0,100000),help='0 protege el equilibrio. Un importe positivo acerca el stop al precio actual. Si todavía falta recorrido, se espera.')
+        self.field(card,'execution.orphan_review_minutes','Retirar pendientes propias sin revisión tras fallo de IA (minutos)',limits=(0,1440),help='0 desactiva el retiro. Requiere fallo continuo y una pendiente de AKIRA sin dictamen vigente.')
         self.risk_preview=label('Conecta MT5 para calcular los límites de tu cuenta.','body');self.risk_preview.setWordWrap(True);card.body.addWidget(self.risk_preview)
         self.risk_save_button=button('',self.window.save_risk_limits,'primary','shield');self.tr.bind(self.risk_save_button,'GUARDAR Y APLICAR RIESGO')
         card=self.card(1,'PROTECCIÓN PROPORCIONAL DEL CAPITAL','shield')
@@ -163,7 +171,9 @@ class SettingsPanel(QWidget):
         card=self.card(1,'GESTIÓN DE RUNNERS','analysis')
         self.field(card,'management.protect_progress','Proteger el avance aunque falte un pivote M15',help='Al alcanzar el umbral R configurado, solicita un SL que cubra costes estimados. Afecta runners directas y pendientes activadas gestionadas como runners; conserva el TP. Respeta la espera mínima y los límites del bróker. No garantiza el precio de ejecución ni elimina pérdidas por saltos de precio.')
         note=label('El equilibrio se evalúa con el precio ejecutable y costes conocidos. Valores de millones de R desactivan la protección en la práctica; Akira los señalará sin modificar preferencias anteriores. Perfiles nuevos: 0.95R para equilibrio y 1.4R para trailing. La espera mínima de seguridad sigue en 60 segundos y se puede ajustar. No garantiza un cierre sin pérdidas.','muted');note.setWordWrap(True);card.body.addWidget(note)
-        for path,title in [('management.breakeven_at_r','Equilibrio a partir de R'),('management.trail_at_r','Trailing a partir de R'),('management.trail_atr','Distancia de trailing (ATR)'),('management.minimum_hold_seconds','Espera mínima antes de proteger (segundos)'),('management.modify_seconds','Separación entre solicitudes SLTP (segundos)'),('management.runner_structure_only','Gestión estructural de runners'),('management.pending_fills_as_runners','Gestionar pendientes activadas como runners'),('management.respect_entry_horizon','Respetar horizonte temporal original'),('management.extend_targets','Permitir ampliación de objetivos por estructura')]:self.field(card,path,title)
+        self.field(card,'management.breakeven_closed_bar','Esperar cierre de vela antes del equilibrio',
+                   help='Después de la espera mínima, exige que una vela posterior a la entrada cierre por encima del avance en R configurado. El equilibrio cubre costes estimados. El trailing sigue la estructura para proteger más ganancia.')
+        for path,title in [('management.breakeven_at_r','Mover SL a equilibrio al avanzar esta cantidad de R'),('management.trail_at_r','Trailing a partir de R'),('management.trail_atr','Distancia de trailing (ATR)'),('management.minimum_hold_seconds','Espera mínima antes de proteger (segundos)'),('management.modify_seconds','Separación entre solicitudes SLTP (segundos)'),('management.runner_structure_only','Gestión estructural de runners'),('management.pending_fills_as_runners','Gestionar pendientes activadas como runners'),('management.respect_entry_horizon','Respetar horizonte temporal original'),('management.extend_targets','Permitir ampliación de objetivos por estructura')]:self.field(card,path,title)
         for symbol,instrument in (('BTCUSDm','Bitcoin'),('XAUUSDm','Oro')):
             prefix='instrument_risk.'+symbol+'.'
             card=self.card(1,'PERFIL DE '+instrument.upper(),'shield')
@@ -216,6 +226,9 @@ class SettingsPanel(QWidget):
             limits=data['limits'];base=limits['per_trade']
             for symbol,profile in config['instrument_risk'].items():
                 cap=instrument_order_cap(config,symbol,limits['equity'],base)
+                be=config['management']['breakeven_at_r']*cap
+                trail=config['management']['trail_at_r']*cap
+                text+=f"\nEquilibrio ≈ {be:.2f} y trailing ≈ {trail:.2f} {limits['currency']} si se usa todo el tope de {symbol}. La posición usa su riesgo inicial efectivo."
                 text+=f"\n{symbol}: hasta {cap:.2f} {limits['currency']} por orden; {profile['lot_mode']}."
         text+='\n\nEl motor recalcula el lote admisible con estos límites y conserva la protección estructural. El margen disponible y el lote mínimo del bróker también deben permitir la orden.'
         from management_safety import protection_config_warning

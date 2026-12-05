@@ -207,11 +207,11 @@ class ActivityFeed(DataTable):
 
 class CandleChart(QWidget):
     def __init__(self,parent=None):
-        super().__init__(parent);self.bars=[];self.levels={};self.series={};self._signature=None;self._valid_bars=[]
+        super().__init__(parent);self.bars=[];self.levels={};self.series={};self._signature=None;self._valid_bars=[];self.bands=();self.marks=();self.indicator=None
         self._chart_cache=None;self._cache_geometry=None;self._raster_count=0
         self._resize_plot=QTimer(self);self._resize_plot.setSingleShot(True);self._resize_plot.setInterval(120);self._resize_plot.timeout.connect(self.finish_resize)
         self.setMinimumHeight(95);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
-    def set_data(self,bars,levels=None,series=None):
+    def set_data(self,bars,levels=None,series=None,*,bands=(),marks=(),indicator=None):
         bars=list(bars or [])[-95:];valid=[]
         for row in bars:
             try:
@@ -220,9 +220,10 @@ class CandleChart(QWidget):
                     valid.append((*values,row.get('closed',True)))
             except (AttributeError,ValueError,TypeError):continue
         levels=dict(levels or {});series={name:tuple(values) for name,values in (series or {}).items()}
-        signature=(tuple(valid),tuple(sorted(levels.items())),tuple(series.items()))
+        signature=(tuple(valid),tuple(sorted(levels.items())),tuple(series.items()),bands,marks,indicator)
         self.bars=bars
         if signature!=self._signature:
+            self.bands=bands;self.marks=marks;self.indicator=indicator
             self._valid_bars=valid;self.levels=levels;self.series=series;self._signature=signature;self._chart_cache=None;self.update()
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -240,18 +241,30 @@ class CandleChart(QWidget):
         if self._cache_geometry==geometry:painter.drawPixmap(0,0,self._chart_cache)
         else:painter.drawPixmap(QRectF(self.rect()),self._chart_cache,QRectF(self._chart_cache.rect()))
     def _draw_plot(self,p):
-        rect=QRectF(self.rect()).adjusted(3,3,-64,-18);p.setPen(QPen(QColor('#10334b'),.6))
+        rect=QRectF(self.rect()).adjusted(3,3,-72,-72 if self.indicator else -18);p.setPen(QPen(QColor('#10334b'),.6))
         for n in range(1,5):p.drawLine(QPointF(rect.left(),rect.top()+n*rect.height()/5),QPointF(rect.right(),rect.top()+n*rect.height()/5))
         valid=self._valid_bars
         if not valid:p.setPen(QColor(INK['muted']));p.drawText(rect,Qt.AlignmentFlag.AlignCenter,'—');return
         low=min(b[2] for b in valid);high=max(b[1] for b in valid);span=max(1e-8,high-low);low-=span*.08;span*=1.16
         y=lambda value:rect.bottom()-(value-low)/span*rect.height();step=rect.width()/max(1,len(valid))
+        p.save();p.setClipRect(rect)
+        for bottom,top,weight in self.bands:
+            if top<low or bottom>low+span or weight<=0:continue
+            color=QColor('#ffb83e');color.setAlpha(round(12+min(100,weight)*.68))
+            p.fillRect(QRectF(rect.left(),y(top),rect.width(),max(1,y(bottom)-y(top))),color)
+        p.restore()
         for index,(op,hi,lo,cl,closed) in enumerate(valid):
             x=rect.left()+(index+.5)*step;color=QColor(INK['green'] if cl>=op else INK['pink']);p.setPen(QPen(color,1));p.setBrush(color)
             if not closed:
                 p.setPen(QPen(QColor('#ffc548'),1,Qt.PenStyle.DashLine))
                 p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawLine(QPointF(x,y(lo)),QPointF(x,y(hi)));p.drawRect(QRectF(x-step*.29,min(y(op),y(cl)),max(1,step*.58),max(1,abs(y(op)-y(cl)))))
+        for index,price,size,side in self.marks:
+            if low<=price<=low+span:
+                color=QColor(INK['pink'] if side=='Buy' else INK['cyan'])
+                p.setPen(QPen(color,1));p.setBrush(color)
+                radius=min(7.,2.+math.log1p(size))
+                p.drawEllipse(QPointF(rect.left()+(index+.5)*step,y(price)),radius,radius)
         p.setFont(QFont('Rajdhani',10));p.setPen(QColor(INK['muted']))
         for index in range(5):
             value=low+span*index/4;p.drawText(QRectF(rect.right()+6,y(value)-8,58,18),f'{value:,.2f}')
@@ -270,6 +283,29 @@ class CandleChart(QWidget):
                 style=Qt.PenStyle.SolidLine if name.startswith('MT5 #') else Qt.PenStyle.DashLine if name.startswith('Solicitud') else Qt.PenStyle.DotLine
                 color=INK['pink'] if name.endswith('SL') else INK['green'] if name.endswith('TP') else INK['cyan'];p.setPen(QPen(QColor(color),1,style))
                 p.drawLine(QPointF(rect.left(),y(value)),QPointF(rect.right(),y(value)))
+
+        if self.indicator:
+            title,values=self.indicator
+            finite=[v for v in values if type(v) in (int,float) and math.isfinite(v)]
+            p.setPen(QColor(INK['muted']))
+            p.drawText(QPointF(rect.left()+2,rect.bottom()+16),str(title))
+            if finite:
+                lo,hi=min(finite),max(finite)
+                delta=hi-lo
+                previous=None
+                for index,value in enumerate(values):
+                    if type(value) not in (int,float) or not math.isfinite(value):
+                        previous=None
+                        continue
+                    fraction=(value-lo)/delta if delta else .5
+                    point=QPointF(rect.left()+(index+.5)*step,rect.bottom()+59-36*fraction)
+                    p.setPen(QPen(QColor('#d2aaff'),1.5))
+                    if previous is None:p.drawPoint(point)
+                    else:p.drawLine(previous,point)
+                    previous=point
+                p.setPen(QColor(INK['muted']))
+                p.drawText(QPointF(rect.right()+5,rect.bottom()+28),f'{hi:.5g}')
+                p.drawText(QPointF(rect.right()+5,rect.bottom()+61),f'{lo:.5g}')
 
 class AvatarWidget(QWidget):
     def __init__(self,director,asset_root,reduce_motion=False,parent=None):
