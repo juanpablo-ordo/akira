@@ -33,6 +33,7 @@ from akira.decision import ranked
 from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
+from akira.commands import parse as parse_command
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -118,7 +119,7 @@ class Window(QMainWindow):
     call_turn=Signal(str,str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None;self.research=ResearchHub()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None;self.research=ResearchHub()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -172,9 +173,10 @@ class Window(QMainWindow):
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
         a=QWidget();l=QVBoxLayout(a)
+        self.profile_switches={}
         for s in SYMBOLS:
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
-            enabled=QCheckBox(s);enabled.setChecked(p.enabled);form.addRow(enabled)
+            enabled=QCheckBox(s);enabled.setChecked(p.enabled);self.profile_switches[s]=enabled;form.addRow(enabled)
             fields={}
             for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6)):
                 w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
@@ -220,13 +222,19 @@ class Window(QMainWindow):
     def save(self):
         self.options={"model":self.model.text(),"background":self.background.isChecked()};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
-        if key not in self.jobs:self.jobs[key]=(self.pool.submit(fn),done)
+        if key not in self.jobs:
+            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm") else self.ai_pool if key in ("auto","demo-order","chat","call") else self.pool
+            self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
         for key,(f,done) in list(self.jobs.items()):
             if f.done():
                 del self.jobs[key]
                 try:done(f.result())
                 except Exception as e:self.status.setText(key+": "+str(e)[:300]);self.store.event("error",{"task":key,"detail":str(e)[:300]})
+        if "call" not in self.jobs:
+            if "chat" in self.jobs:self.brain.set_state("Pensando")
+            elif "voice" in self.jobs:self.brain.set_state("Hablando")
+            else:self.brain.set_state("En espera")
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def refresh(self):
@@ -269,7 +277,7 @@ class Window(QMainWindow):
             self.demo_choice.clear()
             for x in self.demo_proposals:self.demo_choice.addItem(f"{x.symbol} {'BUY' if x.side==1 else 'SELL'} {x.kind} {x.entry:.2f}")
             self.demo_text.setPlainText(dump({"diagnostico":diagnostic,"candidatos":[{"propuesta":vars(x.proposal),"score":x.score,"evidencia":x.evidence} for x in choices]}))
-        except Exception as e:self.demo_text.setPlainText(str(e))
+        except Exception as e:self.demo_proposals=[];self.demo_choice.clear();self.demo_text.setPlainText(str(e))
     def arm_demo(self):
         if QMessageBox.question(self,"Autorizar demo","¿Autorizar envío a la cuenta DEMO USD actualmente conectada? No se autoriza dinero real.")!=QMessageBox.StandardButton.Yes:return
         self.submit("demo-arm",self.demo.arm,lambda r:self.demo_text.appendPlainText(dump(r)))
@@ -331,13 +339,48 @@ class Window(QMainWindow):
         self.submit("book",book,done);self.submit("news",news,lambda n:self.feed.appendPlainText(dump(n)))
     def new_chat(self):
         self.history=[];self.chat.clear()
+    def assistant_context(self):
+        snapshot=self.snapshot
+        return {"mode":"demo-only","risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
+    def command(self,q):
+        intent=parse_command(q)
+        if intent is None:return False
+        action,symbol=intent
+        if action=="pause":
+            self.pause.setChecked(True);self.chat.appendPlainText("AKIRA: nuevas entradas pausadas; la protección existente sigue activa.")
+        elif action=="state":
+            snap=self.snapshot
+            self.chat.appendPlainText("AKIRA: "+dump({"estado":"MT5 leído" if snap else "MT5 sin lectura", "hora":snap.get("time"),"balance":snap.get("balance"),"equity":snap.get("equity"),"positions":snap.get("positions"),"orders":snap.get("orders"),"risk":self.core.snapshot()}))
+        elif action in ("enable","disable"):
+            profile,rev=self.core.profile(symbol)
+            self.core.apply(symbol,replace(profile,enabled=action=="enable"),rev)
+            self.profile_switches[symbol].setChecked(action=="enable");self.save()
+            self.demo_proposals=[];self.demo_choice.clear();self.refresh()
+            self.chat.appendPlainText("AKIRA: "+symbol+(" habilitado." if action=="enable" else " deshabilitado para nuevas entradas."))
+        elif action=="research":
+            self.research.tick(force=True);self.chat.appendPlainText("AKIRA: consulta de fuentes solicitada. El estado real aparecerá en Investigación.")
+        elif action=="order":
+            if symbol is None:
+                active=[s for s in SYMBOLS if self.core.profile(s)[0].enabled]
+                if len(active)!=1:
+                    self.chat.appendPlainText("AKIRA: indica BTC u oro para preparar la orden.");return True
+                symbol=active[0]
+            if not self.demo.armed:
+                self.chat.appendPlainText("AKIRA: autoriza primero tu cuenta demo USD. No se envía dinero real.");return True
+            if self.auto_switch.isChecked():
+                self.chat.appendPlainText("AKIRA: desactiva el piloto para una solicitud manual.");return True
+            self.symbol.setCurrentText(symbol);self.prepare_demo()
+            if not self.demo_proposals:
+                self.chat.appendPlainText("AKIRA: no hay propuesta válida con los datos actuales. Actualizaré la lectura; revisa el diagnóstico.");self.refresh();return True
+            self.chat.appendPlainText("AKIRA: candidato preparado. Confirma la orden concreta; requiere revisión IA y validación MT5.")
+            self.demo_choice.setCurrentIndex(0);self.send_demo()
+        return True
     def ask(self):
         q=self.prompt.text().strip()
         if not q or "chat" in self.jobs:return
         self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
-        context={"mode":"read-only","risk":self.core.snapshot(),"account":{k:v for k,v in self.snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
-        if q.casefold() in ("pausa","pausar","pausa akira"):
-            self.pause.setChecked(True);self.chat.appendPlainText("AKIRA: propuestas pausadas; no se han modificado órdenes.");return
+        if self.command(q):return
+        context=self.assistant_context()
         old=list(self.history);model=self.model.text();self.save()
         def done(a):self.history.extend([("user",q),("assistant",a)]);self.chat.appendPlainText("AKIRA: "+a)
         self.submit("chat",lambda:local_chat(q,context,model,old),done)
@@ -358,7 +401,7 @@ class Window(QMainWindow):
         if QMessageBox.question(self,"Micrófono","¿Activar micrófono durante la llamada por turnos? Puedes finalizar en cualquier momento.")!=QMessageBox.StandardButton.Yes:return
         model=self.model.text();language=self.lang.currentText();neural=self.neural_switch.isChecked()
         context={"mode":"read-only","risk":self.core.snapshot(),"account":{k:v for k,v in self.snapshot.items() if k!="symbols"}}
-        self.call=Call(lambda lang:self.voice.run("listen",{"language":lang}),lambda q,h:local_chat(q,context,model,h),
+        self.call=Call(lambda lang:self.voice.run("listen",{"language":lang}),lambda q,h:local_chat(q,self.assistant_context(),model,h),
             lambda text,lang:self.neural.speak(text,lang) if neural else self.voice.run("speak",{"text":text,"voice":""}),self.stop_voice)
         call=self.call
         self.submit("call",lambda:call.run(language,self.call_state.emit,self.call_turn.emit),lambda text:self.call_label.setText(text))
@@ -389,7 +432,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
