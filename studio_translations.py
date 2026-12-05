@@ -8,6 +8,14 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+ 'R:R mínimo de pendientes':'Minimum reward/risk for pending orders',
+ 'R:R mínimo de runners directas':'Minimum reward/risk for direct runners',
+ 'Evaluar runners de compra y venta':'Evaluate long and short runners',
+ 'Evaluar primero la runner en rupturas confirmadas':'Evaluate runners first on confirmed breakouts',
+ 'Esperar cierre de vela antes del equilibrio':'Wait for a closed candle before moving to break-even',
+ 'Ganancia adicional a proteger en moneda de la cuenta':'Additional profit to protect in account currency',
+ 'Retirar pendientes propias sin revisión tras fallo de IA (minutos)':'Withdraw unreviewed AKIRA pending orders after an AI failure (minutes)',
+ 'Mover SL a equilibrio al avanzar esta cantidad de R':'Move the stop to break-even after this advance in R',
  'Ganancia objetivo por orden (USD)':'Profit target per order (USD)',
  'INICIAR OPERATIVA':'START TRADING',
  'PAUSAR NUEVAS ENTRADAS':'PAUSE NEW ENTRIES',

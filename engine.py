@@ -986,11 +986,12 @@ class Engine:
         context=self.planner.research_context or {}
         status=(context.get('sources') or {}).get('pending_ai') or {}
         failed=bool(status.get('error')) and not status.get('usable')
-        if not (duration and failed and self.cfg['mode']=='trade' and not self.paused):
+        if not (duration and self.cfg['mode']=='trade' and not self.paused) or status.get('usable') or not status:
             self._review_outage_since=None
             return
         since=getattr(self,'_review_outage_since',None)
         if since is None:
+            if not failed:return
             self._review_outage_since=now
             return
         if now-since<duration:return
@@ -1001,8 +1002,11 @@ class Engine:
             if not meta.get('plan') or now-float(getattr(order,'time_setup',now))<duration:continue
             review=(context.get('pending_reviews') or {}).get(identity({'symbol':order.symbol,'ticket':order.ticket})) or {}
             if review.get('state')=='COMPLETE' and now-float(review.get('updated',0))<duration:continue
-            self.g.cancel(order,'Pendiente propia sin revisión vigente durante interrupción de IA')
-            self.g.reconcile(self.g.snapshot())
+            try:
+                self.g.cancel(order,'Pendiente propia sin revisión vigente durante interrupción de IA')
+                self.g.reconcile(self.g.snapshot())
+            except Blocked as exc:
+                self.log.report(order.symbol,'RETIRO PENDIENTE',str(exc))
             break
 
     def step(self):

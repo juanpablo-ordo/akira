@@ -474,6 +474,11 @@ def load_config(path):
         value = cfg[section][key]
         if type(value) not in (float, int) or not math.isfinite(value) or not 1 <= value <= 100:
             raise ValueError('El R:R mínimo debe estar entre 1 y 100.')
+    offset=cfg['management']['breakeven_offset_money']
+    outage=cfg['execution']['orphan_review_minutes']
+    if type(offset) not in (int,float) or not 0<=offset<=100000 or type(outage) is not int or not 0<=outage<=1440:
+        raise ValueError('Importe adicional o tiempo de retiro inválido.')
+    if type(cfg['management']['breakeven_closed_bar']) is not bool:raise ValueError('Confirmación por vela inválida.')
     if type(cfg['runner']['momentum_first']) is not bool:
         raise ValueError('La prioridad de runners debe estar activada o desactivada.')
     if cfg['strategy']['max_tick_age_seconds']<=0:raise ValueError('La edad máxima de tick debe ser positiva')

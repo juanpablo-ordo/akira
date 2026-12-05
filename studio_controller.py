@@ -388,7 +388,7 @@ class StudioController:
             # account identity and any stale baseline normalization. In particular,
             # emitting a desktop/studio path here would rebuild the avatar.
             prefixes=('risk.','runner.','capital_protection.','management.','instrument_risk.')
-            paths=[path for path in paths if path.startswith(prefixes)]
+            paths=[path for path in paths if path.startswith(prefixes) or path in ('strategy.min_rr_pending','execution.orphan_review_minutes')]
         def at(data,path):
             for key in path.split('.'):data=data[key]
             return copy.deepcopy(data)
