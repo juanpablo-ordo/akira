@@ -20,3 +20,6 @@ No publicar estable ni activar dinero real. Móvil excluido. No copiar módulos 
 
 ## Iteración adicional
 Gateway demo USD con autorización explícita, revisión IA ligada a propuesta, cálculo broker, check y envío único; rechaza cuenta real, exposición existente y estados inciertos. No es ejecución autónoma ni gestión de posiciones reales. Supervisor de llama.cpp propio mediante selección de ejecutable y GGUF; watchdog de salud, no incluye modelo ni prueba de GPU. Nuevas hipótesis de limit/stop por estructura sin validación de rentabilidad. Pendientes: automatización completa, conciliación persistente, trailing real, voz neuronal incluida, mapas completos, publicación estable y pruebas físicas de demo.
+
+## Piloto y protección demo
+Piloto opt-in por vela cerrada, sin aprobación inventada, salida de revisión vencida y una exposición global. Gestión de SL propia con procedencia de cuenta/orden, preserva TP y evita retrocesos. Mapa de eventos observados Bybit por tiempo y precio, no liquidaciones futuras. Estudio temporal básico de R:R, sin habilitación automática de parámetros. Pruebas físicas de MT5/voz/GPU a cargo del usuario; no hay acreditación de dinero real. Restan instalación de modelos, voz neuronal y canal firmado; el piloto no sustituye gestión y conciliación completas.

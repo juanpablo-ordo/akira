@@ -108,7 +108,7 @@ class DemoGateway:
                     profile,rev=self.core.profile(p.symbol)
                     if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
-                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req})
+                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"frame":profile.frame})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}
@@ -116,7 +116,8 @@ class DemoGateway:
                     row={"code":"DEMO_BROKER_ACCEPTED" if accepted else "DEMO_BROKER_RESULT_RECONCILE",
                          "id":p.id,"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
                     self.store.event("demo_result",row)
-                    # All sends require explicit re-arm after user checks broker state.
+                    # Only a definitive accepted broker reply clears uncertainty; never retry a timeout.
+                    if accepted and (row["order"] or row["deal"]):self.uncertain=False
                     return row
             finally:
                 if reserved:self.core.release(p.id)

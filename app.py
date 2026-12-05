@@ -20,6 +20,10 @@ from akira.demo import DemoGateway
 from akira.model_control import LocalModel
 from akira.review import request_review
 from akira.strategies import proposals
+from akira.autopilot import Autopilot
+from akira.protection import manage
+from akira.liquidity_map import realized_grid
+from akira.learning_lab import walk_forward
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -61,10 +65,28 @@ class Depth(QWidget):
             if i%max(1,len(rows)//10)==0:
                 p.setPen(QColor("#bcd8e8"));p.drawText(4,int(i*h)+11,f"{price:.2f}")
 
+class Heat(QWidget):
+    def __init__(self):
+        super().__init__();self.data={};self.setMinimumHeight(130)
+    def paintEvent(self,e):
+        p=QPainter(self);p.fillRect(self.rect(),QColor("#091524"));grid=self.data.get("grid",[])
+        if not grid:
+            p.setPen(QColor("#a8c7d8"));p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"Sin eventos observados en la ventana");return
+        maximum=max(max(row) for row in grid) or 1
+        cw=(self.width()-72)/len(grid[0]);ch=(self.height()-16)/len(grid)
+        for r,row in enumerate(grid):
+            for c,value in enumerate(row):
+                if value:
+                    alpha=int(50+205*(value/maximum)**.35);color=QColor(246,198,93,alpha)
+                    p.fillRect(QRectF(c*cw,(len(grid)-1-r)*ch,cw,ch),color)
+        p.setPen(QColor("#a8c7d8"));p.drawText(self.width()-70,12,f'{self.data["high"]:.1f}')
+        p.drawText(self.width()-70,self.height()-16,f'{self.data["low"]:.1f}')
+        p.drawText(2,self.height()-2,"-60 min");p.drawText(self.width()-115,self.height()-2,"Ahora")
+
 class Window(QMainWindow):
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -76,6 +98,7 @@ class Window(QMainWindow):
         self.symbol=QComboBox();self.symbol.addItems(SYMBOLS);self.symbol.currentTextChanged.connect(self.render);r.addWidget(self.symbol)
         b=QPushButton("Leer MT5");b.clicked.connect(self.refresh);r.addWidget(b)
         b=QPushButton("Replay de velas");b.clicked.connect(self.do_replay);r.addWidget(b)
+        b=QPushButton("Estudio fuera de muestra");b.clicked.connect(self.study);r.addWidget(b)
         self.chart=Chart();l.addWidget(self.chart);l.addWidget(QLabel("Velas cerradas • EMA 21 amarilla / EMA 50 azul"));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Demo USD únicamente. Revisa la propuesta y costes. No se activa dinero real."))
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
@@ -84,11 +107,14 @@ class Window(QMainWindow):
         self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(10);l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
         for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta demo",self.arm_demo),("Revisar y enviar a demo",self.send_demo),("Desautorizar demo",self.disarm_demo)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
+        self.auto_switch=QCheckBox("Piloto automático DEMO (autorización explícita, revisión IA, una exposición a la vez)")
+        self.auto_switch.toggled.connect(self.toggle_auto);l.addWidget(self.auto_switch)
         self.tabs.addTab(a,"Operaciones demo")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         b=QPushButton("Consultar Bybit y Fed");b.clicked.connect(self.sources);r.addWidget(b)
         self.live=QCheckBox("Liquidaciones Bybit BTCUSDT en directo");self.live.toggled.connect(lambda v:self.liquidations.start() if v else self.liquidations.stop());r.addWidget(self.live)
         l.addWidget(QLabel("Profundidad visible de Bybit, no mapa de liquidaciones futuras ni órdenes Exness"));self.depth=Depth();l.addWidget(self.depth)
+        self.heat=Heat();l.addWidget(QLabel("Mapa histórico de ejecuciones de liquidación observadas • Bybit BTCUSDT"));l.addWidget(self.heat)
         self.feed=QPlainTextEdit();self.feed.setReadOnly(True);l.addWidget(self.feed);self.liq=QPlainTextEdit();self.liq.setReadOnly(True);l.addWidget(self.liq);self.tabs.addTab(a,"Fuentes y liquidez")
         a=QWidget();l=QVBoxLayout(a);self.chat=QPlainTextEdit();self.chat.setReadOnly(True);l.addWidget(self.chat)
         self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo en servidor local 127.0.0.1:8080 (no incluido)");l.addWidget(self.model)
@@ -141,13 +167,17 @@ class Window(QMainWindow):
                 try:done(f.result())
                 except Exception as e:self.status.setText(key+": "+str(e)[:300]);self.store.event("error",{"task":key,"detail":str(e)[:300]})
         if self.live.isChecked():
-            status,rows=self.liquidations.snapshot();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
+            status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def refresh(self):
         frames={s:self.core.profile(s)[0].frame for s in SYMBOLS}
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
             self.snapshot=value;self.render();self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"));self.cycle.start()
+            commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
+            if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission),self.auto_result)
+            if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
+                self.submit("auto",lambda:self.auto.step(value,model,commission,slip),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
@@ -159,6 +189,15 @@ class Window(QMainWindow):
             prop=None if self.core.snapshot()["paused"] else candidate(s,p,rev,bars,now)
             self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"estado":"SIMULACIÓN; sin aprobación ni envío"}))
         except Exception as e:self.analysis.setPlainText(str(e))
+    def toggle_auto(self,enabled):
+        if not enabled:self.auto.stop();return
+        if QMessageBox.question(self,"Piloto demo","Autorizar análisis y envíos automáticos SOLO en demo USD hasta desactivarlo. ¿Continuar?")!=QMessageBox.StandardButton.Yes:
+            self.auto_switch.setChecked(False);return
+        try:self.auto.enable();self.refresh()
+        except Exception as e:self.auto_switch.setChecked(False);self.demo_text.appendPlainText(str(e))
+    def auto_result(self,rows):
+        for row in rows:self.demo_text.appendPlainText(dump(row))
+        if self.demo.uncertain:self.auto_switch.setChecked(False)
     def prepare_demo(self):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         p,rev=self.core.profile(s)
@@ -172,9 +211,10 @@ class Window(QMainWindow):
         if QMessageBox.question(self,"Autorizar demo","¿Autorizar envío a la cuenta DEMO USD actualmente conectada? No se autoriza dinero real.")!=QMessageBox.StandardButton.Yes:return
         self.submit("demo-arm",self.demo.arm,lambda r:self.demo_text.appendPlainText(dump(r)))
     def disarm_demo(self):
-        self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Demo desautorizada"))
+        self.auto_switch.setChecked(False);self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Demo desautorizada"))
     def send_demo(self):
         i=self.demo_choice.currentIndex()
+        if self.auto_switch.isChecked():self.demo_text.appendPlainText("Desactiva el piloto para envío manual.");return
         if i<0 or i>=len(self.demo_proposals):return
         p=self.demo_proposals[i]; data=self.snapshot.get("symbols",{}).get(p.symbol,{})
         if not data.get("bars"):return
@@ -199,6 +239,12 @@ class Window(QMainWindow):
         p,_=self.core.profile(s);cost=max(0,data["ask"]-data["bid"])
         def done(r):self.store.event("replay",r);self.analysis.setPlainText(dump(r))
         self.submit("replay",lambda:replay(s,p,bars,cost),done)
+    def study(self):
+        s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{})
+        bars=d.get("bars",[]);p,_=self.core.profile(s)
+        cost=max(0,d.get("ask",0)-d.get("bid",0))
+        def done(row):self.store.event("walk_forward",row);self.analysis.setPlainText(dump(row))
+        self.submit("walk-forward",lambda:walk_forward(s,p,bars,cost),done)
     def sources(self):
         def done(b):self.depth.data=b;self.depth.update();self.feed.appendPlainText("Bybit: "+time.strftime("%H:%M:%S",time.localtime(b["time"])))
         self.submit("book",book,done);self.submit("news",news,lambda n:self.feed.appendPlainText(dump(n)))
@@ -230,7 +276,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.voice.stop();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.voice.stop();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
