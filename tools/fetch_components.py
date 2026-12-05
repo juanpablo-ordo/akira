@@ -35,6 +35,12 @@ def main():
     for mode,(name,sha) in ASSETS.items():
         z=ROOT/name;get(BASE+name,z,sha,500_000_000);unpack(z,ROOT/mode);z.unlink()
         if not list((ROOT/mode).rglob("llama-server.exe")):raise RuntimeError("Missing server")
+    # Include upstream licensing notices; missing licensing metadata blocks the build.
+    for name,url in (("QWEN_LICENSE","https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/resolve/main/LICENSE"),("LLAMA_LICENSE","https://raw.githubusercontent.com/ggml-org/llama.cpp/b10896/LICENSE")):
+        with urllib.request.urlopen(url,timeout=30) as r:
+            body=r.read(100001)
+        if not body or len(body)>100000:raise RuntimeError("License unavailable: "+name)
+        (ROOT/name).write_bytes(body)
     # Preserve original notices; source links for independently distributed components.
     (ROOT/"THIRD_PARTY.txt").write_text("Qwen2.5-1.5B-Instruct-GGUF: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF\nllama.cpp b10896 MIT: https://github.com/ggml-org/llama.cpp/tree/b10896\nSHA256 from Hugging Face file metadata and GitHub attestation 46612806.\n",encoding="utf-8")
 if __name__=="__main__":main()

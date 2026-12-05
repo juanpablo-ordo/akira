@@ -30,6 +30,15 @@ jobs:
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name AKIRA app.py
       - name: Include pinned CPU and Vulkan runtimes and local Qwen model
         run: python tools/fetch_components.py
+      - name: Include official public update trust if configured
+        shell: pwsh
+        env:
+          TRUST_JSON: ${{ vars.AKIRA_RELEASE_TRUST_JSON }}
+        run: |
+          if ($env:TRUST_JSON) {
+            $null = $env:TRUST_JSON | ConvertFrom-Json
+            [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist\AKIRA\release_trust.json'), $env:TRUST_JSON, [Text.UTF8Encoding]::new($false))
+          }
       - name: Smoke test binary
         shell: pwsh
         run: |

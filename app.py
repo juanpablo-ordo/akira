@@ -25,6 +25,7 @@ from akira.protection import manage
 from akira.liquidity_map import realized_grid
 from akira.learning_lab import walk_forward
 from akira.neural_voice import NeuralVoice
+from akira.channel import check as check_channel
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -153,7 +154,7 @@ class Window(QMainWindow):
         self.tabs.addTab(a,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
-        l.addWidget(QLabel("Canal de actualización: no publicado. Verificación criptográfica implementada, identidad del canal pendiente."));l.addStretch();self.tabs.addTab(a,"Informes")
+        l.addWidget(QLabel("Canal estable: consultar manifiesto firmado; no se instala automáticamente en esta edición."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
@@ -280,6 +281,11 @@ class Window(QMainWindow):
         self.voice.stop();self.neural.stop()
     def listen(self):
         language=self.lang.currentText();self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
+    def check_updates(self):
+        root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
+        trust=root/"release_trust.json"
+        if not trust.is_file():self.update_result.setPlainText("El canal aún no tiene identidad de confianza en esta compilación.");return
+        self.submit("update",lambda:check_channel(trust,VERSION),lambda r:self.update_result.setPlainText(dump(r)))
     def export_xlsx(self):
         p,_=QFileDialog.getSaveFileName(self,"Exportar","diagnostico.xlsx","Excel (*.xlsx)")
         if p:excel(p,self.store.history())
