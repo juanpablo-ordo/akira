@@ -2,7 +2,7 @@ import sys,os,time,json,html,tempfile
 from pathlib import Path
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
-from PySide6.QtCore import Qt,QTimer,QPointF,QRectF
+from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal
 from PySide6.QtGui import QPainter,QColor,QPen,QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle)
@@ -25,7 +25,10 @@ from akira.protection import manage
 from akira.liquidity_map import realized_grid
 from akira.learning_lab import walk_forward
 from akira.neural_voice import NeuralVoice
-from akira.channel import check as check_channel
+from akira.channel import check as check_channel,download as download_channel
+from akira.reconciliation import maintain
+from akira.call import Call
+from akira.chart_series import series
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -86,9 +89,11 @@ class Heat(QWidget):
         p.drawText(2,self.height()-2,"-60 min");p.drawText(self.width()-115,self.height()-2,"Ahora")
 
 class Window(QMainWindow):
+    call_state=Signal(str)
+    call_turn=Signal(str,str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -109,7 +114,7 @@ class Window(QMainWindow):
         self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(10);l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
         for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta demo",self.arm_demo),("Revisar y enviar a demo",self.send_demo),("Desautorizar demo",self.disarm_demo)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
-        self.auto_switch=QCheckBox("Piloto automático DEMO (autorización explícita, revisión IA, una exposición a la vez)")
+        self.auto_switch=QCheckBox("Piloto automático DEMO (riesgo compartido, una posición por símbolo)")
         self.auto_switch.toggled.connect(self.toggle_auto);l.addWidget(self.auto_switch)
         self.tabs.addTab(a,"Operaciones demo")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
@@ -132,6 +137,9 @@ class Window(QMainWindow):
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(0);l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
         b=QPushButton("Iniciar IA incluida");b.clicked.connect(self.bundled_model);l.addWidget(b)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
+        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.call_state.connect(self.call_label.setText);self.call_turn.connect(self.on_call_turn)
+        b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
+        b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
         a=QWidget();l=QVBoxLayout(a)
         for s in SYMBOLS:
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
@@ -154,7 +162,7 @@ class Window(QMainWindow):
         self.tabs.addTab(a,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
-        l.addWidget(QLabel("Canal estable: consultar manifiesto firmado; no se instala automáticamente en esta edición."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
+        l.addWidget(QLabel("Canal estable: consultar manifiesto firmado; no se instala automáticamente en esta edición."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
@@ -180,7 +188,7 @@ class Window(QMainWindow):
             if self.core.snapshot()["revisions"]!=rev:return
             self.snapshot=value;self.render();self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"));self.cycle.start()
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
-            if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission),self.auto_result)
+            if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
             if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
                 self.submit("auto",lambda:self.auto.step(value,model,commission,slip),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
@@ -273,6 +281,7 @@ class Window(QMainWindow):
         def done(a):self.history.extend([("user",q),("assistant",a)]);self.chat.appendPlainText("AKIRA: "+a)
         self.submit("chat",lambda:local_chat(q,context,model,old),done)
     def speak(self):
+        if self.call and self.call.running:return
         if self.history:
             text=self.history[-1][1];lang=self.lang.currentText()
             if self.neural_switch.isChecked():self.submit("voice",lambda:self.neural.speak(text,lang),lambda _:None)
@@ -280,7 +289,28 @@ class Window(QMainWindow):
     def stop_voice(self):
         self.voice.stop();self.neural.stop()
     def listen(self):
+        if self.call and self.call.running:return
         language=self.lang.currentText();self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
+    def start_call(self):
+        if self.call and self.call.running:return
+        if "voice" in self.jobs:return
+        if QMessageBox.question(self,"Micrófono","¿Activar micrófono durante la llamada por turnos? Puedes finalizar en cualquier momento.")!=QMessageBox.StandardButton.Yes:return
+        model=self.model.text();language=self.lang.currentText();neural=self.neural_switch.isChecked()
+        context={"mode":"read-only","risk":self.core.snapshot(),"account":{k:v for k,v in self.snapshot.items() if k!="symbols"}}
+        self.call=Call(lambda lang:self.voice.run("listen",{"language":lang}),lambda q,h:local_chat(q,context,model,h),
+            lambda text,lang:self.neural.speak(text,lang) if neural else self.voice.run("speak",{"text":text,"voice":""}),self.stop_voice)
+        call=self.call
+        self.submit("call",lambda:call.run(language,self.call_state.emit,self.call_turn.emit),lambda text:self.call_label.setText(text))
+    def end_call(self):
+        if self.call:self.call.stop()
+    def on_call_turn(self,q,a):
+        self.history.extend([("user",q),("assistant",a)]);self.chat.appendPlainText("Tú: "+q+"\\nAKIRA: "+a)
+    def download_update(self):
+        root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
+        trust=root/"release_trust.json"
+        if not trust.is_file():self.update_result.setPlainText("No hay identidad del canal");return
+        path,_=QFileDialog.getSaveFileName(self,"Guardar actualización verificada","AKIRA-update.exe","Ejecutable (*.exe)")
+        if path:self.submit("update-download",lambda:download_channel(trust,VERSION,path),lambda r:self.update_result.setPlainText(dump(r)))
     def check_updates(self):
         root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
         trust=root/"release_trust.json"
@@ -298,7 +328,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 

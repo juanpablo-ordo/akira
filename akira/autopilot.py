@@ -25,11 +25,11 @@ class Autopilot:
         if not snapshot or time.time()-snapshot.get("time",0)>30:
             return [{"code":"STALE_SNAPSHOT"}]
         # Reconciliation and protection are a separate worker, even without a model.
-        if snapshot.get("orders") or snapshot.get("positions"):return [{"code":"EXPOSURE_EXISTS"}]
+        occupied={x["symbol"] for x in snapshot.get("orders",[])+snapshot.get("positions",[])}
         out=[]
         for symbol in SYMBOLS:
             p,rev=self.core.profile(symbol);data=snapshot.get("symbols",{}).get(symbol,{})
-            if not p.enabled or data.get("frame")!=p.frame or not data.get("bars"):continue
+            if not p.enabled or symbol in occupied or data.get("frame")!=p.frame or not data.get("bars"):continue
             try:
                 now=time.time();bars=data["bars"];ind=extra(bars,p.frame,now)
                 if now-data.get("tick_time",0)>10:continue

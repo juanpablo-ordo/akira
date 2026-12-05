@@ -41,4 +41,33 @@ def check(path,current):
     if type(d["size"]) is not int or not 0<d["size"]<=12*1024**3:raise ValueError("Tamaño inválido")
     if version(d["minimum_version"])>version(current):return {"status":"INTERMEDIATE_REQUIRED","version":d["version"]}
     if version(d["version"])<=version(current):return {"status":"NO_NEWER_STABLE","version":d["version"]}
-    return {"status":"SIGNED_UPDATE_AVAILABLE","version":d["version"],"notes":d.get("notes",""),"url":d["url"],"sha256":d["sha256"]}
+    return {"status":"SIGNED_UPDATE_AVAILABLE","version":d["version"],"notes":d.get("notes",""),"url":d["url"],"sha256":d["sha256"],"size":d["size"],"parts":d.get("parts",[])}
+
+def download(path,current,target):
+    """Re-fetch and verify manifest; stage bytes only, never execute an old installer."""
+    data=check(path,current)
+    if data["status"]!="SIGNED_UPDATE_AVAILABLE":return data
+    trust=json.loads(Path(path).read_text(encoding="utf-8"),object_pairs_hook=unique)
+    origins=trust["origins"];opener=build_opener(Redirects(origins))
+    dest=Path(target);temp=dest.with_suffix(dest.suffix+".partial")
+    full=hashlib.sha256();total=0
+    parts=data["parts"] or [{"url":data["url"],"size":data["size"],"sha256":data["sha256"]}]
+    if len(parts)>24 or sum(p["size"] for p in parts)!=data["size"]:raise ValueError("Partes no válidas")
+    try:
+        with temp.open("xb") as f:
+            for part in parts:
+                if type(part["size"]) is not int or part["size"]<=0 or not re.fullmatch("[0-9a-f]{64}",part["sha256"]):raise ValueError("Parte inválida")
+                h=hashlib.sha256();count=0
+                with opener.open(Request(trusted(part["url"],origins)),timeout=30) as r:
+                    while b:=r.read(1024*1024):
+                        count+=len(b);total+=len(b)
+                        if count>part["size"] or total>data["size"]:raise ValueError("Exceso de tamaño")
+                        h.update(b);full.update(b);f.write(b)
+                if count!=part["size"] or h.hexdigest()!=part["sha256"]:raise ValueError("Parte alterada")
+            f.flush();os.fsync(f.fileno())
+        if total!=data["size"] or full.hexdigest()!=data["sha256"]:raise ValueError("Instalador alterado")
+        if dest.exists():raise ValueError("El destino ya existe")
+        temp.rename(dest)
+        return {"status":"SIGNED_DOWNLOAD_VERIFIED","path":str(dest),"version":data["version"],"note":"No ejecutado; comprobar compatibilidad con Cleanroom y firma Authenticode."}
+    finally:
+        if temp.exists():temp.unlink()

@@ -110,7 +110,7 @@ class Core:
             self._cooldown[symbol] = (ticket, closed_at, until)
             return until
     def reserve(self, p, now, review, evidence, loss: Callable[[float], float],
-                gain: Callable[[float], float], min_volume, step, max_volume, equity):
+                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0):
         """Simulation only. loss/gain must include estimated costs in account USD."""
         with self._lock:
             profile, rev = self.profile(p.symbol)
@@ -130,7 +130,8 @@ class Core:
                 return {"code": "SYMBOL_OCCUPIED"}
             if not all(finite(x) and x > 0 for x in (min_volume, step, max_volume, equity)) or max_volume < min_volume:
                 return {"code": "BROKER_DATA_INVALID"}
-            budget = max(0, min(profile.risk_usd, self._global-sum(x[1] for x in self._reserved.values()), equity))
+            if not finite(external_risk) or external_risk<0:return {"code":"EXPOSURE_INVALID"}
+            budget = max(0, min(profile.risk_usd, self._global-external_risk-sum(x[1] for x in self._reserved.values()), equity))
             try:
                 minimum = loss(min_volume)
                 if not finite(minimum) or minimum <= 0:

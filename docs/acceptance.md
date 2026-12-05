@@ -28,3 +28,6 @@ Piloto opt-in por vela cerrada, sin aprobación inventada, salida de revisión v
 Qwen2.5-1.5B-Instruct Q4_K_M y llama.cpp b10896 CPU/Vulkan con hashes de proveedor. El instalador candidato los incorpora si el paso de descarga pasa. Selector de capas GPU manual. Voz neuronal Azure opcional con clave de entorno, selección ES/EN/ZH, no streaming ni reconocimiento neuronal; no se incluye credencial. No se ha acreditado equivalencia de calidad a video. Canal estable y real siguen deshabilitados.
 
 Consulta del canal firmado estable con el mismo formato de manifiesto y la variable pública AKIRA_RELEASE_TRUST_JSON si está configurada; no publicación, descarga ni reemplazo automático. Se conserva identidad de instalación separada. 
+
+## Continuidad y canal
+Riesgo de exposición MT5 agregado con bloqueo por símbolo, retiro de pendientes propias vencidas, llamada continua por turnos con consentimiento de micrófono, descarga del manifiesto firmado y verificación SHA256 por parte y total. No ejecutar instalador legacy desde Cleanroom. Datos de contexto de llamada tomados al iniciar; voz no full-duplex. Sigue restringido a demo y sin validación de rentabilidad.

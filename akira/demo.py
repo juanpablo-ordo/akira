@@ -5,6 +5,8 @@ import time, math
 from dataclasses import replace
 from .core import Proposal, Review, Core, protective_stop
 from .broker import _LOCK
+from .exposure import exposure
+from .core import SYMBOLS
 
 MAGIC=502026
 
@@ -53,8 +55,10 @@ class DemoGateway:
                     return {"code":"STALE_TICK"}
                 orders=m.orders_get();positions=m.positions_get()
                 if orders is None or positions is None:return {"code":"RECONCILE_FAILED"}
-                # Conservative: no additional exposure while ANY orders/positions exist.
-                if orders or positions:return {"code":"EXPOSURE_EXISTS"}
+                # Independent symbols with shared risk, no opposing same-symbol entries.
+                if any(x.symbol==p.symbol for x in (*orders,*positions)):return {"code":"SYMBOL_OCCUPIED"}
+                try:external_risk,_=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS)
+                except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
                 if not a.trade_allowed or not a.trade_expert:return {"code":"TRADING_NOT_ALLOWED"}
                 ask,bid=float(tick.ask),float(tick.bid)
                 if not 0<bid<=ask:return {"code":"BAD_QUOTE"}
@@ -80,7 +84,7 @@ class DemoGateway:
                     return -x+cost if loss else x-cost
                 adverse=sl-p.side*slip_points*point
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity)
+                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk)
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]
