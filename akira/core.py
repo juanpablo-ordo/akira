@@ -73,7 +73,7 @@ class Review:
                 and bool(self.evidence_ids) and set(self.evidence_ids) <= set(known_evidence))
 
 class Core:
-    def __init__(self, profiles=None, global_risk=4.0):
+    def __init__(self, profiles=None, global_risk=4.0, daily_limit=None):
         if not finite(global_risk) or global_risk <= 0:
             raise ValueError("Límite global inválido")
         self._profiles = dict(profiles or {s: Profile() for s in SYMBOLS})
@@ -81,6 +81,8 @@ class Core:
             raise ValueError("Perfiles inválidos")
         self._revision = {s: 1 for s in SYMBOLS}
         self._global = global_risk
+        self._daily = global_risk if daily_limit is None else daily_limit
+        if not finite(self._daily) or self._daily<=0:raise ValueError("Límite diario inválido")
         self._reserved = {}
         self._cooldown = {}
         self._paused = False
@@ -95,6 +97,11 @@ class Core:
             self._profiles[symbol] = profile
             self._revision[symbol] += 1
             return self._revision[symbol]
+    def set_daily(self,value):
+        if not finite(value) or not .01<=value<=1e6:raise ValueError("Límite diario inválido")
+        with self._lock:
+            self._daily=value
+            for symbol in self._revision:self._revision[symbol]+=1
     def set_global(self,value):
         if not finite(value) or not .01<=value<=1e6:raise ValueError("Límite global inválido")
         with self._lock:
@@ -115,7 +122,7 @@ class Core:
             self._cooldown[symbol] = (ticket, closed_at, until)
             return until
     def reserve(self, p, now, review, evidence, loss: Callable[[float], float],
-                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0):
+                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0, daily_loss=0.0):
         """Simulation only. loss/gain must include estimated costs in account USD."""
         with self._lock:
             profile, rev = self.profile(p.symbol)
@@ -136,7 +143,10 @@ class Core:
             if not all(finite(x) and x > 0 for x in (min_volume, step, max_volume, equity)) or max_volume < min_volume:
                 return {"code": "BROKER_DATA_INVALID"}
             if not finite(external_risk) or external_risk<0:return {"code":"EXPOSURE_INVALID"}
-            budget = max(0, min(profile.risk_usd, self._global-external_risk-sum(x[1] for x in self._reserved.values()), equity))
+            if not finite(daily_loss) or daily_loss<0:return {"code":"DAILY_HISTORY_INVALID"}
+            reserved=sum(x[1] for x in self._reserved.values())
+            if daily_loss>=self._daily:return {"code":"DAILY_LOSS_LIMIT","loss":daily_loss,"limit":self._daily}
+            budget = max(0, min(profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
             try:
                 minimum = loss(min_volume)
                 if not finite(minimum) or minimum <= 0:
@@ -173,7 +183,7 @@ class Core:
         with self._lock:
             return {"profiles": {s: vars(p).copy() for s,p in self._profiles.items()},
                     "revisions": dict(self._revision), "reserved": sum(x[1] for x in self._reserved.values()),
-                    "global_limit": self._global, "paused": self._paused}
+                    "global_limit": self._global, "daily_limit": self._daily, "paused": self._paused}
 
 def protective_stop(p, profile, last_stop, executable_price, atr, money_per_price, costs_usd,
                     closed_confirmation):

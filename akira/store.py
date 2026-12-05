@@ -16,10 +16,10 @@ class Store:
         raw=json.loads(self.path.read_text(encoding="utf-8"))
         if raw.get("schema") != 1: raise ValueError("Esquema desconocido; no se ha sobrescrito")
         profiles={s:Profile(**raw["profiles"][s]) for s in SYMBOLS}
-        return Core(profiles, raw["global_limit"]), raw.get("options",{})
+        return Core(profiles, raw["global_limit"],raw.get("daily_limit")), raw.get("options",{})
     def save(self, core, options):
         data=core.snapshot()
-        payload={"schema":1,"profiles":data["profiles"],"global_limit":data["global_limit"],"options":options}
+        payload={"schema":1,"profiles":data["profiles"],"global_limit":data["global_limit"],"daily_limit":data["daily_limit"],"options":options}
         with self.lock:
             fd,tmp=tempfile.mkstemp(dir=self.root)
             try:

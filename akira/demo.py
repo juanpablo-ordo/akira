@@ -6,6 +6,7 @@ from dataclasses import replace
 from .core import Proposal, Review, Core, protective_stop
 from .broker import _LOCK
 from .exposure import exposure
+from .session_risk import session
 from .core import SYMBOLS
 
 MAGIC=502026
@@ -59,6 +60,10 @@ class DemoGateway:
                 if any(x.symbol==p.symbol for x in (*orders,*positions)):return {"code":"SYMBOL_OCCUPIED"}
                 try:external_risk,_=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS)
                 except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
+                try:day=session(m)
+                except Exception as e:return {"code":"DAILY_HISTORY_UNAVAILABLE","detail":str(e)[:150]}
+                daily_loss=max(0,-day["net_usd"])
+                for symbol,(ticket,closed) in day["last_loss"].items():self.core.record_loss(symbol,ticket,closed)
                 if not a.trade_allowed or not a.trade_expert:return {"code":"TRADING_NOT_ALLOWED"}
                 ask,bid=float(tick.ask),float(tick.bid)
                 if not 0<bid<=ask:return {"code":"BAD_QUOTE"}
@@ -84,7 +89,7 @@ class DemoGateway:
                     return -x+cost if loss else x-cost
                 adverse=sl-p.side*slip_points*point
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk)
+                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss)
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]

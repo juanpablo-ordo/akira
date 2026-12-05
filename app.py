@@ -182,6 +182,7 @@ class Window(QMainWindow):
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
         self.global_limit=QDoubleSpinBox();self.global_limit.setRange(.01,1000000);self.global_limit.setValue(self.core.snapshot()["global_limit"]);self.global_limit.setSuffix(" USD");l.addWidget(QLabel("Riesgo máximo conjunto de BTC y oro"));l.addWidget(self.global_limit);b=QPushButton("Aplicar límite global");b.clicked.connect(self.apply_global);l.addWidget(b)
+        self.daily_limit=QDoubleSpinBox();self.daily_limit.setRange(.01,1000000);self.daily_limit.setValue(self.core.snapshot()["daily_limit"]);self.daily_limit.setSuffix(" USD");l.addWidget(QLabel("Límite diario UTC de pérdidas realizadas + exposición estimada"));l.addWidget(self.daily_limit);b=QPushButton("Aplicar límite diario");b.clicked.connect(self.apply_daily);l.addWidget(b)
         self.pause=QCheckBox("Pausar propuestas");self.pause.toggled.connect(lambda v:self.core.pause(v));l.addWidget(self.pause)
         self.background=QCheckBox("Ocultar al cerrar, continuar en bandeja");self.background.setChecked(self.options.get("background",False));self.background.toggled.connect(lambda _:self.save());l.addWidget(self.background)
         self.tabs.addTab(a,"Ajustes")
@@ -194,6 +195,9 @@ class Window(QMainWindow):
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh)
         self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
         self.setStyleSheet("QWidget {background:#111e2e;color:#deedf6;font-size:13px;} QTabWidget::pane {border:1px solid #2e485a;} QPushButton {background:#16435d;padding:7px;border-radius:4px;} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {background:#0b1725;border:1px solid #30556b;}")
+    def apply_daily(self):
+        self.core.set_daily(self.daily_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
+        self.status.setText("Límite diario UTC actualizado; se invalidaron propuestas anteriores.")
     def apply_global(self):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")

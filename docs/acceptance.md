@@ -36,3 +36,5 @@ Gráfico de precio con EMA, SMA, Bollinger, VWAP, soporte/resistencia y panel se
 
 ## Calidad y simulación avanzada
 Ranking heurístico multitemporalidad con H1/H4 reales de MT5, coste spread, régimen, impulso, barrido, rechazo de cotización vencida y conflicto de tendencia. No es una probabilidad de éxito. Replay OHLC de pendientes y runners, stop prioritario en ambigüedad, estrés de spread y deslizamiento; no replica exactamente el ranking operativo ni acredita rentabilidad. Cuenta demo únicamente.
+
+Protección de pérdida diaria UTC basada en deals MT5 (comisión, swap, fee incluidos en deals BUY/SELL; no cargos separados), límite diario persistido, saldo de riesgo restante y espera M15 tras cierre perdedor por símbolo. No garantiza pérdida máxima; sigue operando únicamente en demo.
