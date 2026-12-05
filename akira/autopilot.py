@@ -4,6 +4,7 @@ from .core import SYMBOLS
 from .decision import ranked
 from .analytics import extra
 from .review import request_review
+from .research_hub import event_guard
 
 class Autopilot:
     def __init__(self,core,gateway,store,reviewer=request_review):
@@ -15,7 +16,7 @@ class Autopilot:
             self.epoch+=1;self.enabled=True;self.seen.clear()
     def stop(self):
         with self.lock:self.enabled=False;self.epoch+=1
-    def step(self,snapshot,model,commission,slip):
+    def step(self,snapshot,model,commission,slip,research=None):
         with self.lock:
             if not self.enabled:return []
             epoch=self.epoch
@@ -38,13 +39,16 @@ class Autopilot:
                     if not self.enabled or self.epoch!=epoch:return out
                     if self.seen.get(symbol)==key:continue
                     self.seen[symbol]=key
+                external=(research or {}).get(symbol,{})
+                guard=event_guard(symbol,external,now)
+                if guard:out.append({"symbol":symbol,**guard});continue
                 choices,diagnostic=ranked(symbol,p,rev,data,now)
                 if not choices:
                     out.append({"symbol":symbol,**diagnostic});continue
                 # Prefer continuation with executable geometry; never inflate TP or lower risk checks.
                 for choice in choices[:3]:
                     proposal=choice.proposal
-                    evidence={"mt5_closed_bars":ind,"quality":choice.evidence,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
+                    evidence={"mt5_closed_bars":ind,"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
                     try:review=self.reviewer(proposal,model,evidence)
                     except Exception as exc:
                         out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","detail":str(exc)[:180]});break

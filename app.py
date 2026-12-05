@@ -31,6 +31,8 @@ from akira.call import Call
 from akira.chart_series import series
 from akira.decision import ranked
 from akira.research_replay import stress
+from akira.research_hub import ResearchHub,event_guard
+from akira.brain_widget import Brain
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -109,14 +111,14 @@ class Heat(QWidget):
                     p.fillRect(QRectF(c*cw,(len(grid)-1-r)*ch,cw,ch),color)
         p.setPen(QColor("#a8c7d8"));p.drawText(self.width()-70,12,f'{self.data["high"]:.1f}')
         p.drawText(self.width()-70,self.height()-16,f'{self.data["low"]:.1f}')
-        p.drawText(2,self.height()-2,"-60 min");p.drawText(self.width()-115,self.height()-2,"Ahora")
+        p.drawText(2,self.height()-2,"-"+str(self.data.get("minutes",60))+" min");p.drawText(self.width()-115,self.height()-2,"Ahora")
 
 class Window(QMainWindow):
     call_state=Signal(str)
     call_turn=Signal(str,str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=4);self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None;self.research=ResearchHub()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -147,6 +149,11 @@ class Window(QMainWindow):
         l.addWidget(QLabel("Profundidad visible de Bybit, no mapa de liquidaciones futuras ni órdenes Exness"));self.depth=Depth();l.addWidget(self.depth)
         self.heat=Heat();l.addWidget(QLabel("Mapa histórico de ejecuciones de liquidación observadas • Bybit BTCUSDT"));l.addWidget(self.heat)
         self.feed=QPlainTextEdit();self.feed.setReadOnly(True);l.addWidget(self.feed);self.liq=QPlainTextEdit();self.liq.setReadOnly(True);l.addWidget(self.liq);self.tabs.addTab(a,"Fuentes y liquidez")
+        a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Investigación continua • fuentes separadas BTC/XAU • hora y disponibilidad"))
+        self.research_symbol=QComboBox();self.research_symbol.addItems(SYMBOLS);self.research_symbol.currentTextChanged.connect(self.render_research);l.addWidget(self.research_symbol)
+        b=QPushButton("Actualizar fuentes");b.clicked.connect(lambda:self.research.tick(force=True));l.addWidget(b)
+        self.research_text=QPlainTextEdit();self.research_text.setReadOnly(True);l.addWidget(self.research_text)
+        self.model_heat=Heat();l.addWidget(QLabel("CoinGlass: intensidad MODELADA de liquidaciones BTCUSDT Binance; no importes ni datos de oro"));l.addWidget(self.model_heat);self.tabs.addTab(a,"Investigación")
         a=QWidget();l=QVBoxLayout(a);self.chat=QPlainTextEdit();self.chat.setReadOnly(True);l.addWidget(self.chat)
         self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo local incluido o servidor 127.0.0.1:8080");l.addWidget(self.model)
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Pregunta a AKIRA");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
@@ -161,7 +168,7 @@ class Window(QMainWindow):
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(0);l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
         b=QPushButton("Iniciar IA incluida");b.clicked.connect(self.bundled_model);l.addWidget(b)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
-        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.call_state.connect(self.call_label.setText);self.call_turn.connect(self.on_call_turn)
+        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain();l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_turn.connect(self.on_call_turn)
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
         a=QWidget();l=QVBoxLayout(a)
@@ -194,7 +201,16 @@ class Window(QMainWindow):
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh)
         self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
+        self.research_timer=QTimer(self);self.research_timer.setInterval(3000);self.research_timer.timeout.connect(self.refresh_research);self.research_timer.start()
         self.setStyleSheet("QWidget {background:#111e2e;color:#deedf6;font-size:13px;} QTabWidget::pane {border:1px solid #2e485a;} QPushButton {background:#16435d;padding:7px;border-radius:4px;} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {background:#0b1725;border:1px solid #30556b;}")
+    def refresh_research(self):
+        self.research.tick()
+        if self.tabs.tabText(self.tabs.currentIndex())=="Investigación":self.render_research()
+    def render_research(self):
+        s=self.research_symbol.currentText();rows=self.research.snapshot(s)
+        compact={k:{**v,"data":{a:b for a,b in v["data"].items() if a!="grid"} if isinstance(v.get("data"),dict) else v.get("data")} for k,v in rows.items()}
+        self.research_text.setPlainText(dump(compact))
+        cg=rows.get("CoinGlass modeled",{});self.model_heat.data=cg.get("data",{}) if cg.get("status")=="OK" else {};self.model_heat.update()
     def apply_daily(self):
         self.core.set_daily(self.daily_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite diario UTC actualizado; se invalidaron propuestas anteriores.")
@@ -222,7 +238,8 @@ class Window(QMainWindow):
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
             if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
             if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
-                self.submit("auto",lambda:self.auto.step(value,model,commission,slip),self.auto_result)
+                research={s:self.research.evidence(s) for s in SYMBOLS}
+                self.submit("auto",lambda:self.auto.step(value,model,commission,slip,research),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
@@ -266,6 +283,9 @@ class Window(QMainWindow):
         if not data.get("bars"):return
         try:evidence={"mt5_closed_bars":extra(data["bars"],data["frame"],time.time())}
         except Exception as e:self.demo_text.appendPlainText(str(e));return
+        external=self.research.evidence(p.symbol);guard=event_guard(p.symbol,external,time.time())
+        if guard:self.demo_text.appendPlainText(dump(guard));return
+        evidence["external_research"]=external
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
         if QMessageBox.question(self,"Enviar a demo",dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar solo a demo si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
         def run():
@@ -315,7 +335,7 @@ class Window(QMainWindow):
         q=self.prompt.text().strip()
         if not q or "chat" in self.jobs:return
         self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
-        context={"mode":"read-only","risk":self.core.snapshot(),"account":{k:v for k,v in self.snapshot.items() if k!="symbols"}}
+        context={"mode":"read-only","risk":self.core.snapshot(),"account":{k:v for k,v in self.snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
         if q.casefold() in ("pausa","pausar","pausa akira"):
             self.pause.setChecked(True);self.chat.appendPlainText("AKIRA: propuestas pausadas; no se han modificado órdenes.");return
         old=list(self.history);model=self.model.text();self.save()
@@ -369,7 +389,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
@@ -377,7 +397,7 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==6;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==7;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     w=Window(path);w.show();return app.exec()
