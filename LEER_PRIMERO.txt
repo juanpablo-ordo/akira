@@ -1,5 +1,0 @@
-AKIRA 16.4.1 Studio Rev6
-
-Descarga el artefacto AKIRA-16.4.1-Studio-Rev6-IA-fuentes-expresiones-instalador-Windows-IA-INCLUIDA de la ejecución aprobada en https://github.com/juanpablo-ordo/akira/actions
-Extrae y ejecuta AKIRA_16_4_1_STUDIO_REV6_IA_INCLUIDA.exe. No uses un instalador de una ejecución antigua.
-Consulta README.md para funciones, pruebas y límites pendientes.

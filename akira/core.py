@@ -1,0 +1,189 @@
+"""New deterministic core. No broker side effects."""
+from dataclasses import dataclass, field
+from math import isfinite, floor
+from threading import RLock
+from typing import Callable
+from uuid import uuid4
+
+SYMBOLS = ("BTCUSDm", "XAUUSDm")
+FRAMES = {"M15": 900, "M30": 1800, "H1": 3600, "H4": 14400}
+
+def finite(x):
+    return type(x) in (int, float) and isfinite(x)
+
+@dataclass(frozen=True)
+class Profile:
+    enabled: bool = True
+    risk_usd: float = 2.0
+    min_rr: float = 1.8
+    breakeven_r: float = 1.0
+    trail_r: float = 1.5
+    trail_atr: float = 1.5
+    offset_usd: float = 0.0
+    frame: str = "M30"
+    pending_only: bool = False
+
+    def __post_init__(self):
+        if type(self.enabled) is not bool or type(self.pending_only) is not bool:
+            raise ValueError("Booleanos inválidos")
+        for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
+                            (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),
+                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6)):
+            if not finite(val) or not lo <= val <= hi:
+                raise ValueError("Parámetro fuera de rango")
+        if self.trail_r < self.breakeven_r or self.frame not in FRAMES:
+            raise ValueError("Trailing o temporalidad inválidos")
+
+@dataclass(frozen=True)
+class Proposal:
+    symbol: str
+    revision: int
+    side: int
+    entry: float
+    stop: float
+    target: float
+    expires: float
+    kind: str = "RUNNER"
+    id: str = field(default_factory=lambda: uuid4().hex)
+    def __post_init__(self):
+        if self.symbol not in SYMBOLS or type(self.side) is not int or self.side not in (-1, 1):
+            raise ValueError("Símbolo o dirección inválidos")
+        if self.kind not in ("RUNNER", "LIMIT", "STOP"):
+            raise ValueError("Tipo inválido")
+        if not all(finite(x) and x > 0 for x in (self.entry, self.stop, self.target, self.expires)):
+            raise ValueError("Niveles inválidos")
+        if self.side*(self.entry-self.stop) <= 0 or self.side*(self.target-self.entry) <= 0:
+            raise ValueError("SL/TP no coherentes")
+    @property
+    def rr(self):
+        return (self.target-self.entry)/(self.entry-self.stop)
+
+@dataclass(frozen=True)
+class Review:
+    proposal_id: str
+    symbol: str
+    revision: int
+    verdict: str
+    valid_until: float
+    evidence_ids: tuple[str, ...]
+    def valid(self, p, now, known_evidence):
+        return (self.verdict == "approve" and self.proposal_id == p.id
+                and self.symbol == p.symbol and self.revision == p.revision
+                and finite(self.valid_until) and now < min(self.valid_until, p.expires)
+                and bool(self.evidence_ids) and set(self.evidence_ids) <= set(known_evidence))
+
+class Core:
+    def __init__(self, profiles=None, global_risk=4.0):
+        if not finite(global_risk) or global_risk <= 0:
+            raise ValueError("Límite global inválido")
+        self._profiles = dict(profiles or {s: Profile() for s in SYMBOLS})
+        if set(self._profiles) != set(SYMBOLS) or not all(isinstance(p, Profile) for p in self._profiles.values()):
+            raise ValueError("Perfiles inválidos")
+        self._revision = {s: 1 for s in SYMBOLS}
+        self._global = global_risk
+        self._reserved = {}
+        self._cooldown = {}
+        self._paused = False
+        self._lock = RLock()
+    def profile(self, symbol):
+        with self._lock:
+            return self._profiles[symbol], self._revision[symbol]
+    def apply(self, symbol, profile, expected_revision):
+        with self._lock:
+            if self._revision[symbol] != expected_revision or not isinstance(profile, Profile):
+                raise ValueError("Revisión antigua o perfil inválido")
+            self._profiles[symbol] = profile
+            self._revision[symbol] += 1
+            return self._revision[symbol]
+    def pause(self, paused=True):
+        with self._lock:
+            self._paused = bool(paused)
+    def record_loss(self, symbol, ticket, closed_at):
+        if not finite(closed_at) or closed_at <= 0:
+            raise ValueError("Fecha inválida")
+        with self._lock:
+            prior = self._cooldown.get(symbol)
+            # Wait for the next full M15 candle after the close. Never extend on replay.
+            if prior and (prior[0] == ticket or closed_at <= prior[1]):
+                return prior[2]
+            until = (floor(closed_at/900)+2)*900
+            self._cooldown[symbol] = (ticket, closed_at, until)
+            return until
+    def reserve(self, p, now, review, evidence, loss: Callable[[float], float],
+                gain: Callable[[float], float], min_volume, step, max_volume, equity):
+        """Simulation only. loss/gain must include estimated costs in account USD."""
+        with self._lock:
+            profile, rev = self.profile(p.symbol)
+            if self._paused or not profile.enabled:
+                return {"code": "DISABLED"}
+            if not finite(now) or p.revision != rev or now >= p.expires:
+                return {"code": "STALE"}
+            if now < self._cooldown.get(p.symbol, (None, 0, 0))[2]:
+                return {"code": "COOLDOWN"}
+            if profile.pending_only and p.kind == "RUNNER":
+                return {"code": "PENDING_ONLY"}
+            if not isinstance(review, Review) or not review.valid(p, now, evidence):
+                return {"code": "AI_INVALID"}
+            if p.id in self._reserved:
+                return {"code": "DUPLICATE"}
+            if any(x[0] == p.symbol for x in self._reserved.values()):
+                return {"code": "SYMBOL_OCCUPIED"}
+            if not all(finite(x) and x > 0 for x in (min_volume, step, max_volume, equity)) or max_volume < min_volume:
+                return {"code": "BROKER_DATA_INVALID"}
+            budget = max(0, min(profile.risk_usd, self._global-sum(x[1] for x in self._reserved.values()), equity))
+            try:
+                minimum = loss(min_volume)
+                if not finite(minimum) or minimum <= 0:
+                    return {"code": "BROKER_DATA_INVALID"}
+                diag = {"authorized": profile.risk_usd, "effective": budget, "minimum": minimum,
+                        "difference": max(0, minimum-budget), "revision": rev}
+                if minimum > budget:
+                    return {"code": "RISK_MIN_VOLUME", **diag}
+                # Search integer steps, never round upward or change stop.
+                lo, hi = 0, floor((max_volume-min_volume)/step+1e-9)
+                while lo < hi:
+                    mid = (lo+hi+1)//2
+                    estimate = loss(round(min_volume+mid*step, 10))
+                    if not finite(estimate) or estimate <= 0:
+                        return {"code": "BROKER_DATA_INVALID", **diag}
+                    if estimate <= budget:
+                        lo = mid
+                    else:
+                        hi = mid-1
+                volume = round(min_volume+lo*step, 10)
+                risk, reward = loss(volume), gain(volume)
+            except Exception:
+                return {"code": "BROKER_CALC_FAILED"}
+            if not all(finite(x) and x > 0 for x in (risk, reward)) or risk > budget:
+                return {"code": "BROKER_DATA_INVALID", **diag}
+            if reward/risk < profile.min_rr:
+                return {"code": "RR_LOW", "rr": reward/risk, **diag}
+            self._reserved[p.id] = (p.symbol, risk)
+            return {"code": "SIM_RESERVED", "volume": volume, "risk": risk, "rr": reward/risk, **diag}
+    def release(self, proposal_id):
+        with self._lock:
+            self._reserved.pop(proposal_id, None)
+    def snapshot(self):
+        with self._lock:
+            return {"profiles": {s: vars(p).copy() for s,p in self._profiles.items()},
+                    "revisions": dict(self._revision), "reserved": sum(x[1] for x in self._reserved.values()),
+                    "global_limit": self._global, "paused": self._paused}
+
+def protective_stop(p, profile, last_stop, executable_price, atr, money_per_price, costs_usd,
+                    closed_confirmation):
+    """Return a tighter candidate stop or None; does not modify broker positions."""
+    if not all(finite(x) for x in (last_stop, executable_price, atr, money_per_price, costs_usd)):
+        return None
+    if min(last_stop, executable_price, atr, money_per_price) <= 0 or costs_usd < 0 or not closed_confirmation:
+        return None
+    r = p.side*(executable_price-p.entry)/abs(p.entry-p.stop)
+    if r < profile.breakeven_r:
+        return None
+    candidate = p.entry+p.side*(profile.offset_usd+costs_usd)/money_per_price
+    if r >= profile.trail_r:
+        trail = executable_price-p.side*profile.trail_atr*atr
+        if p.side*(trail-candidate) > 0:
+            candidate = trail
+    if p.side*(candidate-last_stop) <= 0 or p.side*(executable_price-candidate) <= 0:
+        return None
+    return candidate

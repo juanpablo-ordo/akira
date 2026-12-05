@@ -1,9 +1,13 @@
-# AKIRA · 16.5.4 Studio Rev19
-
-Correcciones de MT5 y velas H1, revisión IA obligatoria para órdenes automáticas, gestión runner por temporalidad original, proveedores de conversación configurables y riesgo explicado con la misma aritmética del motor.
-
-[Alcance y verificación](ACEPTACION_REV19.md) · [Estado de compilación](VALIDACION_REV19.json) · [Comparación funcional](COMPARACION_REV19.json)
-
-La rama conserva Rev18 como referencia. El instalador de Rev19 solo se publica cuando pasa el flujo de Windows completo, incluyendo generación local real, prueba del ejecutable, instalación limpia y actualización. Un flujo en curso o fallido no acredita un instalador nuevo.
-
-No hay garantía de rentabilidad. La comparación funcional no sustituye un historial completo fuera de muestra ni una prueba en la cuenta demo del usuario.
+# AKIRA 0.5.2 — reconstrucción limpia (candidato de ingeniería)
+Este árbol no reutiliza archivos de la aplicación anterior. La historia Git se conserva para auditoría.
+**NO es una entrega operativa ni un reemplazo listo para dinero real.** El núcleo y la UI de diagnóstico trabajan en simulación; no se envían órdenes a MT5. No hay promesas de rentabilidad. No se publica automáticamente en stable.
+## Ejecutar
+Python 3.12: `python -m unittest discover -s tests -v`. Para la interfaz instalar requirements.txt y ejecutar `python app.py`.
+## Diseño
+- Configuración independiente y versionada por símbolo, riesgo global y reservas con exclusión mutua.
+- Candidatos de continuación bidireccionales, marcos M15/M30/H1/H4, sin datos futuros; protección independiente de revisión IA.
+- Revisión estructurada con ID, revisión y expiración; no se considera aprobación por ausencia de datos.
+- Adaptador de lectura MT5 opcional, sin envío de órdenes. La UI indica explícitamente el modo de simulación.
+- CI Windows: pruebas, empaquetado candidato, smoke test del binario, instalador de evaluación y prueba de instalación. Sin firma ni publicación estable hasta completar criterios.
+## Pendiente
+Motor MT5 de escritura, conciliación persistente, gestión completa de órdenes, backtesting con costes reales y comparación fuera de muestra, fuentes y heatmaps en directo, gráficos completos, IA neuronal, voz multilingüe, instalación de modelos, actualizador firmado y pruebas de migración. Ver docs/acceptance.md.
