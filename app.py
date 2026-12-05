@@ -29,6 +29,8 @@ from akira.channel import check as check_channel,download as download_channel
 from akira.reconciliation import maintain
 from akira.call import Call
 from akira.chart_series import series
+from akira.decision import ranked
+from akira.research_replay import stress
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
@@ -127,6 +129,7 @@ class Window(QMainWindow):
         b=QPushButton("Leer MT5");b.clicked.connect(self.refresh);r.addWidget(b)
         b=QPushButton("Replay de velas");b.clicked.connect(self.do_replay);r.addWidget(b)
         b=QPushButton("Estudio fuera de muestra");b.clicked.connect(self.study);r.addWidget(b)
+        b=QPushButton("Estrés de costes");b.clicked.connect(self.stress_study);r.addWidget(b)
         self.chart=Chart();l.addWidget(self.chart);self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.currentTextChanged.connect(self.render);l.addWidget(self.chart_mode);l.addWidget(QLabel("Precio: EMA21/50, SMA20, Bollinger, VWAP, soporte y resistencia; osciladores seleccionables."));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Demo USD únicamente. Revisa la propuesta y costes. No se activa dinero real."))
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
@@ -224,8 +227,9 @@ class Window(QMainWindow):
         p,rev=self.core.profile(s);now=time.time()
         try:
             ind=extra(bars,p.frame,now)
-            prop=None if self.core.snapshot()["paused"] else candidate(s,p,rev,bars,now)
-            self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"estado":"SIMULACIÓN; sin aprobación ni envío"}))
+            choices,diagnostic=([],{"code":"PAUSED"}) if self.core.snapshot()["paused"] else ranked(s,p,rev,data,now)
+            prop=choices[0].proposal if choices else None
+            self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"calidad_heuristica":[{"propuesta":vars(x.proposal),"puntuacion":x.score,"evidencia":x.evidence} for x in choices],"diagnostico":diagnostic,"estado":"Puntuación heurística, no probabilidad; sin aprobación ni envío"}))
         except Exception as e:self.analysis.setPlainText(str(e))
     def toggle_auto(self,enabled):
         if not enabled:self.auto.stop();return
@@ -240,10 +244,10 @@ class Window(QMainWindow):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         p,rev=self.core.profile(s)
         try:
-            self.demo_proposals=proposals(s,p,rev,data.get("bars",[]),time.time())
+            choices,diagnostic=ranked(s,p,rev,data,time.time());self.demo_proposals=[x.proposal for x in choices]
             self.demo_choice.clear()
             for x in self.demo_proposals:self.demo_choice.addItem(f"{x.symbol} {'BUY' if x.side==1 else 'SELL'} {x.kind} {x.entry:.2f}")
-            self.demo_text.setPlainText(dump([vars(x) for x in self.demo_proposals]))
+            self.demo_text.setPlainText(dump({"diagnostico":diagnostic,"candidatos":[{"propuesta":vars(x.proposal),"score":x.score,"evidencia":x.evidence} for x in choices]}))
         except Exception as e:self.demo_text.setPlainText(str(e))
     def arm_demo(self):
         if QMessageBox.question(self,"Autorizar demo","¿Autorizar envío a la cuenta DEMO USD actualmente conectada? No se autoriza dinero real.")!=QMessageBox.StandardButton.Yes:return
@@ -284,6 +288,14 @@ class Window(QMainWindow):
         p,_=self.core.profile(s);cost=max(0,data["ask"]-data["bid"])
         def done(r):self.store.event("replay",r);self.analysis.setPlainText(dump(r))
         self.submit("replay",lambda:replay(s,p,bars,cost),done)
+    def stress_study(self):
+        s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{})
+        bars=d.get("bars",[]);p,_=self.core.profile(s)
+        spread=max(0,d.get("ask",0)-d.get("bid",0))
+        # Cost-price research proxy, not broker account currency.
+        slip=spread*.5;commission=0
+        def done(row):self.store.event("stress_research",row);self.analysis.setPlainText(dump(row))
+        self.submit("stress",lambda:stress(s,p,bars,spread,slip,commission),done)
     def study(self):
         s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{})
         bars=d.get("bars",[]);p,_=self.core.profile(s)

@@ -33,3 +33,6 @@ Consulta del canal firmado estable con el mismo formato de manifiesto y la varia
 Riesgo de exposición MT5 agregado con bloqueo por símbolo, retiro de pendientes propias vencidas, llamada continua por turnos con consentimiento de micrófono, descarga del manifiesto firmado y verificación SHA256 por parte y total. No ejecutar instalador legacy desde Cleanroom. Datos de contexto de llamada tomados al iniciar; voz no full-duplex. Sigue restringido a demo y sin validación de rentabilidad.
 
 Gráfico de precio con EMA, SMA, Bollinger, VWAP, soporte/resistencia y panel seleccionable RSI, MACD, ATR, ADX, volumen; series causales. Límite global configurable e invalidación de propuestas por revisión. No certifica calidad de estrategia.
+
+## Calidad y simulación avanzada
+Ranking heurístico multitemporalidad con H1/H4 reales de MT5, coste spread, régimen, impulso, barrido, rechazo de cotización vencida y conflicto de tendencia. No es una probabilidad de éxito. Replay OHLC de pendientes y runners, stop prioritario en ambigüedad, estrés de spread y deslizamiento; no replica exactamente el ranking operativo ni acredita rentabilidad. Cuenta demo únicamente.

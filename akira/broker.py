@@ -27,7 +27,13 @@ def market_snapshot(frames):
                     tick=mt5.symbol_info_tick(symbol); spec=mt5.symbol_info(symbol)
                     if rate is None or tick is None or spec is None: raise RuntimeError("Datos no disponibles")
                     bars=[Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in rate if int(r["time"])+span<=result["time"]]
-                    result["symbols"][symbol]={"bars":bars,"frame":tf,"bid":tick.bid,"ask":tick.ask,"tick_time":tick.time,
+                    higher={}
+                    for frame in ("H1","H4"):
+                        if FRAMES[frame]<=span:continue
+                        raw=mt5.copy_rates_from_pos(symbol,getattr(mt5,"TIMEFRAME_"+frame),1,180)
+                        if raw is not None:
+                            higher[frame]=[Bar(int(x["time"]),float(x["open"]),float(x["high"]),float(x["low"]),float(x["close"]),float(x["tick_volume"])) for x in raw if int(x["time"])+FRAMES[frame]<=result["time"]]
+                    result["symbols"][symbol]={"higher":higher,"bars":bars,"frame":tf,"bid":tick.bid,"ask":tick.ask,"tick_time":tick.time,
                         "volume_min":spec.volume_min,"volume_step":spec.volume_step,"volume_max":spec.volume_max,
                         "tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"source":"MT5"}
                 except Exception as e:

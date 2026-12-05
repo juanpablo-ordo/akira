@@ -1,7 +1,7 @@
 """Continuous demo-only controller. No model approval fabricated, no live account path."""
 import time, threading
 from .core import SYMBOLS
-from .strategies import proposals
+from .decision import ranked
 from .analytics import extra
 from .review import request_review
 
@@ -38,12 +38,13 @@ class Autopilot:
                     if not self.enabled or self.epoch!=epoch:return out
                     if self.seen.get(symbol)==key:continue
                     self.seen[symbol]=key
-                choices=proposals(symbol,p,rev,bars,now)
+                choices,diagnostic=ranked(symbol,p,rev,data,now)
                 if not choices:
-                    out.append({"symbol":symbol,"code":"NO_SIGNAL"});continue
+                    out.append({"symbol":symbol,**diagnostic});continue
                 # Prefer continuation with executable geometry; never inflate TP or lower risk checks.
-                for proposal in choices[:3]:
-                    evidence={"mt5_closed_bars":ind,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
+                for choice in choices[:3]:
+                    proposal=choice.proposal
+                    evidence={"mt5_closed_bars":ind,"quality":choice.evidence,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
                     try:review=self.reviewer(proposal,model,evidence)
                     except Exception as exc:
                         out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","detail":str(exc)[:180]});break
