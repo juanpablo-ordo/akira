@@ -11,6 +11,8 @@ _STATS_LOCK=threading.Lock()
 _GATE=threading.BoundedSemaphore(1)
 def diagnostics():
     with _STATS_LOCK:return list(_STATS)
+def clear_diagnostics():
+    with _STATS_LOCK:_STATS.clear()
 @contextmanager
 def slot():
     if not _GATE.acquire(timeout=12):raise RuntimeError("IA ocupada; reintento acotado")
@@ -72,7 +74,7 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
             if len(raw)>1_000_000:raise ValueError("Respuesta demasiado grande")
             result=json.loads(raw);status="HTTP_OK"
     finally:
-        with _STATS_LOCK:_STATS.append({"mode":"review" if json_mode else "chat","seconds":round(time.monotonic()-started,2),"status":status})
+        with _STATS_LOCK:_STATS.append({"mode":"review" if json_mode else "chat","seconds":round(time.monotonic()-started,2),"status":status,"stamp":time.time()})
     choice=result["choices"][0]
     if json_mode and choice.get("finish_reason")=="length":raise RuntimeError("Revisión truncada; no se autoriza orden")
     answer=choice["message"]["content"]

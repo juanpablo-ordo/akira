@@ -16,7 +16,8 @@ from akira.feeds import book,news,Liquidations
 from akira.assistant import local_chat,diagnostics as inference_diagnostics
 from akira.attachments import extract as extract_attachment
 from akira.voice import Voice
-from akira.report import excel
+from akira.report import excel,financial_excel
+from akira.performance import report as financial_report
 from akira.demo import DemoGateway
 from akira.model_control import LocalModel
 from akira.review import request_review
@@ -126,7 +127,7 @@ class Window(QMainWindow):
     speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -248,6 +249,10 @@ class Window(QMainWindow):
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
         l.addWidget(QLabel("Canal estable: manifiesto, SHA256 y Authenticode. Instalación con confirmación y respaldo local."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);b=QPushButton("Preparar actualización Cleanroom firmada");b.clicked.connect(self.stage_update);l.addWidget(b);b=QPushButton("Instalar actualización preparada");b.clicked.connect(self.install_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
+        a=QWidget();l=QVBoxLayout(a);self.fin_period=QComboBox();self.fin_period.addItems(["1","7","30","90"]);self.fin_period.setCurrentText("7");l.addWidget(QLabel("Periodo móvil (días UTC)"));l.addWidget(self.fin_period)
+        for name,fn in (("Consultar historial real MT5",self.fetch_financial),("Exportar Excel financiero",self.financial_xlsx),("Exportar PDF financiero",self.financial_pdf)):
+            b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
+        self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);l.addWidget(self.fin_text);self.tabs.addTab(a,"Rendimiento")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
@@ -278,7 +283,7 @@ class Window(QMainWindow):
         self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
-            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
+            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
         for key,(f,done) in list(self.jobs.items()):
@@ -301,7 +306,7 @@ class Window(QMainWindow):
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
-            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear()
+            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear()
             self.snapshot=value;self.render();self.render_account();
             if self.demo.armed and tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode):
                 self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
@@ -638,6 +643,25 @@ class Window(QMainWindow):
         trust=root/"release_trust.json"
         if not trust.is_file():self.update_result.setPlainText("El canal aún no tiene identidad de confianza en esta compilación.");return
         self.submit("update",lambda:check_channel(trust,VERSION),lambda r:self.update_result.setPlainText(dump(r)))
+    def fetch_financial(self):
+        expected=tuple(self.snapshot.get("account_id",[]))
+        if len(expected)!=3:self.fin_text.setPlainText("Actualiza primero MT5");return
+        days=int(self.fin_period.currentText())
+        def done(r):
+            if tuple(self.snapshot.get("account_id",[]))!=expected:return
+            self.financial=r;self.fin_text.setPlainText(dump({k:v for k,v in r.items() if k not in ("rows","other_cash_flows")}))
+        self.submit("financial",lambda:financial_report(days,expected),done)
+    def financial_xlsx(self):
+        if not self.financial:return
+        p,_=QFileDialog.getSaveFileName(self,"Exportar rendimiento","rendimiento.xlsx","Excel (*.xlsx)")
+        if p:
+            data=self.financial;self.submit("financial-export",lambda:financial_excel(p,data),lambda _:self.status.setText("Informe financiero exportado"))
+    def financial_pdf(self):
+        if not self.financial:return
+        p,_=QFileDialog.getSaveFileName(self,"Exportar rendimiento","rendimiento.pdf","PDF (*.pdf)")
+        if p:
+            printer=QPrinter();printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat);printer.setOutputFileName(p)
+            doc=QTextDocument();doc.setHtml("<h1>AKIRA · Rendimiento confirmado MT5</h1><pre>"+html.escape(dump({k:v for k,v in self.financial.items() if k not in ("rows","other_cash_flows")}))+"</pre>");doc.print_(printer)
     def export_xlsx(self):
         p,_=QFileDialog.getSaveFileName(self,"Exportar","diagnostico.xlsx","Excel (*.xlsx)")
         if p:excel(p,self.store.history())
@@ -658,7 +682,7 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==10;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==11;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     path.mkdir(parents=True,exist_ok=True)
