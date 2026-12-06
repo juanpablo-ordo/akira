@@ -27,7 +27,7 @@ jobs:
           python app.py --self-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name AKIRA app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --name AKIRA app.py
       - name: Include pinned CPU and Vulkan runtimes and local Qwen model
         run: python tools/fetch_components.py
       - name: Include official public update trust if configured

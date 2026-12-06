@@ -5,3 +5,4 @@ openpyxl==3.1.5
 cryptography==44.0.2
 MetaTrader5>=5.0.45,<6; platform_system == "Windows"
 tzdata==2025.2
+azure-cognitiveservices-speech==1.53.1; platform_system == "Windows"

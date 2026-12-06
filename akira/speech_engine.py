@@ -1,0 +1,66 @@
+"""Optional Azure Speech SDK; audio leaves PC only when user enables this mode.
+Half-duplex turn-taking with partial transcripts and explicit cancellation.
+"""
+import os,re,time,threading
+VOICES={"es-ES":["es-ES-ElviraNeural","es-ES-AlvaroNeural"],"en-US":["en-US-JennyNeural","en-US-GuyNeural"],"zh-CN":["zh-CN-XiaoxiaoNeural","zh-CN-YunxiNeural"]}
+class SpeechEngine:
+    def __init__(self):
+        self.lock=threading.RLock();self.cancel=threading.Event();self.active=None;self.busy=False
+    def _config(self,language,voice=None):
+        import azure.cognitiveservices.speech as sdk
+        key=os.environ.get("AKIRA_AZURE_SPEECH_KEY","");region=os.environ.get("AKIRA_AZURE_SPEECH_REGION","")
+        if not key or not re.fullmatch(r"[a-z0-9]+",region):raise RuntimeError("Configura clave y región de Azure Speech en el entorno")
+        if language not in VOICES:raise ValueError("Idioma no configurado")
+        cfg=sdk.SpeechConfig(subscription=key,region=region);cfg.speech_recognition_language=language
+        cfg.speech_synthesis_voice_name=voice if voice in VOICES[language] else VOICES[language][0]
+        return sdk,cfg
+    def _begin(self,obj,kind):
+        with self.lock:
+            if self.busy:raise RuntimeError("Audio neuronal ocupado")
+            self.busy=True;self.cancel.clear();self.active=(obj,kind)
+    def _end(self):
+        with self.lock:self.active=None;self.busy=False
+    def listen(self,language,on_partial=lambda _:None):
+        sdk,cfg=self._config(language)
+        recog=sdk.SpeechRecognizer(speech_config=cfg,audio_config=sdk.audio.AudioConfig(use_default_microphone=True))
+        done=threading.Event();results=[];errors=[]
+        def recognized(evt):
+            if evt.result.reason==sdk.ResultReason.RecognizedSpeech and evt.result.text.strip():
+                results.append(evt.result.text.strip());done.set()
+        def canceled(evt):
+            if not self.cancel.is_set():errors.append("Reconocimiento cancelado: "+str(evt.reason))
+            done.set()
+        recog.recognizing.connect(lambda evt:on_partial(evt.result.text[:500]) if not self.cancel.is_set() else None)
+        recog.recognized.connect(recognized);recog.canceled.connect(canceled);recog.session_stopped.connect(lambda _:done.set())
+        self._begin(recog,"listen")
+        try:
+            recog.start_continuous_recognition_async().get()
+            deadline=time.monotonic()+25
+            while not done.wait(.1) and not self.cancel.is_set() and time.monotonic()<deadline:pass
+            if self.cancel.is_set():return ""
+            if errors:raise RuntimeError(errors[0])
+            return " ".join(results)
+        finally:
+            try:recog.stop_continuous_recognition_async().get()
+            finally:self._end()
+    def speak(self,text,language,voice=None,rate=0):
+        import html
+        sdk,cfg=self._config(language,voice)
+        synth=sdk.SpeechSynthesizer(speech_config=cfg,audio_config=sdk.audio.AudioOutputConfig(use_default_speaker=True))
+        voice_name=cfg.speech_synthesis_voice_name
+        rate=max(-20,min(20,int(rate)))
+        ssml='<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="'+language+'"><voice name="'+voice_name+'"><prosody rate="'+str(rate)+'%">'+html.escape(text[:4000])+'</prosody></voice></speak>'
+        self._begin(synth,"speak")
+        try:
+            result=synth.speak_ssml_async(ssml).get()
+            if not self.cancel.is_set() and result.reason!=sdk.ResultReason.SynthesizingAudioCompleted:raise RuntimeError("Síntesis neuronal no completada")
+        finally:self._end()
+    def stop(self):
+        self.cancel.set()
+        with self.lock:active=self.active
+        if active:
+            obj,kind=active
+            try:
+                if kind=="listen":obj.stop_continuous_recognition_async()
+                else:obj.stop_speaking_async()
+            except Exception:pass

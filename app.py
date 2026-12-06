@@ -25,6 +25,8 @@ from akira.protection import manage
 from akira.liquidity_map import realized_grid
 from akira.learning_lab import walk_forward
 from akira.neural_voice import NeuralVoice
+from akira.speech_engine import SpeechEngine,VOICES
+from akira.conversations import Conversations
 from akira.channel import check as check_channel,download as download_channel
 from akira.reconciliation import maintain
 from akira.call import Call
@@ -116,10 +118,11 @@ class Heat(QWidget):
 
 class Window(QMainWindow):
     call_state=Signal(str)
-    call_turn=Signal(str,str)
+    call_turn=Signal(str,str,str)
+    speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.call=None;self.research=ResearchHub()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub()
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -156,6 +159,7 @@ class Window(QMainWindow):
         self.research_text=QPlainTextEdit();self.research_text.setReadOnly(True);l.addWidget(self.research_text)
         self.model_heat=Heat();l.addWidget(QLabel("CoinGlass: intensidad MODELADA de liquidaciones BTCUSDT Binance; no importes ni datos de oro"));l.addWidget(self.model_heat);self.tabs.addTab(a,"Investigación")
         a=QWidget();l=QVBoxLayout(a);self.chat=QPlainTextEdit();self.chat.setReadOnly(True);l.addWidget(self.chat)
+        for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
         self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo local incluido o servidor 127.0.0.1:8080");l.addWidget(self.model)
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Pregunta a AKIRA");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
         r=QHBoxLayout();l.addLayout(r)
@@ -168,7 +172,12 @@ class Window(QMainWindow):
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(0);l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
         b=QPushButton("Iniciar IA incluida");b.clicked.connect(self.bundled_model);l.addWidget(b)
-        self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
+        self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
+        self.speech_voice=QComboBox();l.addWidget(self.speech_voice)
+        self.speech_rate=QDoubleSpinBox();self.speech_rate.setRange(-20,20);self.speech_rate.setDecimals(0);self.speech_rate.setSuffix("%");l.addWidget(QLabel("Velocidad de la voz neuronal"));l.addWidget(self.speech_rate)
+        self.lang.currentTextChanged.connect(self.refresh_voices);self.refresh_voices()
+        self.partial_label=QLabel("");self.partial_label.setWordWrap(True);l.addWidget(self.partial_label);self.speech_partial.connect(self.partial_label.setText)
+        b=QPushButton("Interrumpir audio");b.clicked.connect(self.interrupt_audio);l.addWidget(b)
         self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain();l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_turn.connect(self.on_call_turn)
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
@@ -346,7 +355,7 @@ class Window(QMainWindow):
         def done(b):self.depth.data=b;self.depth.update();self.feed.appendPlainText("Bybit: "+time.strftime("%H:%M:%S",time.localtime(b["time"])))
         self.submit("book",book,done);self.submit("news",news,lambda n:self.feed.appendPlainText(dump(n)))
     def new_chat(self):
-        self.history=[];self.chat.clear()
+        self.end_call();self.conversations.reset();self.history=[];self.chat.clear()
     def assistant_context(self):
         snapshot=self.snapshot
         return {"mode":"demo-only","risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
@@ -389,34 +398,45 @@ class Window(QMainWindow):
         self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
         if self.command(q):return
         context=self.assistant_context()
-        old=list(self.history);model=self.model.text();self.save()
-        def done(a):self.history.extend([("user",q),("assistant",a)]);self.chat.appendPlainText("AKIRA: "+a)
+        old=list(self.history);model=self.model.text();session=self.conversations.id;self.save()
+        def done(a):
+            if self.conversations.append(session,q,a):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+a)
         self.submit("chat",lambda:local_chat(q,context,model,old),done)
+    def refresh_voices(self):
+        self.speech_voice.clear();self.speech_voice.addItems(VOICES.get(self.lang.currentText(),[]))
+    def interrupt_audio(self):
+        self.stop_voice();self.partial_label.setText("Audio interrumpido")
     def speak(self):
-        if self.call and self.call.running:return
+        if "call" in self.jobs or "voice" in self.jobs:return
         if self.history:
-            text=self.history[-1][1];lang=self.lang.currentText()
-            if self.neural_switch.isChecked():self.submit("voice",lambda:self.neural.speak(text,lang),lambda _:None)
+            text=self.history[-1][1];lang=self.lang.currentText();voice=self.speech_voice.currentText();rate=self.speech_rate.value()
+            if self.neural_switch.isChecked():self.submit("voice",lambda:self.speech.speak(text,lang,voice,rate),lambda _:None)
             else:self.submit("voice",lambda:self.voice.run("speak",{"text":text,"voice":""}),lambda _:None)
     def stop_voice(self):
-        self.voice.stop();self.neural.stop()
+        self.voice.stop();self.neural.stop();self.speech.stop()
     def listen(self):
-        if self.call and self.call.running:return
-        language=self.lang.currentText();self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
+        if "call" in self.jobs or "voice" in self.jobs:return
+        language=self.lang.currentText()
+        if self.neural_switch.isChecked():
+            if QMessageBox.question(self,"Reconocimiento neuronal","¿Enviar audio del micrófono a Azure Speech para transcribirlo?")!=QMessageBox.StandardButton.Yes:return
+            self.submit("voice",lambda:self.speech.listen(language,self.speech_partial.emit),lambda v:self.prompt.setText(v))
+        else:self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
     def start_call(self):
-        if "call" in self.jobs or (self.call and self.call.running):return
-        if "voice" in self.jobs:return
-        if QMessageBox.question(self,"Micrófono","¿Activar micrófono durante la llamada por turnos? Puedes finalizar en cualquier momento.")!=QMessageBox.StandardButton.Yes:return
-        model=self.model.text();language=self.lang.currentText();neural=self.neural_switch.isChecked()
-        context={"mode":"read-only","risk":self.core.snapshot(),"account":{k:v for k,v in self.snapshot.items() if k!="symbols"}}
-        self.call=Call(lambda lang:self.voice.run("listen",{"language":lang}),lambda q,h:local_chat(q,self.assistant_context(),model,h),
-            lambda text,lang:self.neural.speak(text,lang) if neural else self.voice.run("speak",{"text":text,"voice":""}),self.stop_voice)
+        if "call" in self.jobs or (self.call and self.call.running) or "voice" in self.jobs:return
+        neural=self.neural_switch.isChecked()
+        notice="¿Activar micrófono para llamada por turnos? "+("Audio y texto se enviarán a Azure Speech." if neural else "Se utiliza reconocimiento local de Windows.")+" Puedes detenerla en cualquier momento."
+        if QMessageBox.question(self,"Micrófono",notice)!=QMessageBox.StandardButton.Yes:return
+        model=self.model.text();language=self.lang.currentText();voice=self.speech_voice.currentText();rate=self.speech_rate.value();session=self.conversations.id
+        listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang}))
+        speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"voice":""}))
+        self.call=Call(listen,lambda q,h:local_chat(q,self.assistant_context(),model,h),speak,self.stop_voice)
         call=self.call
-        self.submit("call",lambda:call.run(language,self.call_state.emit,self.call_turn.emit),lambda text:self.call_label.setText(text))
+        self.submit("call",lambda:call.run(language,self.call_state.emit,lambda q,a:self.call_turn.emit(session,q,a)),lambda text:self.call_label.setText(text))
     def end_call(self):
         if self.call:self.call.stop()
-    def on_call_turn(self,q,a):
-        self.history.extend([("user",q),("assistant",a)]);self.chat.appendPlainText("Tú: "+q+"\\nAKIRA: "+a)
+    def on_call_turn(self,session,q,a):
+        if self.conversations.append(session,q,a):
+            self.history=list(self.conversations.turns);self.chat.appendPlainText("Tú: "+q+"\\nAKIRA: "+a)
     def download_update(self):
         root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
         trust=root/"release_trust.json"

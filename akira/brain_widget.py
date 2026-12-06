@@ -9,6 +9,7 @@ class Brain(QWidget):
         self.colors={"En espera":"#7892a5","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88"}
         self.timer=QTimer(self);self.timer.setInterval(90);self.timer.timeout.connect(self.advance)
     def set_state(self,state):
+        if self.state==state:return
         self.state=state
         if state in ("Escuchando","Pensando","Hablando") and self.isVisible():self.timer.start()
         else:self.timer.stop()
