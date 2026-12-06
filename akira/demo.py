@@ -10,6 +10,7 @@ from .session_risk import session
 from .core import SYMBOLS
 from .order_journal import reconcile
 from .account_policy import identity,capital_budget
+from .adaptive import features,risk_factor
 
 MAGIC=502026
 
@@ -98,8 +99,12 @@ class DemoGateway:
                     return -x+cost if loss else x-cost
                 adverse=sl-p.side*slip_points*point
                 if adverse<=0:return {"code":"INVALID_ADVERSE_STOP"}
+                profile,_=self.core.profile(p.symbol)
+                quality=evidence.get("quality",{})
+                factor=risk_factor(profile,quality)
+                cap=min(capital_budget(a,self.armed_mode,external_risk,daily_loss),profile.risk_usd*factor)
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=capital_budget(a,self.armed_mode,external_risk,daily_loss))
+                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap)
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]
@@ -128,7 +133,7 @@ class DemoGateway:
                     profile,rev=self.core.profile(p.symbol)
                     if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
-                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"kind":p.kind,"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
+                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}

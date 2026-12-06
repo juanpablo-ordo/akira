@@ -19,6 +19,7 @@ from akira.voice import Voice
 from akira.report import excel,financial_excel
 from akira.performance import report as financial_report
 from akira.trade_learning import learn,experience_for
+from akira.adaptive import context_for
 from akira.demo import DemoGateway
 from akira.model_control import LocalModel
 from akira.review import request_review
@@ -238,10 +239,12 @@ class Window(QMainWindow):
             tf=QComboBox();tf.addItems(list(FRAMES));tf.setCurrentText(p.frame);form.addRow("Marco",tf)
             pending=QCheckBox("Solo pendientes");pending.setChecked(p.pending_only);form.addRow(pending)
             button=QPushButton("Aplicar "+s);form.addRow(button)
-            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode):
+            vg=QCheckBox("Reducir riesgo con volatilidad alta");vg.setChecked(p.volatility_guard);form.addRow(vg)
+            ar=QCheckBox("Priorizar por modelo estadístico validado");ar.setChecked(p.adaptive_rank);form.addRow(ar)
+            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
-                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),**values),rev)
+                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),**values),rev)
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
@@ -426,7 +429,8 @@ class Window(QMainWindow):
         external=self.research.evidence(p.symbol);guard=event_guard(p.symbol,external,time.time())
         if guard:self.demo_text.appendPlainText(dump(guard));return
         evidence["external_research"]=external
-        profile,_=self.core.profile(p.symbol);evidence["experience"]=experience_for(self.current_experience(),p.symbol,profile.frame,p.kind,profile.strategy)
+        evidence["quality"]=self.idea_details.get(p.id,{}).get("evidence",{})
+        profile,_=self.core.profile(p.symbol);evidence["calibration"]=context_for(self.current_experience(),p.symbol,profile.frame,p,evidence["quality"]);evidence["experience"]=experience_for(self.current_experience(),p.symbol,profile.frame,p.kind,profile.strategy)
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
         if QMessageBox.question(self,"Enviar a "+self.demo.armed_mode,dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar a la cuenta autorizada si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
         def run():

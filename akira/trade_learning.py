@@ -6,6 +6,7 @@ from statistics import mean,stdev
 from .broker import _LOCK
 from .account_policy import mode
 from .order_journal import audit
+from .adaptive import train
 
 def metrics(rows):
     r=[x["net_r"] for x in rows];n=len(r)
@@ -45,7 +46,7 @@ def attribute(intents,results,deals,live_ids,entry_in,entry_out,trade_types,magi
         net=sum(fields.values())
         if not all(isfinite(x) for x in fields.values()):excluded[ident]="INVALID_COST";continue
         rows.append({"id":ident,"position_id":int(pos),"symbol":rec["symbol"],"frame":rec.get("frame"),"kind":rec.get("kind","UNKNOWN"),
-                     "strategy":rec.get("profile",{}).get("strategy"),"closed_at":outs[-1].time,"net":net,"risk":risk,"net_r":net/risk,
+                     "strategy":rec.get("profile",{}).get("strategy"),"closed_at":outs[-1].time,"opened_at":ins[0].time,"features":rec.get("features"),"net":net,"risk":risk,"net_r":net/risk,
                      "entry_price":sum(d.price*d.volume for d in ins)/sum(d.volume for d in ins),
                      "planned_entry":req["price"],**fields})
     # Refuse ambiguous attribution to more than one proposal.
@@ -76,7 +77,11 @@ def learn(store,expected,days=90):
                 enough=train["n"]>=30 and holdout["n"]>=15
                 evaluation.append({"group":key,"train":train,"holdout":holdout,"sample_sufficient":enough,
                     "consistent_negative":bool(enough and train["mean_interval_approx"][1]<0 and holdout["mean_interval_approx"][1]<0)})
-            return {"source":"MT5 + journal","account_mode":expected[2],"days":days,"summary":metrics(rows),"groups":evaluation,
+            cohorts={}
+            for r in rows:
+                if r["frame"]:cohorts.setdefault(r["symbol"]+"|"+r["frame"],[]).append(r)
+            predictors={key:train(items) for key,items in cohorts.items()}
+            return {"predictors":predictors,"source":"MT5 + journal","account_mode":expected[2],"days":days,"summary":metrics(rows),"groups":evaluation,
                     "rows":rows,"excluded":excluded,"note":"Solo posiciones cerradas atribuibles, costos registrados en deals; cargos separados no asignados. Intervalos descriptivos, dependencia temporal no corregida. Sin cambios automáticos de riesgo."}
         finally:m.shutdown()
 

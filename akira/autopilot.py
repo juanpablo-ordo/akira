@@ -5,6 +5,7 @@ from .decision import ranked
 from .analytics import extra
 from .review import request_review,ReviewRejected
 from .trade_learning import experience_for
+from .adaptive import adaptive_order,context_for
 from .research_hub import event_guard
 
 class Autopilot:
@@ -54,12 +55,13 @@ class Autopilot:
                 if not choices:
                     out.append({"symbol":symbol,**diagnostic});continue
                 # Prefer continuation with executable geometry; never inflate TP or lower risk checks.
+                choices=adaptive_order(choices,experience,symbol,p.frame,p.adaptive_rank)
                 for choice in choices[:3]:
                     proposal=choice.proposal
                     history=experience_for(experience,symbol,p.frame,proposal.kind,p.strategy)
                     if experience_filter and history.get("consistent_negative"):
                         out.append({"symbol":symbol,"code":"NEGATIVE_EXPERIENCE_FILTER","kind":proposal.kind,"history":history});continue
-                    evidence={"mt5_closed_bars":ind,"experience":history,"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
+                    evidence={"mt5_closed_bars":ind,"experience":history,"calibration":context_for(experience,symbol,p.frame,proposal,choice.evidence),"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
                     try:review=self.reviewer(proposal,model,evidence)
                     except ReviewRejected as exc:
                         out.append({"symbol":symbol,"code":"AI_DECLINED","kind":proposal.kind,"detail":str(exc)});continue

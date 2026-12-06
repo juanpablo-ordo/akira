@@ -30,9 +30,11 @@ class Profile:
     partial_pct: float = 0.0
     partial_at_r: float = 2.0
     extend_atr: float = 0.0
+    volatility_guard: bool = False
+    adaptive_rank: bool = False
 
     def __post_init__(self):
-        if type(self.enabled) is not bool or type(self.pending_only) is not bool:
+        if type(self.enabled) is not bool or type(self.pending_only) is not bool or type(self.volatility_guard) is not bool or type(self.adaptive_rank) is not bool:
             raise ValueError("Booleanos inválidos")
         for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
                             (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),

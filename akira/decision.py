@@ -5,6 +5,7 @@ from math import isfinite
 from .core import FRAMES,Proposal
 from .analytics import extra
 from .strategies import proposals,permitted,CATALOG
+from .adaptive import regime
 
 @dataclass(frozen=True)
 class Decision:
@@ -27,7 +28,8 @@ def context(bars,frame,now):
     d["sweep_low"]=last.l<min(b.l for b in bars[-13:-1]) and last.c>min(b.l for b in bars[-13:-1])
     ranges=[b.h-b.l for b in bars[-41:-1]]
     d["range_shock"]= (last.h-last.l)/max(median(ranges),atr*.1)
-    d["regime"]="trend" if d["adx14_simple"]>=23 and d["trend_strength_atr"]>=.5 else "range" if d["adx14_simple"]<19 else "transition"
+    d.update(regime(bars,atr))
+    d["regime"]="trend" if d["adx14_simple"]>=23 and d["trend_strength_atr"]>=.5 and d["efficiency"]>=.18 else "range" if d["adx14_simple"]<19 and d["efficiency"]<.25 else "transition"
     return d
 
 def ranked(symbol,profile,revision,data,now):
@@ -40,7 +42,7 @@ def ranked(symbol,profile,revision,data,now):
         return [],{"code":"STALE_OR_INVALID_QUOTE"}
     local=context(bars,profile.frame,now);atr=local["atr14"];spread=ask-bid
     if spread>atr*.15:return [],{"code":"SPREAD_EXCESSIVE","spread_atr":spread/atr}
-    if local["range_shock"]>4:return [],{"code":"VOLATILITY_SHOCK","ratio":local["range_shock"]}
+    if local["range_shock"]>4 or local["volatility"]=="shock":return [],{"code":"VOLATILITY_SHOCK","ratio":local["range_shock"]}
     htf={}
     for f,history in data.get("higher",{}).items():
         if f not in FRAMES or FRAMES[f]<=FRAMES[profile.frame]:continue
