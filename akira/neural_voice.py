@@ -1,9 +1,10 @@
 """Optional Azure neural speech; explicit user opt-in, key held in environment."""
+from .credentials import get as credential
 import os, re, urllib.request, html, tempfile, winsound
 VOICES={"es-ES":"es-ES-ElviraNeural","en-US":"en-US-JennyNeural","zh-CN":"zh-CN-XiaoxiaoNeural"}
 class NeuralVoice:
     def speak(self,text,language):
-        key=os.environ.get("AKIRA_AZURE_SPEECH_KEY","");region=os.environ.get("AKIRA_AZURE_SPEECH_REGION","")
+        key=credential("AKIRA_AZURE_SPEECH_KEY","");region=credential("AKIRA_AZURE_SPEECH_REGION","")
         if not key or not re.fullmatch(r"[a-z0-9]+",region):raise RuntimeError("Configura AKIRA_AZURE_SPEECH_KEY y AKIRA_AZURE_SPEECH_REGION")
         voice=VOICES.get(language)
         if not voice:raise ValueError("Idioma no configurado")

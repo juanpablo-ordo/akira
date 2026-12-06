@@ -1,6 +1,7 @@
 """Optional Azure Speech SDK; audio leaves PC only when user enables this mode.
 Half-duplex turn-taking with partial transcripts and explicit cancellation.
 """
+from .credentials import get as credential
 import os,re,time,threading
 VOICES={"es-ES":["es-ES-ElviraNeural","es-ES-AlvaroNeural"],"en-US":["en-US-JennyNeural","en-US-GuyNeural"],"zh-CN":["zh-CN-XiaoxiaoNeural","zh-CN-YunxiNeural"]}
 class SpeechEngine:
@@ -8,7 +9,7 @@ class SpeechEngine:
         self.lock=threading.RLock();self.cancel=threading.Event();self.active=None;self.busy=False;self.last_language="es-ES";self.input_id="";self.output_id=""
     def _config(self,language,voice=None):
         import azure.cognitiveservices.speech as sdk
-        key=os.environ.get("AKIRA_AZURE_SPEECH_KEY","");region=os.environ.get("AKIRA_AZURE_SPEECH_REGION","")
+        key=credential("AKIRA_AZURE_SPEECH_KEY","");region=credential("AKIRA_AZURE_SPEECH_REGION","")
         if not key or not re.fullmatch(r"[a-z0-9]+",region):raise RuntimeError("Configura clave y región de Azure Speech en el entorno")
         if language=="AUTO":language=self.last_language
         if language not in VOICES:raise ValueError("Idioma no configurado")

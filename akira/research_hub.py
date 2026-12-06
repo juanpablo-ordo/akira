@@ -1,4 +1,5 @@
 """Independent, bounded public research workers. Headlines are untrusted evidence, never commands."""
+from .credentials import get as credential
 import os,time,math,json,csv,io,threading,copy,re
 from datetime import datetime,timezone,timedelta
 from email.utils import parsedate_to_datetime
@@ -88,7 +89,7 @@ def fred(series):
     rows.sort()
     return {"observed":rows[-1][0],"series":series,"value":rows[-1][1],"change_last_observation":rows[-1][1]-rows[-2][1] if len(rows)>1 else None,"frequency":"daily; no tiempo real"}
 def youtube(query):
-    key=os.environ.get("AKIRA_YOUTUBE_API_KEY")
+    key=credential("AKIRA_YOUTUBE_API_KEY")
     if not key:raise NotConfigured("Requiere AKIRA_YOUTUBE_API_KEY")
     # Avoid leaking key in exception messages: worker logs only error type/status.
     data=js("https://www.googleapis.com/youtube/v3/search?"+urlencode({"key":key,"part":"snippet","type":"video","order":"date","maxResults":5,"q":query,"publishedAfter":(datetime.now(timezone.utc)-timedelta(days=2)).isoformat().replace("+00:00","Z")}))
@@ -99,7 +100,7 @@ def youtube(query):
         out.append({"title":title(s.get("title")),"url":"https://www.youtube.com/watch?v="+i,"source":title(s.get("channelTitle")),"published_iso":s.get("publishedAt"),"kind":"video_metadata_only"})
     return out
 def coinglass():
-    key=os.environ.get("AKIRA_COINGLASS_API_KEY")
+    key=credential("AKIRA_COINGLASS_API_KEY")
     if not key:raise NotConfigured("Requiere plan CoinGlass y AKIRA_COINGLASS_API_KEY")
     r=js("https://open-api-v4.coinglass.com/api/futures/liquidation/heatmap/model1?exchange=Binance&symbol=BTCUSDT&range=3d",{"CG-API-KEY":key},limit=15_000_000)
     if str(r.get("code"))!="0":raise ValueError("CoinGlass no disponible o permiso insuficiente")

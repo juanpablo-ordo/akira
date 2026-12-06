@@ -36,3 +36,8 @@ def report(days,expected):
                     "rows":rows,"other_cash_flows":other,
                     "note":"Flujos realizados de deals, incluye entradas con comisión y cierres parciales. No win rate por operación ni drawdown flotante; otros cargos, depósitos y retiros separados."}
         finally:m.shutdown()
+
+def filter_report(data,symbol):
+    if symbol=="Todos":return data
+    rows=[r for r in data["rows"] if r["symbol"]==symbol]
+    return {**data,"filter":symbol,"rows":rows,"summary":summarize(rows),"by_symbol":{symbol:summarize(rows)},"other_cash_flows":[],"note":data["note"]+" Cargos de cuenta no atribuibles excluidos del filtro."}
