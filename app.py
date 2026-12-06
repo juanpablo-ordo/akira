@@ -258,7 +258,7 @@ class Window(QMainWindow):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);l.addWidget(self.fin_text);
         b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);
-        self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter)self.tabs.addTab(a,"Rendimiento")
+        self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter);self.tabs.addTab(a,"Rendimiento")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
