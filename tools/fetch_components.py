@@ -4,6 +4,9 @@ import hashlib, urllib.request, zipfile, shutil
 ROOT=Path("dist/AKIRA/components")
 GGUF="qwen2.5-1.5b-instruct-q4_k_m.gguf"
 REPO="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
+GEMMA="gemma-4-E2B-it-Q4_K_M.gguf"
+GEMMA_SHA="740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8"
+GEMMA_URLS=["https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/"+GEMMA,"https://huggingface.co/pingappslab/gemma-4-E2B-it-GGUF/resolve/main/"+GEMMA]
 TAG="b10896"
 BASE="https://github.com/ggml-org/llama.cpp/releases/download/"+TAG+"/"
 ASSETS={
@@ -32,15 +35,24 @@ def unpack(z,d):
 def main():
     ROOT.mkdir(parents=True,exist_ok=True)
     get(REPO+GGUF,ROOT/GGUF,"6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",1500_000_000)
+    for url in GEMMA_URLS:
+        try:
+            get(url,ROOT/GEMMA,GEMMA_SHA,3200_000_000)
+            if (ROOT/GEMMA).stat().st_size!=3106738272:raise RuntimeError("Gemma size mismatch")
+            break
+        except Exception as e:
+            (ROOT/GEMMA).unlink(missing_ok=True)
+            print("Gemma source failed: "+type(e).__name__,flush=True)
+    else:raise RuntimeError("No verified Gemma model available")
     for mode,(name,sha) in ASSETS.items():
         z=ROOT/name;get(BASE+name,z,sha,500_000_000);unpack(z,ROOT/mode);z.unlink()
         if not list((ROOT/mode).rglob("llama-server.exe")):raise RuntimeError("Missing server")
     # Include upstream licensing notices; missing licensing metadata blocks the build.
-    for name,url in (("QWEN_LICENSE","https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/resolve/main/LICENSE"),("LLAMA_LICENSE","https://raw.githubusercontent.com/ggml-org/llama.cpp/b10896/LICENSE")):
+    for name,url in (("QWEN_LICENSE","https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/resolve/main/LICENSE"),("LLAMA_LICENSE","https://raw.githubusercontent.com/ggml-org/llama.cpp/b10896/LICENSE"),("GEMMA_APACHE_LICENSE","https://www.apache.org/licenses/LICENSE-2.0.txt")):
         with urllib.request.urlopen(url,timeout=30) as r:
             body=r.read(100001)
         if not body or len(body)>100000:raise RuntimeError("License unavailable: "+name)
         (ROOT/name).write_bytes(body)
     # Preserve original notices; source links for independently distributed components.
-    (ROOT/"THIRD_PARTY.txt").write_text("Qwen2.5-1.5B-Instruct-GGUF: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF\nllama.cpp b10896 MIT: https://github.com/ggml-org/llama.cpp/tree/b10896\nSHA256 from Hugging Face file metadata and GitHub attestation 46612806.\n",encoding="utf-8")
+    (ROOT/"THIRD_PARTY.txt").write_text("Qwen2.5-1.5B-Instruct-GGUF: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF\nllama.cpp b10896 MIT: https://github.com/ggml-org/llama.cpp/tree/b10896\nGemma 4 E2B IT: Google DeepMind, Apache-2.0; quantized by Unsloth; pinned GGUF SHA256 740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8. See https://huggingface.co/google/gemma-4-E2B-it and https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF.\\nSHA256 from Hugging Face file metadata and GitHub attestation 46612806.\n",encoding="utf-8")
 if __name__=="__main__":main()

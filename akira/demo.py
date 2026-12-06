@@ -128,7 +128,7 @@ class DemoGateway:
                     profile,rev=self.core.profile(p.symbol)
                     if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
-                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"kind":p.kind,"profile":vars(profile),"commission_per_lot":commission_per_lot,"review_valid_until":review.valid_until})
+                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"kind":p.kind,"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}

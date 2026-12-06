@@ -39,7 +39,7 @@ from akira.decision import ranked
 from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
-from akira.hardware import detect as detect_hardware
+from akira.hardware import detect as detect_hardware,select_model
 from akira.model_catalog import download_gemma,NAME as GEMMA_NAME
 from akira.commands import parse as parse_command
 
@@ -203,6 +203,8 @@ class Window(QMainWindow):
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
         self.preload=QCheckBox("Precargar IA local incluida al iniciar");self.preload.setChecked(self.options.get("preload",False));l.addWidget(self.preload);self.preload.toggled.connect(lambda _:self.save())
+        self.model_preference=QComboBox();self.model_preference.addItems(["AUTO","GEMMA","QWEN"]);self.model_preference.setCurrentText(self.options.get("model_preference","AUTO"));l.addWidget(QLabel("Modelo de inicio: AUTO / GEMMA / QWEN"));l.addWidget(self.model_preference)
+        b=QPushButton("Iniciar modelo preferido");b.clicked.connect(self.start_preferred);l.addWidget(b)
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(int(self.options.get("gpu_layers",0)));l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
         self.context_size=QComboBox();self.context_size.addItems(["1024","2048","3072","4096","8192"]);self.context_size.setCurrentText(str(self.options.get("context_size",2048)));l.addWidget(QLabel("Contexto del modelo (tokens)"));l.addWidget(self.context_size)
         self.cpu_threads=QDoubleSpinBox();self.cpu_threads.setDecimals(0);self.cpu_threads.setRange(1,32);self.cpu_threads.setValue(int(self.options.get("cpu_threads",min(4,os.cpu_count() or 2))));l.addWidget(QLabel("Hilos CPU"));l.addWidget(self.cpu_threads)
@@ -283,7 +285,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"preload":self.preload.isChecked(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -439,12 +441,31 @@ class Window(QMainWindow):
         self.submit("gemma-download",lambda:download_gemma(self.store.root),lambda r:self.hardware_text.setPlainText(dump(r)))
     def start_gemma(self):
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
-        model=self.store.root/"models"/GEMMA_NAME;layers=int(self.gpu_layers.value());mode="vulkan" if layers else "cpu"
+        model=root/GEMMA_NAME
+        if not model.is_file():model=self.store.root/"models"/GEMMA_NAME
+        layers=int(self.gpu_layers.value());mode="vulkan" if layers else "cpu"
         exe=next(iter((root/mode).rglob("llama-server.exe")),None)
         if not exe or not model.is_file():self.runtime_status.setText("Descarga primero Gemma y comprueba que el motor está instalado");return
         threads=int(self.cpu_threads.value());context=int(self.context_size.currentText())
         self.model.setText(model.name);self.save()
         self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Gemma iniciado; comprobar respuesta"))
+    def start_preferred(self):
+        choice=self.model_preference.currentText();self.save()
+        if self.demo.armed or any(k.startswith("auto-") or k in ("demo-order","call","chat") for k in self.jobs):
+            self.runtime_status.setText("Desautoriza entradas y termina solicitudes de IA antes de cambiar el modelo.");return
+        if choice=="GEMMA":self.start_gemma();return
+        if choice=="QWEN":self.bundled_model();return
+        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        present=(root/GEMMA_NAME).is_file() or (self.store.root/"models"/GEMMA_NAME).is_file()
+        def done(hw):
+            plan=select_model(hw,present)
+            self.hardware_text.setPlainText(dump({"hardware":hw,"plan":plan}))
+            self.cpu_threads.setValue(plan["threads"]);self.context_size.setCurrentText(str(plan["context"]));self.gpu_layers.setValue(plan["layers"])
+            self.save()
+            if self.demo.armed:return
+            if plan["model"]=="gemma":self.start_gemma()
+            else:self.bundled_model()
+        self.submit("model-selection",detect_hardware,done)
     def detect_hardware(self):
         def done(data):
             self.hardware_text.setPlainText(dump(data));self.gpu_layers.setValue(data["suggested_gpu_layers"]);self.cpu_threads.setValue(data["suggested_threads"]);self.context_size.setCurrentText(str(data["suggested_context"]));self.save()
@@ -709,7 +730,7 @@ def main():
         QMessageBox.warning(None,"AKIRA","Ya hay una instancia activa. Abre la aplicación desde la bandeja.");return 1
     try:
         w=Window(path);w.show()
-        if w.preload.isChecked():QTimer.singleShot(500,w.bundled_model)
+        if w.preload.isChecked():QTimer.singleShot(500,w.start_preferred)
         return app.exec()
     finally:lock.unlock()
 if __name__=="__main__":sys.exit(main())

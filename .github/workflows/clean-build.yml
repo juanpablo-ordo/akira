@@ -8,7 +8,7 @@ permissions:
 jobs:
   candidate:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +28,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --name AKIRA app.py
-      - name: Include pinned CPU and Vulkan runtimes and local Qwen model
+      - name: Include pinned CPU/Vulkan runtimes and Qwen/Gemma models
         run: python tools/fetch_components.py
       - name: Include official public update trust if configured
         shell: pwsh
@@ -62,7 +62,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Install failed' }
           $p=Start-Process -FilePath (Join-Path $target 'AKIRA.exe') -ArgumentList '--self-check' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Installed self-check failed' }
-          Get-FileHash .\output\AKIRA-0.5.2-ENGINEERING-PREVIEW.exe -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
+          Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: AKIRA-0.5.2-ENGINEERING-PREVIEW-NOT-STABLE

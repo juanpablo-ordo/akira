@@ -9,6 +9,9 @@ OutputDir=..\output
 OutputBaseFilename=AKIRA-0.5.2-ENGINEERING-PREVIEW
 Compression=lzma2
 SolidCompression=yes
+DiskSpanning=yes
+DiskSliceSize=1900000000
+SlicesPerDisk=3
 UninstallDisplayName=AKIRA CleanRoom Engineering Preview
 [Files]
 Source: "..\dist\AKIRA\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion

@@ -11,3 +11,6 @@ https://www.mql5.com/en/docs/python_metatrader5/mt5copyratesfrompos_py
 
 ### Actualizaciones de Cleanroom
 Los instaladores antiguos no son compatibles para ejecución automática. El manifiesto firmado debe contener product=AKIRA.CleanRoom.Preview, versión posterior, tamaño, SHA256, origen autorizado y certificado Authenticode de confianza. El usuario debe confirmar el cierre y la instalación; se respalda la configuración local y se exige cuenta MT5 sin exposición. No se publica stable desde este workflow de evaluación.
+
+### Paquete de IA completo
+El nuevo workflow incluye los GGUF Qwen y Gemma 4 E2B, con hashes fijados. El instalador se divide en EXE y archivos BIN: extrae todos los archivos del ZIP en la misma carpeta y ejecuta el EXE. No separar los BIN. Selector AUTO elige según memoria disponible; GEMMA/QWEN manuales disponibles. Este cambio de empaquetado aún no está conectado al actualizador firmado de archivo único.

@@ -21,3 +21,13 @@ def detect():
     if gpu and gpu["free_mib"]>=3000:layers=16
     if gpu and gpu["free_mib"]>=5500:layers=32
     return {"logical_cpu":cpu,"ram_gib":ram,"available_ram_gib":available,"nvidia":gpu,"suggested_threads":max(1,min(8,cpu//2 or 1)),"suggested_context":2048 if cpu<=4 or available is None or available<6 else 4096,"suggested_gpu_layers":layers,"note":"Orientativo para modelo ligero; GPU AMD/Intel no detectada por nvidia-smi. Vulkan debe comprobarse en ejecución."}
+
+def select_model(hardware,gemma_present):
+    available=hardware.get("available_ram_gib")
+    gpu=hardware.get("nvidia") or {};free=gpu.get("free_mib",0)
+    # Conservative sizing, not a measured throughput comparison.
+    strong=bool(gemma_present and available is not None and available>=8 and hardware["logical_cpu"]>=4)
+    choice="gemma" if strong else "qwen"
+    layers=hardware["suggested_gpu_layers"]
+    if strong:layers=0 if free<2200 else 8 if free<4500 else 20 if free<6500 else 32
+    return {"model":choice,"threads":hardware["suggested_threads"],"context":4096 if strong else hardware["suggested_context"],"layers":layers,"reason":"Estimated available memory; manual override remains available"}
