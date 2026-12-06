@@ -24,6 +24,7 @@ from akira.trade_learning import learn,experience_for
 from akira.adaptive import context_for
 from akira.demo import DemoGateway
 from akira.model_control import LocalModel
+from akira.model_benchmark import compare as compare_models
 from akira.review import request_review
 from akira.strategies import proposals,CATALOG
 from akira.autopilot import Autopilot
@@ -211,6 +212,8 @@ class Window(QMainWindow):
         self.model_preference=QComboBox();self.model_preference.addItems(["AUTO","GEMMA","QWEN"]);self.model_preference.setCurrentText(self.options.get("model_preference","AUTO"));l.addWidget(QLabel("Modelo de inicio: AUTO / GEMMA / QWEN"));l.addWidget(self.model_preference)
         b=QPushButton("Iniciar modelo preferido");b.clicked.connect(self.start_preferred);l.addWidget(b)
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(int(self.options.get("gpu_layers",0)));l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
+        self.parallel_slots=QComboBox();self.parallel_slots.addItems(["1","2"]);self.parallel_slots.setCurrentText(str(self.options.get("parallel_slots",1)));l.addWidget(QLabel("Solicitudes simultáneas (2 requiere más RAM/VRAM)"));l.addWidget(self.parallel_slots)
+        b=QPushButton("Comparar Gemma y Qwen (benchmark)");b.clicked.connect(self.benchmark_models);l.addWidget(b)
         self.context_size=QComboBox();self.context_size.addItems(["1024","2048","3072","4096","8192"]);self.context_size.setCurrentText(str(self.options.get("context_size",2048)));l.addWidget(QLabel("Contexto del modelo (tokens)"));l.addWidget(self.context_size)
         self.cpu_threads=QDoubleSpinBox();self.cpu_threads.setDecimals(0);self.cpu_threads.setRange(1,32);self.cpu_threads.setValue(int(self.options.get("cpu_threads",min(4,os.cpu_count() or 2))));l.addWidget(QLabel("Hilos CPU"));l.addWidget(self.cpu_threads)
         self.hardware_text=QPlainTextEdit();self.hardware_text.setReadOnly(True);self.hardware_text.setMaximumHeight(160);l.addWidget(self.hardware_text)
@@ -293,7 +296,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -405,7 +408,7 @@ class Window(QMainWindow):
         def done(r):self.status.setText(dump(r));self.refresh()
         self.submit("cancel-owned",lambda:cancel_owned(self.demo,ticket,expected),done)
     def arm_demo(self):
-        if self.updating:return
+        if self.updating or "model-benchmark" in self.jobs:return
         account=self.snapshot.get("account_id")
         if not account or time.time()-self.snapshot.get("time",0)>30 or account[2] not in ("DEMO","REAL") or self.snapshot.get("currency")!="USD":
             self.demo_text.appendPlainText("Actualiza MT5; se requiere cuenta demo/real USD identificada.");self.refresh();return
@@ -443,6 +446,22 @@ class Window(QMainWindow):
         self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
     def render_logs(self):
         self.log_text.setPlainText(dump(self.store.history(200)))
+    def model_change_allowed(self):
+        if self.demo.armed or any(k.startswith("auto-") or k in ("demo-order","call","chat","idea-review","runtime-start","runtime-repair","model-benchmark") for k in self.jobs):
+            self.runtime_status.setText("Termina solicitudes y desautoriza cuenta antes de cambiar el cerebro.");return False
+        return True
+    def benchmark_models(self):
+        if not self.model_change_allowed():return
+        if self.runtime.proc is not None:self.runtime_status.setText("Detén el servidor principal antes de comparar modelos.");return
+        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        models=[root/"qwen2.5-1.5b-instruct-q4_k_m.gguf",root/GEMMA_NAME]
+        if not models[1].is_file():models[1]=self.store.root/"models"/GEMMA_NAME
+        layers=int(self.gpu_layers.value());exe=next(iter((root/("vulkan" if layers else "cpu")).rglob("llama-server.exe")),None)
+        if not exe or not all(p.is_file() for p in models):self.runtime_status.setText("Se requieren ambos modelos y el motor.");return
+        if QMessageBox.question(self,"Comparar modelos","Se ejecutarán ambos modelos sucesivamente con preguntas sintéticas, sin cuenta de trading. ¿Iniciar?")!=QMessageBox.StandardButton.Yes:return
+        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());slots=int(self.parallel_slots.currentText())
+        def done(r):self.store.event("model_benchmark",r);self.hardware_text.setPlainText(dump(r))
+        self.submit("model-benchmark",lambda:compare_models(exe,models,threads,context,layers,slots),done)
     def probe_model(self):
         model=self.model.text()
         def run():
@@ -453,6 +472,7 @@ class Window(QMainWindow):
         if QMessageBox.question(self,"Modelo alternativo","Descargar Gemma 4 E2B desde Hugging Face (3.1 GB). Se comprobará el SHA256 antes de habilitarlo. ¿Continuar?")!=QMessageBox.StandardButton.Yes:return
         self.submit("gemma-download",lambda:download_gemma(self.store.root),lambda r:self.hardware_text.setPlainText(dump(r)))
     def start_gemma(self):
+        if not self.model_change_allowed():return
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
         model=root/GEMMA_NAME
         if not model.is_file():model=self.store.root/"models"/GEMMA_NAME
@@ -461,7 +481,7 @@ class Window(QMainWindow):
         if not exe or not model.is_file():self.runtime_status.setText("Descarga primero Gemma y comprueba que el motor está instalado");return
         threads=int(self.cpu_threads.value());context=int(self.context_size.currentText())
         self.model.setText(model.name);self.save()
-        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Gemma iniciado; comprobar respuesta"))
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers,slots=slots),lambda _:self.runtime_status.setText("Gemma iniciado; comprobar respuesta"))
     def start_preferred(self):
         choice=self.model_preference.currentText();self.save()
         if self.demo.armed or any(k.startswith("auto-") or k in ("demo-order","call","chat") for k in self.jobs):
@@ -484,24 +504,27 @@ class Window(QMainWindow):
             self.hardware_text.setPlainText(dump(data));self.gpu_layers.setValue(data["suggested_gpu_layers"]);self.cpu_threads.setValue(data["suggested_threads"]);self.context_size.setCurrentText(str(data["suggested_context"]));self.save()
         self.submit("hardware",detect_hardware,done)
     def repair_runtime(self):
+        if not self.model_change_allowed():return
         self.submit("runtime-repair",self.runtime.repair,self.runtime_status.setText)
     def model_log(self):
         self.submit("runtime-log",lambda:{**self.runtime.diagnostic(),"inference":inference_diagnostics()},lambda r:self.hardware_text.setPlainText(dump(r)))
     def bundled_model(self):
+        if not self.model_change_allowed():return
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
         layers=int(self.gpu_layers.value()); mode="vulkan" if layers else "cpu"
         exe=next(iter((root/mode).rglob("llama-server.exe")),None);model=root/"qwen2.5-1.5b-instruct-q4_k_m.gguf"
         if not exe or not model.is_file():self.runtime_status.setText("Componentes no instalados");return
         self.model.setText(model.name)
-        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());self.save()
-        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Cargando modelo incluido"))
+        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());slots=int(self.parallel_slots.currentText());self.save()
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers,slots=slots),lambda _:self.runtime_status.setText("Cargando modelo incluido"))
     def launch_model(self):
+        if not self.model_change_allowed():return
         exe,_=QFileDialog.getOpenFileName(self,"Servidor llama.cpp","","Ejecutable (*.exe)")
         if not exe:return
         model,_=QFileDialog.getOpenFileName(self,"Modelo GGUF","","Modelo (*.gguf)")
         if not model:return
-        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());layers=int(self.gpu_layers.value());self.model.setText(Path(model).name);self.save()
-        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Servidor iniciado; esperando salud"))
+        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());slots=int(self.parallel_slots.currentText());layers=int(self.gpu_layers.value());self.model.setText(Path(model).name);self.save()
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers,slots=slots),lambda _:self.runtime_status.setText("Servidor iniciado; esperando salud"))
     def do_replay(self):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         bars=data.get("bars",[])

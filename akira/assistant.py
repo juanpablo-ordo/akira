@@ -9,9 +9,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 _STATS=deque(maxlen=100)
 _STATS_LOCK=threading.Lock()
 _QUEUE=threading.Condition()
-_ACTIVE=False
+_ACTIVE=0
+_CAPACITY=1
+_OWN_KEY=None
 _WAITERS=[]
 _SEQ=0
+def configure_runtime(capacity=1,key=None):
+    global _CAPACITY,_OWN_KEY
+    with _QUEUE:
+        _CAPACITY=2 if capacity==2 else 1;_OWN_KEY=key;_QUEUE.notify_all()
 def diagnostics():
     with _STATS_LOCK:return list(_STATS)
 def clear_diagnostics():
@@ -28,8 +34,8 @@ def slot(priority=False):
             while True:
                 now=time.monotonic()
                 head=min(_WAITERS,key=lambda x:(0 if now-x[2]>15 else x[0],x[1]))
-                if not _ACTIVE and head==item:
-                    _WAITERS.remove(item);_ACTIVE=True;break
+                if _ACTIVE<_CAPACITY and head==item:
+                    _WAITERS.remove(item);_ACTIVE+=1;_QUEUE.notify_all();break
                 if now>=deadline:raise RuntimeError("IA ocupada; espera acotada")
                 _QUEUE.wait(min(1,deadline-now))
         except BaseException:
@@ -38,7 +44,7 @@ def slot(priority=False):
     try:yield
     finally:
         with _QUEUE:
-            _ACTIVE=False;_QUEUE.notify_all()
+            _ACTIVE-=1;_QUEUE.notify_all()
 def compact_context(context,limit=2600):
     """Return valid bounded JSON, prioritize proposal and technical evidence."""
     def encode(x):return json.dumps(x,ensure_ascii=False,separators=(",",":"),default=str)
@@ -72,7 +78,7 @@ def compact_context(context,limit=2600):
             if len(encode(out).encode())>limit:out.pop(k)
         return encode(out)
     return encode({"truncated":True})
-def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080/v1/chat/completions",json_mode=False):
+def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080/v1/chat/completions",json_mode=False,api_key=None):
     u=urlparse(endpoint)
     if u.scheme!="http" or u.hostname not in ("127.0.0.1","localhost","::1") or u.username or u.password:
         raise ValueError("Solo se admite backend HTTP local")
@@ -86,7 +92,10 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
     body={"model":model,"messages":messages,"temperature":0.1 if json_mode else 0.4,"max_tokens":192 if json_mode else 512,"stream":False}
     if json_mode:body["response_format"]={"type":"json_object"}
     data=json.dumps(body,ensure_ascii=False).encode("utf-8")
-    req=urllib.request.Request(endpoint,data=data,headers={"Content-Type":"application/json"})
+    headers={"Content-Type":"application/json"}
+    key=api_key if api_key is not None else _OWN_KEY if u.port==8080 else None
+    if key:headers["Authorization"]="Bearer "+key
+    req=urllib.request.Request(endpoint,data=data,headers=headers)
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     started=time.monotonic();status="ERROR"
     try:
