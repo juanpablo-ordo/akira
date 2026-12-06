@@ -8,16 +8,37 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise RuntimeError("Redirección del servidor local bloqueada")
 _STATS=deque(maxlen=100)
 _STATS_LOCK=threading.Lock()
-_GATE=threading.BoundedSemaphore(1)
+_QUEUE=threading.Condition()
+_ACTIVE=False
+_WAITERS=[]
+_SEQ=0
 def diagnostics():
     with _STATS_LOCK:return list(_STATS)
 def clear_diagnostics():
     with _STATS_LOCK:_STATS.clear()
 @contextmanager
-def slot():
-    if not _GATE.acquire(timeout=12):raise RuntimeError("IA ocupada; reintento acotado")
+def slot(priority=False):
+    """Bounded FIFO within class, with aging so chat cannot starve."""
+    global _ACTIVE,_SEQ
+    deadline=time.monotonic()+(45 if priority else 25)
+    with _QUEUE:
+        if len(_WAITERS)>=6:raise RuntimeError("Cola de IA llena")
+        _SEQ+=1;item=(0 if priority else 1,_SEQ,time.monotonic());_WAITERS.append(item)
+        try:
+            while True:
+                now=time.monotonic()
+                head=min(_WAITERS,key=lambda x:(0 if now-x[2]>15 else x[0],x[1]))
+                if not _ACTIVE and head==item:
+                    _WAITERS.remove(item);_ACTIVE=True;break
+                if now>=deadline:raise RuntimeError("IA ocupada; espera acotada")
+                _QUEUE.wait(min(1,deadline-now))
+        except BaseException:
+            if item in _WAITERS:_WAITERS.remove(item)
+            _QUEUE.notify_all();raise
     try:yield
-    finally:_GATE.release()
+    finally:
+        with _QUEUE:
+            _ACTIVE=False;_QUEUE.notify_all()
 def compact_context(context,limit=2600):
     """Return valid bounded JSON, prioritize proposal and technical evidence."""
     def encode(x):return json.dumps(x,ensure_ascii=False,separators=(",",":"),default=str)
@@ -69,7 +90,7 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     started=time.monotonic();status="ERROR"
     try:
-        with slot():
+        with slot(json_mode):
             with opener.open(req,timeout=75) as r:raw=r.read(1_000_001)
             if len(raw)>1_000_000:raise ValueError("Respuesta demasiado grande")
             result=json.loads(raw);status="HTTP_OK"

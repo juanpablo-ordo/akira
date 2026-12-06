@@ -79,3 +79,12 @@ def learn(store,expected,days=90):
             return {"source":"MT5 + journal","account_mode":expected[2],"days":days,"summary":metrics(rows),"groups":evaluation,
                     "rows":rows,"excluded":excluded,"note":"Solo posiciones cerradas atribuibles, costos registrados en deals; cargos separados no asignados. Intervalos descriptivos, dependencia temporal no corregida. Sin cambios automáticos de riesgo."}
         finally:m.shutdown()
+
+def experience_for(report,symbol,frame,kind,strategy):
+    if not report:return {"status":"NO_HISTORY"}
+    for g in report.get("groups",[]):
+        if tuple(g["group"])!=(symbol,frame,kind,strategy):continue
+        def short(row):
+            return {k:row.get(k) for k in ("n","expectancy_r","net_r","mean_interval_approx")}
+        return {"status":"OBSERVED" if g["sample_sufficient"] else "INSUFFICIENT_SAMPLE","train":short(g["train"]),"holdout":short(g["holdout"]),"consistent_negative":g["consistent_negative"],"note":"Historical descriptive evidence, not a probability or guarantee"}
+    return {"status":"NO_MATCHING_HISTORY"}

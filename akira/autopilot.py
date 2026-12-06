@@ -3,7 +3,8 @@ import time, threading
 from .core import SYMBOLS
 from .decision import ranked
 from .analytics import extra
-from .review import request_review
+from .review import request_review,ReviewRejected
+from .trade_learning import experience_for
 from .research_hub import event_guard
 
 class Autopilot:
@@ -16,7 +17,7 @@ class Autopilot:
             self.epoch+=1;self.enabled=True;self.seen.clear()
     def stop(self):
         with self.lock:self.enabled=False;self.epoch+=1
-    def step(self,snapshot,model,commission,slip,research=None,only_symbol=None):
+    def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False):
         with self.lock:
             if not self.enabled:return []
             epoch=self.epoch
@@ -55,8 +56,13 @@ class Autopilot:
                 # Prefer continuation with executable geometry; never inflate TP or lower risk checks.
                 for choice in choices[:3]:
                     proposal=choice.proposal
-                    evidence={"mt5_closed_bars":ind,"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
+                    history=experience_for(experience,symbol,p.frame,proposal.kind,p.strategy)
+                    if experience_filter and history.get("consistent_negative"):
+                        out.append({"symbol":symbol,"code":"NEGATIVE_EXPERIENCE_FILTER","kind":proposal.kind,"history":history});continue
+                    evidence={"mt5_closed_bars":ind,"experience":history,"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
                     try:review=self.reviewer(proposal,model,evidence)
+                    except ReviewRejected as exc:
+                        out.append({"symbol":symbol,"code":"AI_DECLINED","kind":proposal.kind,"detail":str(exc)});continue
                     except Exception as exc:
                         with self.lock:
                             if self.epoch==epoch and attempt<2:self.seen[symbol]=(key,attempt,time.time()+30,False)

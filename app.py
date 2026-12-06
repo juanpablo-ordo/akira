@@ -18,7 +18,7 @@ from akira.attachments import extract as extract_attachment
 from akira.voice import Voice
 from akira.report import excel,financial_excel
 from akira.performance import report as financial_report
-from akira.trade_learning import learn
+from akira.trade_learning import learn,experience_for
 from akira.demo import DemoGateway
 from akira.model_control import LocalModel
 from akira.review import request_review
@@ -128,7 +128,7 @@ class Window(QMainWindow):
     speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -257,7 +257,8 @@ class Window(QMainWindow):
         for name,fn in (("Consultar historial real MT5",self.fetch_financial),("Exportar Excel financiero",self.financial_xlsx),("Exportar PDF financiero",self.financial_pdf)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);l.addWidget(self.fin_text);
-        b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);self.tabs.addTab(a,"Rendimiento")
+        b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);
+        self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter)self.tabs.addTab(a,"Rendimiento")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
@@ -285,7 +286,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -311,17 +312,20 @@ class Window(QMainWindow):
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
-            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear()
+            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear();self.experience=None;self.experience_at=0;self.experience_requested=0
             self.snapshot=value;self.render();self.render_account();
             if self.demo.armed and tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode):
                 self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
             self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
             if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
+            if time.time()-self.experience_requested>=1800 and len(value.get("account_id",[]))==3 and value.get("currency")=="USD":
+                self.refresh_experience(False)
             if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
+                exp=self.current_experience();use_filter=self.experience_filter.isChecked()
                 research={s:self.research.evidence(s) for s in SYMBOLS}
                 for symbol in SYMBOLS:
-                    self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s),self.auto_result)
+                    self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s,experience=exp,experience_filter=use_filter),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render_account(self):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
@@ -422,6 +426,7 @@ class Window(QMainWindow):
         external=self.research.evidence(p.symbol);guard=event_guard(p.symbol,external,time.time())
         if guard:self.demo_text.appendPlainText(dump(guard));return
         evidence["external_research"]=external
+        profile,_=self.core.profile(p.symbol);evidence["experience"]=experience_for(self.current_experience(),p.symbol,profile.frame,p.kind,profile.strategy)
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
         if QMessageBox.question(self,"Enviar a "+self.demo.armed_mode,dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar a la cuenta autorizada si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
         def run():
@@ -675,12 +680,24 @@ class Window(QMainWindow):
         trust=root/"release_trust.json"
         if not trust.is_file():self.update_result.setPlainText("El canal aún no tiene identidad de confianza en esta compilación.");return
         self.submit("update",lambda:check_channel(trust,VERSION),lambda r:self.update_result.setPlainText(dump(r)))
+    def current_experience(self):
+        if self.experience and time.time()-self.experience_at<3600:return self.experience
+        return None
     def learn_trades(self):
+        self.refresh_experience(True)
+    def refresh_experience(self,manual):
         expected=tuple(self.snapshot.get("account_id",[]))
-        if len(expected)!=3:self.fin_text.setPlainText("Actualiza MT5 primero");return
+        if len(expected)!=3:
+            if manual:self.fin_text.setPlainText("Actualiza MT5 primero")
+            return
+        if "learn-trades" in self.jobs:return
+        self.experience_requested=time.time()
         def done(data):
             if tuple(self.snapshot.get("account_id",[]))!=expected:return
-            self.store.event("experience_report",data);self.fin_text.setPlainText(dump({k:v for k,v in data.items() if k!="rows"}))
+            self.experience=data;self.experience_at=time.time()
+            if manual:
+                self.store.event("experience_report",data);self.fin_text.setPlainText(dump({k:v for k,v in data.items() if k!="rows"}))
+            else:self.store.event("experience_refresh",{"groups":len(data["groups"]),"summary":data["summary"]})
         self.submit("learn-trades",lambda:learn(self.store,expected),done)
     def fetch_financial(self):
         expected=tuple(self.snapshot.get("account_id",[]))
