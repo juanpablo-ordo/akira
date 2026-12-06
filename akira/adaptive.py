@@ -30,7 +30,7 @@ def fit_logistic(xs,ys,epochs=250,reg=.08):
         w=[v-.12*(mean(e*x[i] for e,x in zip(errors,xs))+reg*v) for i,v in enumerate(w)]
     return b,w
 def train(rows):
-    sample=[r for r in rows if isinstance(r.get("features"),list) and len(r["features"])==len(FEATURES) and all(isfinite(x) for x in r["features"])]
+    sample=[r for r in rows if isinstance(r.get("opened_at"),(int,float)) and isinstance(r.get("closed_at"),(int,float)) and r["opened_at"]<=r["closed_at"] and isinstance(r.get("features"),list) and len(r["features"])==len(FEATURES) and all(isfinite(x) for x in r["features"])]
     sample.sort(key=lambda r:r["closed_at"])
     n=len(sample)
     if n<180:return {"status":"INSUFFICIENT_SAMPLE","n":n,"required":180}
@@ -68,7 +68,14 @@ def adaptive_order(choices,report,symbol,frame,enabled):
         q=context_for(report,symbol,frame,c.proposal,c.evidence)
         p=q["estimated_positive_net_probability"]
         # Only bounded ordering within already qualified candidates. No geometry or size changes.
-        return c.score+(0 if p is None else max(-5,min(5,(p-.5)*10)))
+        observed=0.
+        for g in (report or {}).get("groups",[]):
+            if tuple(g["group"][:3])!=(symbol,frame,c.proposal.kind) or not g.get("sample_sufficient"):continue
+            # Use a lower-bound performance adjustment only when both chronological slices agree.
+            tr=g["train"].get("mean_interval_approx");te=g["holdout"].get("mean_interval_approx")
+            if tr and te and min(tr[0],te[0])>0:observed=max(observed,min(3.,min(tr[0],te[0])*3))
+            elif tr and te and max(tr[1],te[1])<0:observed=min(observed,-min(3.,-max(tr[1],te[1])*3))
+        return c.score+observed+(0 if p is None else max(-5,min(5,(p-.5)*10)))
     return sorted(choices,key=key,reverse=True)
 def risk_factor(profile,quality):
     if not profile.volatility_guard:return 1.

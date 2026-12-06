@@ -6,7 +6,7 @@ from statistics import mean,stdev
 from .broker import _LOCK
 from .account_policy import mode
 from .order_journal import audit
-from .adaptive import train
+from .adaptive import train as fit_predictor
 
 def metrics(rows):
     r=[x["net_r"] for x in rows];n=len(r)
@@ -82,7 +82,7 @@ def learn(store,expected,days=90):
     cohorts={}
     for r in rows:
         if r["frame"]:cohorts.setdefault(r["symbol"]+"|"+r["frame"],[]).append(r)
-    predictors={key:train(items) for key,items in cohorts.items()}
+    predictors={key:fit_predictor(items) for key,items in cohorts.items()}
     return {"predictors":predictors,"source":"MT5 + journal","account_mode":expected[2],"days":days,"summary":metrics(rows),"groups":evaluation,
             "rows":rows,"excluded":excluded,"note":"Solo posiciones cerradas atribuibles, costos registrados en deals; cargos separados no asignados. Intervalos descriptivos, dependencia temporal no corregida. Sin cambios automáticos de riesgo."}
 

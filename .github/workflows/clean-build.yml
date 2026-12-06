@@ -30,6 +30,8 @@ jobs:
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --name AKIRA app.py
       - name: Include pinned CPU/Vulkan runtimes and Qwen/Gemma models
         run: python tools/fetch_components.py
+      - name: Actual CPU generation smoke Qwen and Gemma
+        run: python -m tools.smoke_models
       - name: Include official public update trust if configured
         shell: pwsh
         env:

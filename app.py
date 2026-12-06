@@ -132,7 +132,7 @@ class Window(QMainWindow):
     speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -328,7 +328,7 @@ class Window(QMainWindow):
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
-            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear();self.experience=None;self.experience_at=0;self.experience_requested=0
+            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear();self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
             self.snapshot=value;self.render();self.render_account();
             if self.demo.armed and tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode):
                 self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
@@ -337,9 +337,10 @@ class Window(QMainWindow):
             if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
             if time.time()-self.experience_requested>=1800 and len(value.get("account_id",[]))==3 and value.get("currency")=="USD":
                 self.refresh_experience(False)
+            if time.time()-self.macro_requested>=3600 and len(value.get("account_id",[]))==3:self.refresh_macro(False)
             if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
                 exp=self.current_experience();use_filter=self.experience_filter.isChecked()
-                research={s:self.research.evidence(s) for s in SYMBOLS}
+                research={s:self.research_evidence(s) for s in SYMBOLS}
                 for symbol in SYMBOLS:
                     self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s,experience=exp,experience_filter=use_filter),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
@@ -396,7 +397,7 @@ class Window(QMainWindow):
         i=self.demo_choice.currentIndex()
         if not 0<=i<len(self.demo_proposals):return
         p=self.demo_proposals[i];idea=self.idea_details.get(p.id,{})
-        evidence={"quality":idea.get("evidence",{}),"external_research":self.research.evidence(p.symbol)}
+        evidence={"quality":idea.get("evidence",{}),"external_research":self.research_evidence(p.symbol)}
         model=self.model.text()
         def run():
             result=request_review(p,model,evidence)
@@ -439,7 +440,7 @@ class Window(QMainWindow):
         if not data.get("bars"):return
         try:evidence={"mt5_closed_bars":extra(data["bars"],data["frame"],time.time())}
         except Exception as e:self.demo_text.appendPlainText(str(e));return
-        external=self.research.evidence(p.symbol);guard=event_guard(p.symbol,external,time.time())
+        external=self.research_evidence(p.symbol);guard=event_guard(p.symbol,external,time.time())
         if guard:self.demo_text.appendPlainText(dump(guard));return
         evidence["external_research"]=external
         evidence["quality"]=self.idea_details.get(p.id,{}).get("evidence",{})
@@ -560,10 +561,29 @@ class Window(QMainWindow):
         def done(row):
             self.store.event("tick_study",row);self.analysis.setPlainText(dump(row))
         self.submit("tick-study",run,done)
+    def research_evidence(self,symbol):
+        rows=self.research.evidence(symbol)
+        if self.macro_cache and time.time()-self.macro_at<7200:
+            pairs={}
+            for key,value in self.macro_cache["pairs"].items():
+                if key.startswith(symbol+" / ") or key.endswith(" / "+symbol):
+                    v=value["recent_30"]
+                    if v.get("r") is not None:pairs[key]={"r":round(v["r"],3),"n":v["n"],"to":v["to"]}
+            if pairs:rows["Macro correlations"]={"data":pairs,"age_seconds":round(time.time()-self.macro_at)}
+        return rows
     def correlations(self):
+        self.refresh_macro(True)
+    def refresh_macro(self,manual):
         expected=tuple(self.snapshot.get("account_id",[]))
-        if len(expected)!=3:self.status.setText("Actualiza MT5 primero");return
-        def done(row):self.store.event("macro_correlations",row);self.analysis.setPlainText(dump(row))
+        if len(expected)!=3:
+            if manual:self.status.setText("Actualiza MT5 primero")
+            return
+        if "macro-corr" in self.jobs:return
+        self.macro_requested=time.time()
+        def done(row):
+            if tuple(self.snapshot.get("account_id",[]))!=expected:return
+            self.macro_cache=row;self.macro_at=time.time()
+            if manual:self.store.event("macro_correlations",row);self.analysis.setPlainText(dump(row))
         self.submit("macro-corr",lambda:correlation_report(expected),done)
     def study(self):
         s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{});p,rev=self.core.profile(s);expected=tuple(self.snapshot.get("account_id",[]))
@@ -621,7 +641,7 @@ class Window(QMainWindow):
         if hasattr(self,"attachment_label"):self.attachment_label.setText("Sin adjunto")
     def assistant_context(self):
         snapshot=self.snapshot
-        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"attachment":self.attachment,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
+        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"attachment":self.attachment,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research_evidence(s) for s in SYMBOLS}}
     def command(self,q):
         intent=parse_command(q)
         if intent is None:return False
