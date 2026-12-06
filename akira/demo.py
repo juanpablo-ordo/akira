@@ -46,11 +46,11 @@ class DemoGateway:
     def disarm(self):
         # Serialize permission changes against any in-flight broker send.
         with _LOCK:self.armed=None;self.armed_mode=None
-    def _check(self,m):
+    def _check(self,m,protect=False):
         a=self._account(m)
         if not self.armed or (*self.armed,self.armed_mode)!=identity(m,a):
             self.armed=None;self.armed_mode=None;raise RuntimeError("Cuenta MT5 cambió o no está autorizada")
-        if self.uncertain:raise RuntimeError("Envío anterior incierto")
+        if self.uncertain and not protect:raise RuntimeError("Envío anterior incierto")
         return a
     def execute(self,p,review,evidence,commission_per_lot,slip_points,expected=None):
         m=self._api()

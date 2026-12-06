@@ -43,6 +43,8 @@ from akira.decision import ranked
 from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
+from akira.desktop_tools import open_application,pin_hash,verify_pin,redact,startup,APP_NAMES
+from akira.document_reader import passages
 from akira.hardware import detect as detect_hardware,select_model
 from akira.model_catalog import download_gemma,NAME as GEMMA_NAME
 from akira.commands import parse as parse_command
@@ -271,13 +273,25 @@ class Window(QMainWindow):
         b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);
         self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter);self.tabs.addTab(a,"Rendimiento")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
+        a=QWidget();l=QVBoxLayout(a)
+        self.fps=QComboBox();self.fps.addItems(["5","10","15","20","30","60"]);self.fps.setCurrentText(str(self.options.get("fps",10)));l.addWidget(QLabel("FPS de los nodos"));l.addWidget(self.fps)
+        self.theme_choice=QComboBox();self.theme_choice.addItems(["Azul nocturno","Grafito","Claro"]);self.theme_choice.setCurrentText(self.options.get("theme","Azul nocturno"));l.addWidget(QLabel("Tema"));l.addWidget(self.theme_choice)
+        self.fps.currentTextChanged.connect(self.apply_appearance);self.theme_choice.currentTextChanged.connect(self.apply_appearance)
+        self.privacy=QCheckBox("Ocultar identificadores en nuevo contexto IA y vista de registros");self.privacy.setChecked(self.options.get("privacy",False));l.addWidget(self.privacy);self.privacy.toggled.connect(lambda _:self.save())
+        b=QPushButton("Configurar PIN de apertura");b.clicked.connect(self.configure_pin);l.addWidget(b)
+        b=QPushButton("Quitar PIN de apertura");b.clicked.connect(self.remove_pin);l.addWidget(b)
+        b=QPushButton("Activar inicio con Windows");b.clicked.connect(lambda:self.set_startup(True));l.addWidget(b)
+        b=QPushButton("Desactivar inicio con Windows");b.clicked.connect(lambda:self.set_startup(False));l.addWidget(b)
+        self.desktop_app=QComboBox();self.desktop_app.addItems(list(APP_NAMES));l.addWidget(self.desktop_app)
+        b=QPushButton("Abrir aplicación seleccionada");b.clicked.connect(self.open_desktop_app);l.addWidget(b)
+        l.addStretch();self.tabs.addTab(a,"Sistema y privacidad")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh);self.cycle.start()
         self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
         self.research_timer=QTimer(self);self.research_timer.setInterval(3000);self.research_timer.timeout.connect(self.refresh_research);self.research_timer.start()
-        self.setStyleSheet("QWidget {background:#111e2e;color:#deedf6;font-size:13px;} QTabWidget::pane {border:1px solid #2e485a;} QPushButton {background:#16435d;padding:7px;border-radius:4px;} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {background:#0b1725;border:1px solid #30556b;}")
+        self.apply_appearance(save=False)
     def refresh_research(self):
         self.research.tick()
         if self.tabs.tabText(self.tabs.currentIndex())=="Investigación":self.render_research()
@@ -286,6 +300,32 @@ class Window(QMainWindow):
         compact={k:{**v,"data":{a:b for a,b in v["data"].items() if a!="grid"} if isinstance(v.get("data"),dict) else v.get("data")} for k,v in rows.items()}
         self.research_text.setPlainText(dump(compact))
         cg=rows.get("CoinGlass modeled",{});self.model_heat.data=cg.get("data",{}) if cg.get("status")=="OK" else {};self.model_heat.update()
+    def apply_appearance(self,*args,save=True):
+        fps=int(self.fps.currentText());self.brain.set_fps(fps);self.home_brain.set_fps(fps)
+        bg,fg,panel,accent,border={"Azul nocturno":("#111e2e","#deedf6","#0b1725","#16435d","#30556b"),"Grafito":("#202124","#eeeeee","#131416","#44464d","#666970"),"Claro":("#eef3f8","#172533","#ffffff","#d0e3f5","#9aafc3")}[self.theme_choice.currentText()]
+        self.setStyleSheet(f"QWidget {{background:{bg};color:{fg};font-size:13px;}} QTabWidget::pane {{border:1px solid {border};}} QPushButton {{background:{accent};padding:7px;border-radius:4px;}} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {{background:{panel};border:1px solid {border};}}")
+        if save:self.save()
+    def configure_pin(self):
+        if self.options.get("pin"):
+            current,ok=QInputDialog.getText(self,"PIN actual","PIN:",QLineEdit.EchoMode.Password)
+            if not ok or not verify_pin(current,self.options["pin"]):return
+        new,ok=QInputDialog.getText(self,"PIN local","Nuevo PIN (6 a 12 dígitos):",QLineEdit.EchoMode.Password)
+        if not ok:return
+        again,ok=QInputDialog.getText(self,"PIN local","Repetir PIN:",QLineEdit.EchoMode.Password)
+        if not ok or new!=again:return
+        try:self.options["pin"]=pin_hash(new);self.save();self.status.setText("PIN de apertura configurado; no cifra archivos.")
+        except ValueError as e:self.status.setText(str(e))
+    def remove_pin(self):
+        if not self.options.get("pin"):return
+        current,ok=QInputDialog.getText(self,"PIN local","PIN actual:",QLineEdit.EchoMode.Password)
+        if ok and verify_pin(current,self.options["pin"]):self.options.pop("pin",None);self.save()
+    def set_startup(self,enabled):
+        if QMessageBox.question(self,"Inicio Windows","¿Cambiar el inicio automático de AKIRA? No autoriza trading.")!=QMessageBox.StandardButton.Yes:return
+        self.submit("startup",lambda:startup(enabled),lambda r:self.status.setText("Inicio automático: "+str(r)))
+    def open_desktop_app(self):
+        name=self.desktop_app.currentText()
+        if QMessageBox.question(self,"Abrir aplicación","¿Abrir "+name+"?")!=QMessageBox.StandardButton.Yes:return
+        self.submit("desktop-open",lambda:open_application(name),self.status.setText)
     def brain_color(self):
         state=self.brain.state
         color=QColorDialog.getColor(QColor(self.brain.colors.get(state,"#7892a5")),self,"Color de "+state)
@@ -302,7 +342,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -452,7 +492,7 @@ class Window(QMainWindow):
             return self.demo.execute(p,review,evidence,commission,slip,expected=expected)
         self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
     def render_logs(self):
-        self.log_text.setPlainText(dump(self.store.history(200)))
+        rows=self.store.history(200);self.log_text.setPlainText(dump(redact(rows) if self.privacy.isChecked() else rows))
     def model_change_allowed(self):
         if self.demo.armed or any(k.startswith("auto-") or k in ("demo-order","call","chat","idea-review","runtime-start","runtime-repair","model-benchmark") for k in self.jobs):
             self.runtime_status.setText("Termina solicitudes y desautoriza cuenta antes de cambiar el cerebro.");return False
@@ -629,7 +669,7 @@ class Window(QMainWindow):
         if QMessageBox.question(self,"Vaciar papelera","¿Eliminar definitivamente las conversaciones de la papelera local?")==QMessageBox.StandardButton.Yes:
             self.conversations.purge();self.refresh_chat_library()
     def attach_document(self):
-        path,_=QFileDialog.getOpenFileName(self,"Adjuntar texto","", "Documentos (*.txt *.md *.csv *.json *.log *.docx)")
+        path,_=QFileDialog.getOpenFileName(self,"Adjuntar texto","", "Documentos (*.txt *.md *.csv *.json *.log *.docx *.pdf *.srt *.vtt)")
         if not path:return
         session=self.conversations.id
         def done(data):
@@ -641,7 +681,7 @@ class Window(QMainWindow):
         if hasattr(self,"attachment_label"):self.attachment_label.setText("Sin adjunto")
     def assistant_context(self):
         snapshot=self.snapshot
-        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"attachment":self.attachment,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research_evidence(s) for s in SYMBOLS}}
+        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"attachment":self.attachment,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":(redact({k:v for k,v in snapshot.items() if k!="symbols"}) if self.privacy.isChecked() else {k:v for k,v in snapshot.items() if k!="symbols"}),"research":{s:self.research_evidence(s) for s in SYMBOLS}}
     def command(self,q):
         intent=parse_command(q)
         if intent is None:return False
@@ -681,6 +721,8 @@ class Window(QMainWindow):
         self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
         if self.command(q):return
         context=self.assistant_context()
+        if self.attachment:
+            context={"attachment":{"name":self.attachment["name"],"passages":passages(self.attachment["text"],q),"note":"Fragmentos seleccionados, no documento completo"},"personality":self.personality.currentText()}
         old=list(self.history);model=self.model.text();session=self.conversations.id;self.save()
         def done(a):
             if self.conversations.append(session,q,a):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+a)
@@ -814,7 +856,7 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==11;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==12;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     path.mkdir(parents=True,exist_ok=True)
@@ -822,6 +864,14 @@ def main():
     if not lock.tryLock(0):
         QMessageBox.warning(None,"AKIRA","Ya hay una instancia activa. Abre la aplicación desde la bandeja.");return 1
     try:
+        _,options=Store(path).load()
+        if options.get("pin"):
+            ok=False
+            for _ in range(3):
+                pin,entered=QInputDialog.getText(None,"AKIRA","PIN de apertura:",QLineEdit.EchoMode.Password)
+                if not entered:return 1
+                if verify_pin(pin,options["pin"]):ok=True;break
+            if not ok:return 1
         w=Window(path);w.show()
         if w.preload.isChecked():QTimer.singleShot(500,w.start_preferred)
         return app.exec()

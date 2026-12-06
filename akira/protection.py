@@ -12,20 +12,23 @@ from .broker import _LOCK
 from .runner_policy import partial_volume,extension
 
 def manage(gateway,snapshot,commission=0):
-    if not gateway.armed or gateway.uncertain:return []
+    if not gateway.armed:return []
     m=gateway._api();out=[]
     with _LOCK:
         if not m.initialize(timeout=4000):return [{"code":"MT5_DISCONNECTED"}]
         try:
-            a=gateway._check(m)
+            a=gateway._check(m,protect=True)
             positions=m.positions_get()
             if positions is None:return [{"code":"RECONCILE_FAILED"}]
             # Link confirmed broker order/deal with original journal request via comment.
-            journal,results,_=audit(gateway.store,(a.login,a.server))
+            journal,results,mutations=audit(gateway.store,(a.login,a.server))
+            blocked={x['ticket'] for x in mutations.values()}
+            unknown_symbols={x['symbol'] for k,x in journal.items() if k not in results}
+            prior_uncertain=gateway.uncertain
             intents={v["request"].get("comment"):v for v in journal.values()}
             attempted={(r["payload"].get("proposal_id"),r["payload"].get("operation")) for r in gateway.store.events_of(("mutation_intent",)) if r["payload"].get("account")==[a.login,a.server]}
             for pos in positions:
-                if pos.magic!=MAGIC or pos.comment not in intents:continue
+                if pos.magic!=MAGIC or pos.comment not in intents or pos.ticket in blocked or pos.symbol in unknown_symbols:continue
                 rec=intents[pos.comment]; req=rec["request"]
                 if results.get(rec["id"],{}).get("code")!="DEMO_BROKER_ACCEPTED" or rec.get("account")!=[a.login,a.server]:continue
                 if pos.symbol!=req["symbol"] or pos.sl<=0 or pos.tp<=0:continue
@@ -61,7 +64,7 @@ def manage(gateway,snapshot,commission=0):
                         candidate=round((math.floor(candidate/unit) if side==1 else math.ceil(candidate/unit))*unit,info.digits)
                         if side*(candidate-pos.sl)<=unit*.5 or side*(price-candidate)<=min_dist:candidate=None
                     locked=side*(pos.sl-p.entry)*profit/unit>cost
-                    eligible=rec.get("kind")=="RUNNER" and locked
+                    eligible=not prior_uncertain and rec.get("kind")=="RUNNER" and locked
                     if candidate is None and eligible and profile.partial_pct>0 and (rec["id"],"partial") not in attempted and min(gain_r,side*(price-p.entry)/abs(p.entry-p.stop))>=profile.partial_at_r:
                         v=partial_volume(pos.volume,info.volume_min,info.volume_step,profile.partial_pct)
                         # Do not touch mixed, manually increased or reversed positions.
@@ -98,7 +101,7 @@ def manage(gateway,snapshot,commission=0):
                     target=pos.tp if target is None else target
                     with gateway.core._lock:
                         if gateway.core.profile(pos.symbol)[1]!=rev:continue
-                        gateway._check(m)
+                        gateway._check(m,protect=True)
                         request={"action":m.TRADE_ACTION_SLTP,"symbol":pos.symbol,"position":pos.ticket,"sl":candidate,"tp":target,"magic":MAGIC}
                         check=m.order_check(request)
                         if check is None or check.retcode!=0:continue
@@ -111,7 +114,7 @@ def manage(gateway,snapshot,commission=0):
                         gateway.store.event("protect_result",row);out.append(row)
                         ok=result.retcode==m.TRADE_RETCODE_DONE
                         finish_mutation(gateway.store,(a.login,a.server),ident,ok,row["code"])
-                        if ok:gateway.uncertain=False
+                        if ok:gateway.uncertain=prior_uncertain
                         else:return out
                 except Exception as e:out.append({"code":"PROTECTION_ERROR","symbol":pos.symbol,"detail":str(e)[:150]})
             return out

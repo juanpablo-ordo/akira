@@ -8,6 +8,8 @@ class Brain(QWidget):
         super().__init__();self.phase=0;self.state="En espera";self.setMinimumHeight(95)
         self.colors={"En espera":"#7892a5","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88"}
         self.timer=QTimer(self);self.timer.setInterval(90);self.timer.timeout.connect(self.advance)
+    def set_fps(self,fps):
+        self.timer.setInterval(max(16,round(1000/max(5,min(60,int(fps))))))
     def set_state(self,state):
         if self.state==state:return
         self.state=state

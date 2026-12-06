@@ -43,3 +43,6 @@ No etiquetar estable ni presentar aprobación total hasta que el commit exacto s
 
 ## Correcciones de esta auditoría
 Se añade clasificación conservadora de rechazos definitivos sin ticket/deal, deduplicación persistente por propuesta y preservación del riesgo original para conciliaciones. Límites diarios y de exposición independientes de BTC/XAU, opt-in y subordinados al global; conservan máximo de una posición u orden por símbolo. Nuevos tests sintéticos T03/T15, pendientes de CI. No resuelven todas las brechas anteriores.
+
+## Ampliación de requisitos capturados
+Se añade protección SL monotónica de posiciones propias no afectadas por solicitudes inciertas; se omiten tickets/símbolos ambiguos y no se amplía TP ni se cierra parcialmente durante incertidumbre. Se agregan PDF de texto y subtítulos locales con extracción acotada, temas, FPS, PIN de apertura (no cifrado), redacción estructurada parcial, inicio Windows opt-in y apertura de tres aplicaciones permitidas. No se afirma lectura visual, control libre de apps ni protección integral de privacidad. Pendiente prueba física y CI del commit.
