@@ -39,6 +39,7 @@ from akira.channel import check as check_channel,download as download_channel
 from akira.upgrade import stage as stage_upgrade,launch_verified
 from akira.reconciliation import maintain,cancel_owned
 from akira.call import Call
+from akira.duplex_call import DuplexCall
 from akira.chart_series import series
 from akira.decision import ranked
 from akira.multi_frame import multi_ranked,data_for
@@ -228,6 +229,7 @@ class Window(QMainWindow):
         for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Comprobar respuesta del modelo",self.probe_model),("Descargar Gemma opcional (3.1 GB)",self.fetch_gemma),("Iniciar Gemma descargado",self.start_gemma),("Motivo y registro del modelo",self.model_log)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
+        self.duplex_switch=QCheckBox("Llamada simultánea Azure con auriculares (experimental, sin cancelación de eco)");l.addWidget(self.duplex_switch)
         self.mic_id=QLineEdit(self.options.get("mic_id",""));self.mic_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Micrófono Azure"));l.addWidget(self.mic_id)
         self.speaker_id=QLineEdit(self.options.get("speaker_id",""));self.speaker_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Altavoz Azure"));l.addWidget(self.speaker_id)
         b=QPushButton("Listar dispositivos y probar micrófono");b.clicked.connect(self.audio_test);l.addWidget(b)
@@ -794,7 +796,9 @@ class Window(QMainWindow):
     def refresh_voices(self):
         self.speech_voice.clear();self.speech_voice.addItems(VOICES.get(self.lang.currentText(),[]))
     def interrupt_audio(self):
-        self.stop_voice();self.partial_label.setText("Audio interrumpido")
+        if isinstance(self.call,DuplexCall):self.call.interrupt()
+        else:self.stop_voice()
+        self.partial_label.setText("Audio interrumpido")
     def speak(self):
         if "call" in self.jobs or "voice" in self.jobs or getattr(self,"mic_test",None):return
         if not self.configure_audio():return
@@ -815,14 +819,17 @@ class Window(QMainWindow):
     def start_call(self):
         if "call" in self.jobs or (self.call and self.call.running) or "voice" in self.jobs or getattr(self,"mic_test",None):return
         if not self.configure_audio():return
-        neural=self.neural_switch.isChecked()
-        notice="¿Activar micrófono para llamada por turnos? "+("Audio y texto se enviarán a Azure Speech." if neural else "Se utiliza reconocimiento local de Windows.")+" Puedes detenerla en cualquier momento."
+        neural=self.neural_switch.isChecked();duplex=self.duplex_switch.isChecked()
+        if duplex and (not neural or self.lang.currentText()=="AUTO"):
+            self.partial_label.setText("Modo simultáneo requiere Azure e idioma fijo.");return
+        notice=("¿Activar escucha continua y voz simultánea? Confirma que utilizas auriculares. Sin cancelación de eco. " if duplex else "¿Activar micrófono para llamada por turnos? ")+("Audio y texto se enviarán a Azure Speech." if neural else "Se utiliza reconocimiento local de Windows.")+" Puedes detenerla en cualquier momento."
         if QMessageBox.question(self,"Micrófono",notice)!=QMessageBox.StandardButton.Yes:return
         model=self.model.text();language=self.lang.currentText();voice=self.speech_voice.currentText();rate=self.speech_rate.value();session=self.conversations.id
         listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang}))
         speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"voice":""}))
         context=self.assistant_context()
-        self.call=Call(listen,lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) else local_chat(q,context,model,h)),speak,self.stop_voice)
+        answer=lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) else local_chat(q,context,model,h))
+        self.call=DuplexCall(self.speech,answer,voice,rate,self.speech_partial.emit) if duplex else Call(listen,answer,speak,self.stop_voice)
         call=self.call
         self.submit("call",lambda:call.run(language,self.call_state.emit,lambda q,a:self.call_turn.emit(session,q,a)),lambda text:self.call_label.setText(text))
     def end_call(self):
@@ -830,7 +837,8 @@ class Window(QMainWindow):
     def on_call_turn(self,session,q,a):
         if self.conversations.append(session,q,a):
             self.history=list(self.conversations.turns);self.chat.appendPlainText("Tú: "+q+"\\nAKIRA: "+a)
-            if parse_command(q):self.command(q)
+            if parse_command(q):
+                if QMessageBox.question(self,"Confirmar comando de voz","Se reconoció: "+q+"\n¿Ejecutar esta instrucción por la interfaz autorizada?")==QMessageBox.StandardButton.Yes:self.command(q)
     def trust_path(self):
         root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
         return root/"release_trust.json"
