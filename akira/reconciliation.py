@@ -36,3 +36,28 @@ def maintain(gateway):
                 else:return out
             return out
         finally:m.shutdown()
+
+def cancel_owned(gateway,ticket,expected):
+    """Explicit cancellation, only own pending order, account identity checked again."""
+    m=gateway._api()
+    with _LOCK:
+        if not m.initialize(timeout=4000):raise RuntimeError("MT5 desconectado")
+        try:
+            a=gateway._check(m)
+            if tuple(expected)!=(*gateway.armed,gateway.armed_mode):raise RuntimeError("Cuenta cambió")
+            orders=m.orders_get(ticket=int(ticket))
+            if orders is None:raise RuntimeError("No se pudo consultar orden")
+            if len(orders)!=1:return {"code":"PENDING_NOT_FOUND","ticket":ticket}
+            o=orders[0];account=(a.login,a.server)
+            intents,results,_=audit(gateway.store,account)
+            accepted=[intents[k] for k,v in results.items() if v.get("order")==o.ticket and v.get("code")=="DEMO_BROKER_ACCEPTED"]
+            if o.magic!=MAGIC or not any(x["symbol"]==o.symbol and x["request"].get("comment")==o.comment for x in accepted):raise RuntimeError("La orden no es propia de AKIRA")
+            gateway._check(m);ident=begin_mutation(gateway.store,account,o.ticket,"cancel")
+            gateway.uncertain=True
+            res=m.order_send({"action":m.TRADE_ACTION_REMOVE,"order":o.ticket,"symbol":o.symbol,"magic":MAGIC})
+            if res is None:return {"code":"CANCEL_UNKNOWN","ticket":ticket}
+            ok=res.retcode==m.TRADE_RETCODE_DONE
+            finish_mutation(gateway.store,account,ident,ok,"CANCELLED" if ok else "CANCEL_RECONCILE")
+            if ok:gateway.uncertain=False
+            return {"code":"CANCELLED" if ok else "CANCEL_RECONCILE","ticket":ticket,"retcode":res.retcode}
+        finally:m.shutdown()

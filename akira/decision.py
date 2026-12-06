@@ -4,7 +4,7 @@ from statistics import mean,median
 from math import isfinite
 from .core import FRAMES,Proposal
 from .analytics import extra
-from .strategies import proposals
+from .strategies import proposals,permitted,CATALOG
 
 @dataclass(frozen=True)
 class Decision:
@@ -55,13 +55,14 @@ def ranked(symbol,profile,revision,data,now):
         entry=bars[-1].c
         stop=bars[-1].l-atr*.15 if side==1 else bars[-1].h+atr*.15
         target=max(b.h for b in bars[-25:-1]) if side==1 else min(b.l for b in bars[-25:-1])
-        if profile.pending_only:
+        if profile.pending_only or profile.strategy=="PENDINGS":
             entry=entry-side*atr*.20
         if min(entry,stop,target)>0 and side*(entry-stop)>atr*.3 and side*(target-entry)>0:
-            p=Proposal(symbol,revision,side,entry,stop,target,now+FRAMES[profile.frame],"LIMIT" if profile.pending_only else "RUNNER")
+            p=Proposal(symbol,revision,side,entry,stop,target,now+FRAMES[profile.frame],"LIMIT" if profile.pending_only or profile.strategy=="PENDINGS" else "RUNNER")
             if p.rr>=profile.min_rr:choices.append(p)
     scored=[]; rejected=[]
     for p in choices:
+        if not permitted(profile,p.kind):continue
         stopdist=abs(p.entry-p.stop)
         reward=abs(p.target-p.entry)
         rr_after=(reward-spread)/(stopdist+spread)
@@ -84,7 +85,7 @@ def ranked(symbol,profile,revision,data,now):
         if (p.side==1 and local["sweep_low"]) or (p.side==-1 and local["sweep_high"]):score+=3;why.append("Barrido y recuperación")
         score=min(100,score)
         evidence={"local":local,"higher":htf,"spread":spread,"rr_after_spread":rr_after,
-                  "heuristic_score":round(score,1),"reasons":why,"not_probability":True}
+                  "heuristic_score":round(score,1),"reasons":why,"not_probability":True,"strategy_horizon":CATALOG[profile.frame]}
         scored.append(Decision(p,score,tuple(why),evidence))
     scored.sort(key=lambda x:(x.score,x.evidence["rr_after_spread"]),reverse=True)
     return scored,{"code":"RANKED" if scored else "NO_QUALIFIED_SIGNAL","rejected":rejected,"regime":local["regime"],"higher_frames":list(htf)}

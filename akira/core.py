@@ -139,8 +139,9 @@ class Core:
                 return {"code": "STALE"}
             if now < self._cooldown.get(p.symbol, (None, 0, 0))[2]:
                 return {"code": "COOLDOWN"}
-            if profile.pending_only and p.kind == "RUNNER":
+            if (profile.pending_only or profile.strategy=="PENDINGS") and p.kind == "RUNNER":
                 return {"code": "PENDING_ONLY"}
+            if profile.strategy=="RUNNER" and p.kind!="RUNNER":return {"code":"RUNNER_ONLY"}
             if not isinstance(review, Review) or not review.valid(p, now, evidence):
                 return {"code": "AI_INVALID"}
             if p.id in self._reserved:

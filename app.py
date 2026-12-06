@@ -19,7 +19,7 @@ from akira.report import excel
 from akira.demo import DemoGateway
 from akira.model_control import LocalModel
 from akira.review import request_review
-from akira.strategies import proposals
+from akira.strategies import proposals,CATALOG
 from akira.autopilot import Autopilot
 from akira.protection import manage
 from akira.liquidity_map import realized_grid
@@ -29,7 +29,7 @@ from akira.speech_engine import SpeechEngine,VOICES
 from akira.conversations import Conversations
 from akira.channel import check as check_channel,download as download_channel
 from akira.upgrade import stage as stage_upgrade,launch_verified
-from akira.reconciliation import maintain
+from akira.reconciliation import maintain,cancel_owned
 from akira.call import Call
 from akira.chart_series import series
 from akira.decision import ranked
@@ -125,7 +125,7 @@ class Window(QMainWindow):
     speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -149,6 +149,9 @@ class Window(QMainWindow):
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Cuenta detectada por MT5. La cuenta REAL requiere consentimiento específico y límites adicionales."))
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
         self.demo_choice=QComboBox();l.addWidget(self.demo_choice)
+        self.idea_detail=QPlainTextEdit();self.idea_detail.setReadOnly(True);self.idea_detail.setMaximumHeight(180);l.addWidget(self.idea_detail);self.demo_choice.currentIndexChanged.connect(self.show_idea)
+        b=QPushButton("Revisar candidata seleccionada (sin enviar)");b.clicked.connect(self.review_selected);l.addWidget(b)
+        b=QPushButton("Biblioteca de estrategias");b.clicked.connect(lambda:self.idea_detail.setPlainText(dump(CATALOG)));l.addWidget(b)
         self.demo_commission=QDoubleSpinBox();self.demo_commission.setRange(0,10000);self.demo_commission.setSuffix(" USD/lote");l.addWidget(QLabel("Comisión ida/vuelta estimada (verificar con broker)"));l.addWidget(self.demo_commission)
         self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(10);l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
         for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta MT5",self.arm_demo),("Revisar y enviar a MT5",self.send_demo),("Desautorizar cuenta",self.disarm_demo)):
@@ -161,6 +164,7 @@ class Window(QMainWindow):
         self.position_table=QTableWidget(0,7);self.position_table.setHorizontalHeaderLabels(["Símbolo","Ticket","Lote","Entrada","SL","TP","P/L"]);l.addWidget(QLabel("Posiciones confirmadas"));l.addWidget(self.position_table)
         self.pending_table=QTableWidget(0,6);self.pending_table.setHorizontalHeaderLabels(["Símbolo","Ticket","Lote","Entrada","SL","TP"]);l.addWidget(QLabel("Pendientes confirmadas"));l.addWidget(self.pending_table)
         for table in (self.position_table,self.pending_table):table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        b=QPushButton("Retirar pendiente propia seleccionada");b.clicked.connect(self.cancel_selected);l.addWidget(b)
         self.tabs.addTab(a,"Cuenta MT5")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         b=QPushButton("Consultar Bybit y Fed");b.clicked.connect(self.sources);r.addWidget(b)
@@ -263,7 +267,7 @@ class Window(QMainWindow):
         self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
-            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call") else self.pool
+            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
         for key,(f,done) in list(self.jobs.items()):
@@ -337,11 +341,37 @@ class Window(QMainWindow):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         p,rev=self.core.profile(s)
         try:
-            choices,diagnostic=ranked(s,p,rev,data,time.time());self.demo_proposals=[x.proposal for x in choices]
+            choices,diagnostic=ranked(s,p,rev,data,time.time());self.demo_proposals=[x.proposal for x in choices];self.idea_details={x.proposal.id:{"proposal":vars(x.proposal),"score":x.score,"evidence":x.evidence} for x in choices}
+            for idea in self.idea_details.values():self.store.event("idea",idea)
             self.demo_choice.clear()
             for x in self.demo_proposals:self.demo_choice.addItem(f"{x.symbol} {'BUY' if x.side==1 else 'SELL'} {x.kind} {x.entry:.2f}")
             self.demo_text.setPlainText(dump({"diagnostico":diagnostic,"candidatos":[{"propuesta":vars(x.proposal),"score":x.score,"evidencia":x.evidence} for x in choices]}))
         except Exception as e:self.demo_proposals=[];self.demo_choice.clear();self.demo_text.setPlainText(str(e))
+    def show_idea(self,index):
+        if 0<=index<len(self.demo_proposals):
+            self.idea_detail.setPlainText(dump(self.idea_details.get(self.demo_proposals[index].id,{})))
+        else:self.idea_detail.clear()
+    def review_selected(self):
+        i=self.demo_choice.currentIndex()
+        if not 0<=i<len(self.demo_proposals):return
+        p=self.demo_proposals[i];idea=self.idea_details.get(p.id,{})
+        evidence={"quality":idea.get("evidence",{}),"external_research":self.research.evidence(p.symbol)}
+        model=self.model.text()
+        def run():
+            result=request_review(p,model,evidence)
+            return {"proposal_id":p.id,"review":vars(result),"note":"No enviado"}
+        def done(r):self.store.event("idea_review",r);self.idea_detail.appendPlainText(dump(r))
+        self.submit("idea-review",run,done)
+    def cancel_selected(self):
+        row=self.pending_table.currentRow()
+        item=self.pending_table.item(row,1) if row>=0 else None
+        if item is None:return
+        ticket=int(item.text());expected=tuple(self.snapshot.get("account_id",[]))
+        if not self.demo.armed or expected!=(*self.demo.armed,self.demo.armed_mode):self.status.setText("Autoriza primero la cuenta actual.");return
+        if QMessageBox.question(self,"Retirar pendiente",f"¿Retirar pendiente propia #{ticket} en {self.demo.armed_mode}? No cierra posiciones.")!=QMessageBox.StandardButton.Yes:return
+        self.auto_switch.setChecked(False)
+        def done(r):self.status.setText(dump(r));self.refresh()
+        self.submit("cancel-owned",lambda:cancel_owned(self.demo,ticket,expected),done)
     def arm_demo(self):
         if self.updating:return
         account=self.snapshot.get("account_id")
