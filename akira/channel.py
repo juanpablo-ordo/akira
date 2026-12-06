@@ -41,7 +41,7 @@ def check(path,current):
     if type(d["size"]) is not int or not 0<d["size"]<=12*1024**3:raise ValueError("Tamaño inválido")
     if version(d["minimum_version"])>version(current):return {"status":"INTERMEDIATE_REQUIRED","version":d["version"]}
     if version(d["version"])<=version(current):return {"status":"NO_NEWER_STABLE","version":d["version"]}
-    return {"status":"SIGNED_UPDATE_AVAILABLE","version":d["version"],"notes":d.get("notes",""),"url":d["url"],"sha256":d["sha256"],"size":d["size"],"parts":d.get("parts",[]),"product":d.get("product") }
+    return {"files":d.get("files",[]),"status":"SIGNED_UPDATE_AVAILABLE","version":d["version"],"notes":d.get("notes",""),"url":d["url"],"sha256":d["sha256"],"size":d["size"],"parts":d.get("parts",[]),"product":d.get("product") }
 
 def download(path,current,target):
     """Re-fetch and verify manifest; stage bytes only, never execute an old installer."""
@@ -49,6 +49,7 @@ def download(path,current,target):
     if data["status"]!="SIGNED_UPDATE_AVAILABLE":return data
     trust=json.loads(Path(path).read_text(encoding="utf-8"),object_pairs_hook=unique)
     origins=trust["origins"];opener=build_opener(Redirects(origins))
+    if data.get("files"):raise ValueError("Paquete EXE/BIN: usa Preparar actualización Cleanroom para preservar todos los archivos")
     dest=Path(target);temp=dest.with_suffix(dest.suffix+".partial")
     full=hashlib.sha256();total=0
     parts=data["parts"] or [{"url":data["url"],"size":data["size"],"sha256":data["sha256"]}]
@@ -71,3 +72,49 @@ def download(path,current,target):
         return {"status":"SIGNED_DOWNLOAD_VERIFIED","path":str(dest),"version":data["version"],"note":"No ejecutado; comprobar compatibilidad con Cleanroom y firma Authenticode."}
     finally:
         if temp.exists():temp.unlink()
+
+def package_files(data):
+    """Named Inno Setup files, NOT byte chunks; each file covered by signed manifest."""
+    rows=data.get("files",[])
+    if not isinstance(rows,list) or not 1<=len(rows)<=24:raise ValueError("Lista de archivos inválida")
+    names=set();total=0;exe=[]
+    for r in rows:
+        name=r["name"]
+        if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.(exe|bin)",name,re.I) or ".." in name:
+            raise ValueError("Nombre de archivo inválido")
+        if name.casefold() in names:raise ValueError("Nombre duplicado")
+        names.add(name.casefold())
+        if type(r["size"]) is not int or r["size"]<=0 or not re.fullmatch("[0-9a-f]{64}",r["sha256"]):raise ValueError("Archivo inválido")
+        total+=r["size"]
+        if name.lower().endswith(".exe"):exe.append(r)
+    if total>12*1024**3 or len(exe)!=1:raise ValueError("Paquete inválido")
+    main=exe[0]
+    if main["sha256"]!=data["sha256"] or main["size"]!=data["size"] or main["url"]!=data["url"]:raise ValueError("EXE no coincide con manifiesto")
+    stem=Path(main["name"]).stem
+    bins=[r["name"] for r in rows if r is not main]
+    if any(not re.fullmatch(re.escape(stem)+r"-\d+\.bin",name,re.I) for name in bins):raise ValueError("BIN no coincide con instalador")
+    if bins and {int(Path(n).stem.rsplit("-",1)[1]) for n in bins}!=set(range(1,len(bins)+1)):raise ValueError("Segmentos incompletos")
+    return rows,main
+
+def download_package(path,current,directory,data=None):
+    data=data or check(path,current)
+    if data["status"]!="SIGNED_UPDATE_AVAILABLE":raise ValueError("No hay actualización disponible")
+    rows,main=package_files(data)
+    trust=json.loads(Path(path).read_text(encoding="utf-8"),object_pairs_hook=unique)
+    origins=trust["origins"];opener=build_opener(Redirects(origins))
+    directory=Path(directory)
+    for r in rows:
+        dest=directory/r["name"];tmp=dest.with_suffix(dest.suffix+".partial")
+        if dest.exists():raise ValueError("Destino existente")
+        h=hashlib.sha256();count=0
+        try:
+            with tmp.open("xb") as f,opener.open(Request(trusted(r["url"],origins)),timeout=30) as source:
+                while b:=source.read(1024*1024):
+                    count+=len(b)
+                    if count>r["size"]:raise ValueError("Archivo demasiado grande")
+                    h.update(b);f.write(b)
+                f.flush();os.fsync(f.fileno())
+            if count!=r["size"] or h.hexdigest()!=r["sha256"]:raise ValueError("Integridad incorrecta")
+            tmp.rename(dest)
+        finally:tmp.unlink(missing_ok=True)
+    return directory/main["name"]

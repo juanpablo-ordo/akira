@@ -45,7 +45,8 @@ from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
 from akira.desktop_tools import open_application,pin_hash,verify_pin,redact,startup,APP_NAMES
 from akira.document_reader import passages
-from akira.hardware import detect as detect_hardware,select_model
+from akira.hardware import detect as detect_hardware,select_model,telemetry
+from akira.web_research import search as web_search,evidence as web_evidence
 from akira.model_catalog import download_gemma,NAME as GEMMA_NAME
 from akira.commands import parse as parse_command
 
@@ -285,6 +286,7 @@ class Window(QMainWindow):
         self.desktop_app=QComboBox();self.desktop_app.addItems(list(APP_NAMES));l.addWidget(self.desktop_app)
         b=QPushButton("Abrir aplicación seleccionada");b.clicked.connect(self.open_desktop_app);l.addWidget(b)
         l.addStretch();self.tabs.addTab(a,"Sistema y privacidad")
+        b=QPushButton("Medir recursos NVIDIA y RAM");b.clicked.connect(lambda:self.submit("telemetry",telemetry,lambda v:self.hardware_text.setPlainText(dump(v))));l.insertWidget(0,b)
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
@@ -719,6 +721,8 @@ class Window(QMainWindow):
         q=self.prompt.text().strip()
         if not q or "chat" in self.jobs:return
         self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
+        if q.lower().startswith("investiga:") or q.lower().startswith("busca en internet:"):
+            self.ask_web(q.split(":",1)[1].strip(),q);return
         if self.command(q):return
         context=self.assistant_context()
         if self.attachment:
@@ -727,6 +731,18 @@ class Window(QMainWindow):
         def done(a):
             if self.conversations.append(session,q,a):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+a)
         self.submit("chat",lambda:local_chat(q,context,model,old),done)
+    def ask_web(self,query,original):
+        if not query:return
+        if QMessageBox.question(self,"Búsqueda web","¿Enviar esta consulta a Wikipedia y al índice GDELT? No se envía información de cuenta automáticamente.")!=QMessageBox.StandardButton.Yes:return
+        model=self.model.text();session=self.conversations.id
+        def run():
+            data=web_search(query)
+            if not data["results"]:return "No se obtuvieron fuentes. "+dump(data["errors"])
+            answer=local_chat(query+" Usa números de fuente y distingue extractos de titulares.",{"web_sources":web_evidence(data)},model)
+            return answer+"\nFuentes consultadas:\n"+"\n".join(str(i+1)+". "+r["title"]+" — "+r["url"]+" ("+r["kind"]+")" for i,r in enumerate(data["results"][:3]))
+        def done(answer):
+            if self.conversations.append(session,original,answer):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+answer)
+        self.submit("chat",run,done)
     def refresh_voices(self):
         self.speech_voice.clear();self.speech_voice.addItems(VOICES.get(self.lang.currentText(),[]))
     def interrupt_audio(self):
@@ -754,7 +770,8 @@ class Window(QMainWindow):
         model=self.model.text();language=self.lang.currentText();voice=self.speech_voice.currentText();rate=self.speech_rate.value();session=self.conversations.id
         listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang}))
         speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"voice":""}))
-        self.call=Call(listen,lambda q,h:local_chat(q,self.assistant_context(),model,h),speak,self.stop_voice)
+        context=self.assistant_context()
+        self.call=Call(listen,lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) else local_chat(q,context,model,h)),speak,self.stop_voice)
         call=self.call
         self.submit("call",lambda:call.run(language,self.call_state.emit,lambda q,a:self.call_turn.emit(session,q,a)),lambda text:self.call_label.setText(text))
     def end_call(self):
@@ -762,6 +779,7 @@ class Window(QMainWindow):
     def on_call_turn(self,session,q,a):
         if self.conversations.append(session,q,a):
             self.history=list(self.conversations.turns);self.chat.appendPlainText("Tú: "+q+"\\nAKIRA: "+a)
+            if parse_command(q):self.command(q)
     def trust_path(self):
         root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
         return root/"release_trust.json"

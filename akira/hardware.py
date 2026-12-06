@@ -31,3 +31,22 @@ def select_model(hardware,gemma_present):
     layers=hardware["suggested_gpu_layers"]
     if strong:layers=0 if free<2200 else 8 if free<4500 else 20 if free<6500 else 32
     return {"model":choice,"threads":hardware["suggested_threads"],"context":4096 if strong else hardware["suggested_context"],"layers":layers,"reason":"Estimated available memory; manual override remains available"}
+
+def telemetry():
+    result=detect()
+    result["gpu_telemetry"]=None
+    try:
+        r=subprocess.run(["nvidia-smi","--query-gpu=name,temperature.gpu,power.draw,utilization.gpu,utilization.memory","--format=csv,noheader,nounits"],capture_output=True,text=True,timeout=4,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        if r.returncode==0:
+            rows=[]
+            for line in r.stdout.splitlines():
+                name,temp,power,gpu,mem=line.rsplit(",",4)
+                def num(s):
+                    try:return float(s.strip())
+                    except ValueError:return None
+                rows.append({"name":name.strip(),"temperature_c":num(temp),"power_w":num(power),"gpu_pct":num(gpu),"memory_controller_pct":num(mem)})
+            result["gpu_telemetry"]=rows
+    except (OSError,ValueError,subprocess.SubprocessError):pass
+    result["cpu_temperature_c"]=None
+    result["note"]="NVIDIA telemetry when exposed by driver; CPU temperature not available from this adapter"
+    return result

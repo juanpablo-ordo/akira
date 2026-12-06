@@ -48,10 +48,10 @@ def slot(priority=False):
 def compact_context(context,limit=2600):
     """Return valid bounded JSON, prioritize proposal and technical evidence."""
     def encode(x):return json.dumps(x,ensure_ascii=False,separators=(",",":"),default=str)
-    def trim(x,depth=0):
+    def trim(x,depth=0,key=""):
         if depth>7:return None
-        if isinstance(x,str):return x[:140]
-        if isinstance(x,dict):return {str(k)[:80]:trim(v,depth+1) for k,v in list(x.items())[:28]}
+        if isinstance(x,str):return x[:2100 if key=="passages" else 500 if key=="text" else 140]
+        if isinstance(x,dict):return {str(k)[:80]:trim(v,depth+1,str(k)) for k,v in list(x.items())[:28]}
         if isinstance(x,(tuple,list)):return [trim(v,depth+1) for v in x[:3]]
         return x
     value=trim(context)
