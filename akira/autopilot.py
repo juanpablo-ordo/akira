@@ -1,4 +1,4 @@
-"""Continuous demo-only controller. No model approval fabricated, no live account path."""
+"""Continuous account-authorized controller. No model approval fabricated."""
 import time, threading
 from .core import SYMBOLS
 from .decision import ranked
@@ -12,7 +12,7 @@ class Autopilot:
         self.lock=threading.RLock();self.enabled=False;self.epoch=0;self.seen={}
     def enable(self):
         with self.lock:
-            if not self.gateway.armed or self.gateway.uncertain:raise RuntimeError("Autoriza primero la cuenta demo")
+            if not self.gateway.armed or self.gateway.uncertain:raise RuntimeError("Autoriza primero la cuenta conectada")
             self.epoch+=1;self.enabled=True;self.seen.clear()
     def stop(self):
         with self.lock:self.enabled=False;self.epoch+=1
@@ -25,6 +25,9 @@ class Autopilot:
             self.stop();return [{"code":"DISARMED_OR_UNCERTAIN"}]
         if not snapshot or time.time()-snapshot.get("time",0)>30:
             return [{"code":"STALE_SNAPSHOT"}]
+        expected=tuple(snapshot.get("account_id",[]))
+        if not self.gateway.armed or expected!=(*self.gateway.armed,self.gateway.armed_mode):
+            self.stop();return [{"code":"ACCOUNT_CHANGED"}]
         # Reconciliation and protection are a separate worker, even without a model.
         occupied={x["symbol"] for x in snapshot.get("orders",[])+snapshot.get("positions",[])}
         out=[]
@@ -61,9 +64,9 @@ class Autopilot:
                     # Serialize final permission against stop and configuration revisions.
                     with self.lock:
                         if not self.enabled or self.epoch!=epoch or self.core.snapshot()["paused"]:return out
-                        result=self.gateway.execute(proposal,review,evidence,commission,slip)
+                        result=self.gateway.execute(proposal,review,evidence,commission,slip,expected=expected)
                     out.append({"symbol":symbol,**result});self.store.event("auto_demo",out[-1])
-                    if result["code"]=="DEMO_BROKER_ACCEPTED" or self.gateway.uncertain:return out
+                    if result["code"]=="BROKER_ACCEPTED" or self.gateway.uncertain:return out
             except Exception as e:
                 out.append({"symbol":symbol,"code":"AUTO_ERROR","detail":str(e)[:180]})
         return out

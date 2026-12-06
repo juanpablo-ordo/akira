@@ -1,5 +1,5 @@
-"""Explicitly armed demo-only MT5 gateway, serialized with the read actor.
-No real account order path. Unknown outcomes require manual reconciliation.
+"""MT5 gateway for demo and real USD accounts; explicit account-specific authorization.
+Unknown outcomes require reconciliation. Legacy journal names retained for compatibility.
 """
 import time, math
 from dataclasses import replace
@@ -9,13 +9,14 @@ from .exposure import exposure
 from .session_risk import session
 from .core import SYMBOLS
 from .order_journal import reconcile
+from .account_policy import identity,capital_budget
 
 MAGIC=502026
 
 class DemoGateway:
     def __init__(self, core, store, api=None):
         self.core=core; self.store=store; self.api=api
-        self.armed=None; self.uncertain=False
+        self.armed=None; self.armed_mode=None; self.uncertain=False
         # Restart never automatically re-arms.
     def _api(self):
         if self.api is not None:return self.api
@@ -23,30 +24,32 @@ class DemoGateway:
         return mt5
     def _account(self,m):
         a=m.account_info()
-        if not a or a.trade_mode!=m.ACCOUNT_TRADE_MODE_DEMO or a.currency!="USD":
-            raise RuntimeError("Solo se permite una cuenta demo USD")
+        identity(m,a)
         return a
-    def arm(self):
+    def arm(self,expected=None,real_confirmed=False):
         m=self._api()
         with _LOCK:
             if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
             try:
-                a=self._account(m);account=(a.login,a.server)
-                self.armed=None;self.uncertain=True
+                a=self._account(m);actual=identity(m,a);account=actual[:2]
+                self.armed=None;self.armed_mode=None;self.uncertain=True
+                if expected is None or tuple(expected)!=actual:raise RuntimeError("La cuenta cambió; actualiza MT5 y confirma nuevamente")
+                if actual[2]=="REAL" and not real_confirmed:raise RuntimeError("Cuenta real requiere autorización explícita")
                 state=reconcile(m,self.store,account,MAGIC)
                 if state["code"]!="RECONCILED":return {"status":"DEMO_BLOCKED",**state}
-                self.armed=account;self.uncertain=False
-                return {"status":"DEMO_ARMED","server":a.server,**state}
+                self.armed=account;self.armed_mode=actual[2];self.uncertain=False
+                return {"status":"ACCOUNT_ARMED","mode":self.armed_mode,"server":a.server,**state}
             finally:m.shutdown()
     def disarm(self):
         # Serialize permission changes against any in-flight broker send.
-        with _LOCK:self.armed=None
+        with _LOCK:self.armed=None;self.armed_mode=None
     def _check(self,m):
         a=self._account(m)
-        if self.armed!=(a.login,a.server) or self.uncertain:
-            raise RuntimeError("Demo no autorizada o envío anterior incierto")
+        if not self.armed or (*self.armed,self.armed_mode)!=identity(m,a):
+            self.armed=None;self.armed_mode=None;raise RuntimeError("Cuenta MT5 cambió o no está autorizada")
+        if self.uncertain:raise RuntimeError("Envío anterior incierto")
         return a
-    def execute(self,p,review,evidence,commission_per_lot,slip_points):
+    def execute(self,p,review,evidence,commission_per_lot,slip_points,expected=None):
         m=self._api()
         if not all(type(x) in (int,float) and math.isfinite(x) and x>=0 for x in (commission_per_lot,slip_points)):
             raise ValueError("Costes inválidos")
@@ -55,6 +58,7 @@ class DemoGateway:
             reserved=False; attempted=False
             try:
                 a=self._check(m)
+                if expected is None or tuple(expected)!=identity(m,a):return {"code":"ACCOUNT_CHANGED"}
                 if not m.symbol_select(p.symbol,True):return {"code":"SYMBOL_UNAVAILABLE"}
                 info=m.symbol_info(p.symbol);tick=m.symbol_info_tick(p.symbol)
                 if not info or not tick or time.time()-tick.time>10 or tick.time>time.time()+2:
@@ -94,12 +98,13 @@ class DemoGateway:
                     return -x+cost if loss else x-cost
                 adverse=sl-p.side*slip_points*point
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss)
+                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=capital_budget(a,self.armed_mode,external_risk,daily_loss))
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]
                 margin=m.order_calc_margin(dealtype,p.symbol,volume,price)
                 if margin is None or not math.isfinite(margin) or margin>a.margin_free*.8:return {"code":"MARGIN_LOW"}
+                if self.armed_mode=="REAL" and a.equity<3*(a.margin+margin):return {"code":"REAL_MARGIN_LEVEL_LOW"}
                 if p.kind=="RUNNER":
                     typ=dealtype; action=m.TRADE_ACTION_DEAL
                     mask=int(info.filling_mode)
@@ -122,17 +127,17 @@ class DemoGateway:
                     profile,rev=self.core.profile(p.symbol)
                     if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
-                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"frame":profile.frame,"profile":vars(profile),"commission_per_lot":commission_per_lot,"review_valid_until":review.valid_until})
+                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"profile":vars(profile),"commission_per_lot":commission_per_lot,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}
                     accepted=result.retcode in (m.TRADE_RETCODE_DONE,m.TRADE_RETCODE_PLACED,m.TRADE_RETCODE_DONE_PARTIAL)
                     row={"code":"DEMO_BROKER_ACCEPTED" if accepted else "DEMO_BROKER_RESULT_RECONCILE",
-                         "id":p.id,"account":[a.login,a.server],"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
+                         "id":p.id,"account":[a.login,a.server],"account_mode":self.armed_mode,"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
                     self.store.event("demo_result",row)
                     # Only a definitive accepted broker reply clears uncertainty; never retry a timeout.
                     if accepted and (row["order"] or row["deal"]):self.uncertain=False
-                    return row
+                    return {**row,"code":"BROKER_ACCEPTED" if accepted else "BROKER_RESULT_RECONCILE"}
             finally:
                 if reserved:self.core.release(p.id)
                 m.shutdown()

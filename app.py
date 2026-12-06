@@ -127,7 +127,8 @@ class Window(QMainWindow):
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
-        layout.addWidget(title);layout.addWidget(QLabel("MT5 • Piloto automático solo demo autorizado; cuenta real deshabilitada."))
+        layout.addWidget(title);layout.addWidget(QLabel("MT5 • Detección automática DEMO / REAL · autorización por cuenta"))
+        self.account_label=QLabel("MT5: sin lectura · no autorizado");layout.addWidget(self.account_label)
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
@@ -138,16 +139,16 @@ class Window(QMainWindow):
         b=QPushButton("Estudio fuera de muestra");b.clicked.connect(self.study);r.addWidget(b)
         b=QPushButton("Estrés de costes");b.clicked.connect(self.stress_study);r.addWidget(b)
         self.chart=Chart();l.addWidget(self.chart);self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.currentTextChanged.connect(self.render);l.addWidget(self.chart_mode);l.addWidget(QLabel("Precio: EMA21/50, SMA20, Bollinger, VWAP, soporte y resistencia; osciladores seleccionables."));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
-        a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Demo USD únicamente. Revisa la propuesta y costes. No se activa dinero real."))
+        a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Cuenta detectada por MT5. La cuenta REAL requiere consentimiento específico y límites adicionales."))
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
         self.demo_choice=QComboBox();l.addWidget(self.demo_choice)
         self.demo_commission=QDoubleSpinBox();self.demo_commission.setRange(0,10000);self.demo_commission.setSuffix(" USD/lote");l.addWidget(QLabel("Comisión ida/vuelta estimada (verificar con broker)"));l.addWidget(self.demo_commission)
         self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(10);l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
-        for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta demo",self.arm_demo),("Revisar y enviar a demo",self.send_demo),("Desautorizar demo",self.disarm_demo)):
+        for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta MT5",self.arm_demo),("Revisar y enviar a MT5",self.send_demo),("Desautorizar cuenta",self.disarm_demo)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
-        self.auto_switch=QCheckBox("Piloto automático DEMO (riesgo compartido, una posición por símbolo)")
+        self.auto_switch=QCheckBox("Piloto automático (cuenta autorizada, riesgo compartido)")
         self.auto_switch.toggled.connect(self.toggle_auto);l.addWidget(self.auto_switch)
-        self.tabs.addTab(a,"Operaciones demo")
+        self.tabs.addTab(a,"Operaciones")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         b=QPushButton("Consultar Bybit y Fed");b.clicked.connect(self.sources);r.addWidget(b)
         self.live=QCheckBox("Liquidaciones Bybit BTCUSDT en directo");self.live.toggled.connect(lambda v:self.liquidations.start() if v else self.liquidations.stop());r.addWidget(self.live)
@@ -262,7 +263,10 @@ class Window(QMainWindow):
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
-            self.snapshot=value;self.render();self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"))
+            self.snapshot=value;self.render();self.render_account();
+            if self.demo.armed and tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode):
+                self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
+            self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
             if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
             if self.auto_switch.isChecked() and "demo-order" not in self.jobs:
@@ -270,6 +274,10 @@ class Window(QMainWindow):
                 for symbol in SYMBOLS:
                     self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
+    def render_account(self):
+        v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
+        authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and not self.demo.uncertain)
+        self.account_label.setText("MT5: "+mode+" · "+("AUTORIZADO" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+str(v.get("equity","—"))+" "+str(v.get("currency","")))
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
         bars=data.get("bars",[]);self.chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText())
@@ -283,13 +291,17 @@ class Window(QMainWindow):
         except Exception as e:self.analysis.setPlainText(str(e))
     def toggle_auto(self,enabled):
         if not enabled:self.auto.stop();return
-        if QMessageBox.question(self,"Piloto demo","Autorizar análisis y envíos automáticos SOLO en demo USD hasta desactivarlo. ¿Continuar?")!=QMessageBox.StandardButton.Yes:
+        if not self.demo.armed:
+            self.auto_switch.setChecked(False);return
+        kind=self.demo.armed_mode
+        if QMessageBox.question(self,"Piloto "+kind,"¿Autorizar nuevas órdenes automáticas en "+kind+" hasta desactivarlo? "+("RIESGO DE PÉRDIDA DE DINERO REAL." if kind=="REAL" else "Fondos virtuales."))!=QMessageBox.StandardButton.Yes:
             self.auto_switch.setChecked(False);return
         try:self.auto.enable();self.refresh()
         except Exception as e:self.auto_switch.setChecked(False);self.demo_text.appendPlainText(str(e))
     def auto_result(self,rows):
         for row in rows:self.demo_text.appendPlainText(dump(row))
-        if self.demo.uncertain:self.auto_switch.setChecked(False)
+        if self.demo.uncertain or not self.demo.armed:self.auto_switch.setChecked(False)
+        self.render_account()
     def prepare_demo(self):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         p,rev=self.core.profile(s)
@@ -300,15 +312,27 @@ class Window(QMainWindow):
             self.demo_text.setPlainText(dump({"diagnostico":diagnostic,"candidatos":[{"propuesta":vars(x.proposal),"score":x.score,"evidencia":x.evidence} for x in choices]}))
         except Exception as e:self.demo_proposals=[];self.demo_choice.clear();self.demo_text.setPlainText(str(e))
     def arm_demo(self):
-        if self.updating:self.demo_text.appendPlainText("Actualización en curso");return
-        if QMessageBox.question(self,"Autorizar demo","¿Autorizar envío a la cuenta DEMO USD actualmente conectada? No se autoriza dinero real.")!=QMessageBox.StandardButton.Yes:return
-        self.submit("demo-arm",self.demo.arm,lambda r:self.demo_text.appendPlainText(dump(r)))
+        if self.updating:return
+        account=self.snapshot.get("account_id")
+        if not account or time.time()-self.snapshot.get("time",0)>30 or account[2] not in ("DEMO","REAL") or self.snapshot.get("currency")!="USD":
+            self.demo_text.appendPlainText("Actualiza MT5; se requiere cuenta demo/real USD identificada.");self.refresh();return
+        kind=account[2]
+        msg=f"Cuenta {kind} · {account[0]} · {account[1]}."
+        if kind=="REAL":msg+=" DINERO REAL: existe riesgo de pérdida. Se aplican topes adicionales de capital. ¿Autorizar esta cuenta?"
+        else:msg+=" ¿Autorizar operaciones con fondos virtuales?"
+        if QMessageBox.question(self,"Autorizar "+kind,msg)!=QMessageBox.StandardButton.Yes:return
+        self.auto_switch.setChecked(False)
+        def done(r):
+            self.demo_text.appendPlainText(dump(r));self.render_account()
+        self.submit("demo-arm",lambda:self.demo.arm(tuple(account),real_confirmed=kind=="REAL"),done)
     def disarm_demo(self):
-        self.pause.setChecked(True);self.auto_switch.setChecked(False);self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Demo desautorizada"))
+        self.pause.setChecked(True);self.auto_switch.setChecked(False);self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Cuenta desautorizada"))
     def send_demo(self):
         i=self.demo_choice.currentIndex()
         if self.auto_switch.isChecked():self.demo_text.appendPlainText("Desactiva el piloto para envío manual.");return
         if i<0 or i>=len(self.demo_proposals):return
+        expected=tuple(self.snapshot.get("account_id",[]))
+        if not self.demo.armed or expected!=(*self.demo.armed,self.demo.armed_mode):self.demo_text.appendPlainText("Autoriza la cuenta actual antes del envío.");return
         p=self.demo_proposals[i]; data=self.snapshot.get("symbols",{}).get(p.symbol,{})
         if not data.get("bars"):return
         try:evidence={"mt5_closed_bars":extra(data["bars"],data["frame"],time.time())}
@@ -317,10 +341,10 @@ class Window(QMainWindow):
         if guard:self.demo_text.appendPlainText(dump(guard));return
         evidence["external_research"]=external
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
-        if QMessageBox.question(self,"Enviar a demo",dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar solo a demo si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
+        if QMessageBox.question(self,"Enviar a "+self.demo.armed_mode,dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar a la cuenta autorizada si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
         def run():
             review=request_review(p,model,evidence)
-            return self.demo.execute(p,review,evidence,commission,slip)
+            return self.demo.execute(p,review,evidence,commission,slip,expected=expected)
         self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
     def bundled_model(self):
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
@@ -363,7 +387,7 @@ class Window(QMainWindow):
         self.end_call();self.conversations.reset();self.history=[];self.chat.clear()
     def assistant_context(self):
         snapshot=self.snapshot
-        return {"mode":"demo-only","risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
+        return {"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
     def command(self,q):
         intent=parse_command(q)
         if intent is None:return False
@@ -388,7 +412,7 @@ class Window(QMainWindow):
                     self.chat.appendPlainText("AKIRA: indica BTC u oro para preparar la orden.");return True
                 symbol=active[0]
             if not self.demo.armed:
-                self.chat.appendPlainText("AKIRA: autoriza primero tu cuenta demo USD. No se envía dinero real.");return True
+                self.chat.appendPlainText("AKIRA: autoriza primero la cuenta MT5 detectada; REAL requiere confirmación específica.");return True
             if self.auto_switch.isChecked():
                 self.chat.appendPlainText("AKIRA: desactiva el piloto para una solicitud manual.");return True
             self.symbol.setCurrentText(symbol);self.prepare_demo()
@@ -454,7 +478,7 @@ class Window(QMainWindow):
     def install_update(self):
         if not self.staged_upgrade:self.update_result.setPlainText("Prepara una actualización firmada primero.");return
         if self.updating or self.demo.armed or self.demo.uncertain or any(k.startswith("auto-") or k in ("demo-order","demo-arm","demo-disarm","protection","call") for k in self.jobs):
-            self.update_result.setPlainText("Desautoriza demo, termina llamada y espera a que acaben acciones operativas.");return
+            self.update_result.setPlainText("Desautoriza la cuenta, termina llamada y espera a que acaben acciones operativas.");return
         if not self.snapshot or time.time()-self.snapshot.get("time",0)>30 or self.snapshot.get("orders") or self.snapshot.get("positions"):
             self.update_result.setPlainText("Se requiere lectura MT5 reciente y sin exposición. No cerraré operaciones automáticamente.");return
         if QMessageBox.question(self,"Instalar actualización", "¿Cerrar AKIRA e iniciar instalador firmado "+self.staged_upgrade["version"]+"? Se respaldará configuración, chat y registro local. No se modificará la cuenta MT5.")!=QMessageBox.StandardButton.Yes:return

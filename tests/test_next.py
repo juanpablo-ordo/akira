@@ -7,9 +7,9 @@ from akira.strategies import proposals
 from akira.market import Bar
 
 class Next(unittest.TestCase):
-    def test_real_account_rejected(self):
-        api=SimpleNamespace(ACCOUNT_TRADE_MODE_DEMO=0,account_info=lambda:SimpleNamespace(trade_mode=2,currency="USD"))
-        with self.assertRaises(RuntimeError):DemoGateway(Core(),None,api)._account(api)
+    def test_real_account_without_identity_rejected(self):
+        api=SimpleNamespace(ACCOUNT_TRADE_MODE_DEMO=0,ACCOUNT_TRADE_MODE_REAL=2,account_info=lambda:SimpleNamespace(trade_mode=2,currency="USD",login=1,server="s"))
+        with self.assertRaises(RuntimeError):DemoGateway(Core(),None,api)._check(api)
     def test_review_exact_context(self):
         p=Proposal("BTCUSDm",1,1,100,90,120,1000)
         d={"proposal_id":p.id,"symbol":p.symbol,"revision":1,"verdict":"approve","valid_until":900,"evidence_ids":["x"]}

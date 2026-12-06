@@ -2,6 +2,7 @@
 import time, threading
 from .market import Bar
 from .core import SYMBOLS, FRAMES
+from .account_policy import mode
 
 _LOCK=threading.Lock()
 
@@ -15,7 +16,7 @@ def market_snapshot(frames):
             if account is None: raise RuntimeError("MT5 sin cuenta")
             positions=mt5.positions_get(); orders=mt5.orders_get()
             if positions is None or orders is None: raise RuntimeError("No se pudo conciliar posiciones y pendientes")
-            result={"time":time.time(),"currency":account.currency,"balance":account.balance,"equity":account.equity,
+            result={"time":time.time(),"account_id":[int(account.login),str(account.server),mode(mt5,account)],"account_mode":mode(mt5,account),"currency":account.currency,"balance":account.balance,"equity":account.equity,"margin":account.margin,"margin_free":account.margin_free,"margin_level":account.margin_level,"trade_allowed":bool(account.trade_allowed and account.trade_expert),
                     "positions":[{"symbol":p.symbol,"ticket":p.ticket,"volume":p.volume,"open":p.price_open,"sl":p.sl,"tp":p.tp,"profit":p.profit} for p in positions],
                     "orders":[{"symbol":p.symbol,"ticket":p.ticket,"volume":p.volume_current,"entry":p.price_open,"sl":p.sl,"tp":p.tp} for p in orders],
                     "symbols":{}}

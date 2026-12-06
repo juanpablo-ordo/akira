@@ -122,7 +122,7 @@ class Core:
             self._cooldown[symbol] = (ticket, closed_at, until)
             return until
     def reserve(self, p, now, review, evidence, loss: Callable[[float], float],
-                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0, daily_loss=0.0):
+                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0, daily_loss=0.0, account_cap=None):
         """Simulation only. loss/gain must include estimated costs in account USD."""
         with self._lock:
             profile, rev = self.profile(p.symbol)
@@ -146,7 +146,9 @@ class Core:
             if not finite(daily_loss) or daily_loss<0:return {"code":"DAILY_HISTORY_INVALID"}
             reserved=sum(x[1] for x in self._reserved.values())
             if daily_loss>=self._daily:return {"code":"DAILY_LOSS_LIMIT","loss":daily_loss,"limit":self._daily}
-            budget = max(0, min(profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
+            if account_cap is None:account_cap=equity
+            if not finite(account_cap) or account_cap<0:return {"code":"ACCOUNT_CAP_INVALID"}
+            budget = max(0, min(account_cap,profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
             try:
                 minimum = loss(min_volume)
                 if not finite(minimum) or minimum <= 0:
