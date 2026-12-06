@@ -11,6 +11,7 @@ from .core import SYMBOLS
 from .order_journal import reconcile
 from .account_policy import identity,capital_budget
 from .adaptive import features,risk_factor
+from .costs import cost_budget,stress_levels
 
 MAGIC=502026
 
@@ -68,7 +69,7 @@ class DemoGateway:
                 if orders is None or positions is None:return {"code":"RECONCILE_FAILED"}
                 # Independent symbols with shared risk, no opposing same-symbol entries.
                 if any(x.symbol==p.symbol for x in (*orders,*positions)):return {"code":"SYMBOL_OCCUPIED"}
-                try:external_risk,_=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS)
+                try:external_risk,_=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS})
                 except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
                 try:day=session(m)
                 except Exception as e:return {"code":"DAILY_HISTORY_UNAVAILABLE","detail":str(e)[:150]}
@@ -92,19 +93,22 @@ class DemoGateway:
                 if p.kind=="STOP" and p.side*(price-quote)<=dist:return {"code":"STOP_WRONG_SIDE"}
                 dealtype=m.ORDER_TYPE_BUY if p.side==1 else m.ORDER_TYPE_SELL
                 evaluated=replace(p,entry=price,stop=sl,target=tp)
-                def calc(v,exit,loss):
-                    x=m.order_calc_profit(dealtype,p.symbol,v,price,exit)
-                    if x is None:raise RuntimeError("order_calc_profit failed")
-                    cost=commission_per_lot*v
-                    return -x+cost if loss else x-cost
-                adverse=sl-p.side*slip_points*point
-                if adverse<=0:return {"code":"INVALID_ADVERSE_STOP"}
                 profile,_=self.core.profile(p.symbol)
+                try:
+                    adverse_entry,adverse,net_target=stress_levels(p.side,p.kind,price,sl,tp,slip_points*point)
+                    cost_per_lot=cost_budget(commission_per_lot,profile.carry_usd_per_lot_day,profile.carry_budget_days)
+                except ValueError:return {"code":"INVALID_NET_GEOMETRY"}
+                def calc(v,exit,loss):
+                    x=m.order_calc_profit(dealtype,p.symbol,v,adverse_entry,exit)
+                    if x is None:raise RuntimeError("order_calc_profit failed")
+                    cost=cost_per_lot*v
+                    return -x+cost if loss else x-cost
                 quality=evidence.get("quality",{})
                 factor=risk_factor(profile,quality)
                 cap=min(capital_budget(a,self.armed_mode,external_risk,daily_loss),profile.risk_usd*factor)
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,tp,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap)
+                    lambda v:calc(v,net_target,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap)
+                risk={**risk,"cost_assumptions":{"commission_usd_per_lot":commission_per_lot,"carry_usd_per_lot_day":profile.carry_usd_per_lot_day,"carry_budget_days":profile.carry_budget_days,"slip_points_each_market_fill":slip_points,"adverse_entry":adverse_entry,"adverse_stop":adverse,"adverse_target":net_target,"volatility_factor":factor}}
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]

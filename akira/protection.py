@@ -54,7 +54,7 @@ def manage(gateway,snapshot,commission=0):
                     if unit<=0:continue
                     profit=m.order_calc_profit(m.ORDER_TYPE_BUY if side==1 else m.ORDER_TYPE_SELL,pos.symbol,pos.volume,p.entry,p.entry+side*unit)
                     if profit is None or profit<=0:continue
-                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+max(0,-float(pos.swap))
+                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+max(0,-float(pos.swap))+profile.carry_usd_per_lot_day*profile.carry_budget_days*pos.volume
                     candidate=protective_stop(p,profile,float(pos.sl),price,ind["atr14"],profit/unit,cost,gain_r>=profile.breakeven_r)
                     min_dist=max(info.trade_stops_level,info.trade_freeze_level)*info.point
                     if candidate is not None:

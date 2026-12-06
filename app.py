@@ -161,8 +161,9 @@ class Window(QMainWindow):
         self.idea_detail=QPlainTextEdit();self.idea_detail.setReadOnly(True);self.idea_detail.setMaximumHeight(180);l.addWidget(self.idea_detail);self.demo_choice.currentIndexChanged.connect(self.show_idea)
         b=QPushButton("Revisar candidata seleccionada (sin enviar)");b.clicked.connect(self.review_selected);l.addWidget(b)
         b=QPushButton("Biblioteca de estrategias");b.clicked.connect(lambda:self.idea_detail.setPlainText(dump(CATALOG)));l.addWidget(b)
-        self.demo_commission=QDoubleSpinBox();self.demo_commission.setRange(0,10000);self.demo_commission.setSuffix(" USD/lote");l.addWidget(QLabel("Comisión ida/vuelta estimada (verificar con broker)"));l.addWidget(self.demo_commission)
-        self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(10);l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
+        self.demo_commission=QDoubleSpinBox();self.demo_commission.setRange(0,10000);self.demo_commission.setValue(float(self.options.get("commission",0)));self.demo_commission.setSuffix(" USD/lote");l.addWidget(QLabel("Comisión ida/vuelta estimada (verificar con broker)"));l.addWidget(self.demo_commission)
+        self.demo_slip=QDoubleSpinBox();self.demo_slip.setRange(1,10000);self.demo_slip.setValue(float(self.options.get("slip",10)));l.addWidget(QLabel("Deslizamiento presupuestado en points"));l.addWidget(self.demo_slip)
+        b=QPushButton("Guardar costes (pausar entradas)");b.clicked.connect(self.apply_costs);l.addWidget(b)
         for name,fn in (("Preparar candidatos",self.prepare_demo),("Autorizar cuenta MT5",self.arm_demo),("Revisar y enviar a MT5",self.send_demo),("Desautorizar cuenta",self.disarm_demo)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.auto_switch=QCheckBox("Piloto automático (cuenta autorizada, riesgo compartido)")
@@ -237,7 +238,7 @@ class Window(QMainWindow):
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
             enabled=QCheckBox(s);enabled.setChecked(p.enabled);self.profile_switches[s]=enabled;form.addRow(enabled)
             fields={}
-            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5)):
+            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30)):
                 w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
             strategy=QComboBox();strategy.addItems(["ADAPTIVE","PENDINGS","RUNNER"]);strategy.setCurrentText(p.strategy);form.addRow("Estrategia",strategy)
             lot_mode=QComboBox();lot_mode.addItems(["automatic","fixed"]);lot_mode.setCurrentText(p.lot_mode);form.addRow("Modo lote",lot_mode)
@@ -289,6 +290,11 @@ class Window(QMainWindow):
         state=self.brain.state
         color=QColorDialog.getColor(QColor(self.brain.colors.get(state,"#7892a5")),self,"Color de "+state)
         if color.isValid():self.brain.colors[state]=color.name();self.brain.update();self.save()
+    def apply_costs(self):
+        self.pause.setChecked(True);self.auto_switch.setChecked(False)
+        for s in SYMBOLS:
+            profile,rev=self.core.profile(s);self.core.apply(s,profile,rev)
+        self.demo_proposals=[];self.demo_choice.clear();self.save();self.status.setText("Costes guardados, revisiones anteriores invalidadas.")
     def apply_daily(self):
         self.core.set_daily(self.daily_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite diario UTC actualizado; se invalidaron propuestas anteriores.")
@@ -296,7 +302,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -564,7 +570,7 @@ class Window(QMainWindow):
         if len(expected)!=3 or not d.get("bars"):self.status.setText("Actualiza MT5 primero");return
         cost=max(0,d["ask"]-d["bid"]);slip=self.demo_slip.value()*d.get("point",0)
         # Approximate conversion from USD per lot to price units using broker tick value.
-        value=d.get("tick_value",0);commission=self.demo_commission.value()*d.get("tick_size",0)/value if value>0 else None
+        value=d.get("tick_value",0);commission=(self.demo_commission.value()+p.carry_usd_per_lot_day*p.carry_budget_days)*d.get("tick_size",0)/value if value>0 else None
         if commission is None:self.status.setText("Tick value no disponible para estimar costes");return
         def run():
             bars=research_history(s,p.frame,expected)

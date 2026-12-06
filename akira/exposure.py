@@ -1,7 +1,7 @@
 """Conservative account exposure accounting with actual broker P/L calculations."""
 import math
-def exposure(m,orders,positions,commission,slip,known_symbols):
-    total=0.0; by_symbol={}
+def exposure(m,orders,positions,commission,slip,known_symbols,costs=None):
+    total=0.0; by_symbol={};costs=costs or {}
     for row,is_position in [(p,True) for p in positions]+[(o,False) for o in orders]:
         symbol=row.symbol
         if symbol not in known_symbols or row.sl<=0:
@@ -18,9 +18,10 @@ def exposure(m,orders,positions,commission,slip,known_symbols):
             side=1 if row.type in buys else -1
             volume=row.volume_current
         entry=row.price_open;sl=row.sl-side*slip*info.point
+        if not is_position and row.type in (m.ORDER_TYPE_BUY_STOP,m.ORDER_TYPE_SELL_STOP):entry+=side*slip*info.point
         if not all(math.isfinite(x) and x>0 for x in (entry,sl,volume)):raise ValueError("Exposición inválida")
         value=m.order_calc_profit(m.ORDER_TYPE_BUY if side==1 else m.ORDER_TYPE_SELL,symbol,volume,entry,sl)
         if value is None or not math.isfinite(value):raise ValueError("Riesgo no calculable")
-        risk=max(0,-value+commission*volume)
+        risk=max(0,-value+costs.get(symbol,commission)*volume)
         total+=risk;by_symbol[symbol]=by_symbol.get(symbol,0)+risk
     return total,by_symbol

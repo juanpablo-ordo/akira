@@ -68,22 +68,24 @@ def learn(store,expected,days=90):
             results={k:v for k,v in results.items() if k in intents}
             ds=m.history_deals_get(start,end);positions=m.positions_get()
             if ds is None or positions is None:raise RuntimeError("Historial MT5 incompleto")
-            rows,excluded=attribute(intents,results,ds,{getattr(p,"identifier",p.ticket) for p in positions},m.DEAL_ENTRY_IN,(m.DEAL_ENTRY_OUT,m.DEAL_ENTRY_OUT_BY),(m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL),502026)
-            groups={}
-            for r in rows:groups.setdefault((r["symbol"],r["frame"],r["kind"],r["strategy"]),[]).append(r)
-            evaluation=[]
-            for key,items in groups.items():
-                cut=int(len(items)*.7);train=metrics(items[:cut]);holdout=metrics(items[cut:])
-                enough=train["n"]>=30 and holdout["n"]>=15
-                evaluation.append({"group":key,"train":train,"holdout":holdout,"sample_sufficient":enough,
-                    "consistent_negative":bool(enough and train["mean_interval_approx"][1]<0 and holdout["mean_interval_approx"][1]<0)})
-            cohorts={}
-            for r in rows:
-                if r["frame"]:cohorts.setdefault(r["symbol"]+"|"+r["frame"],[]).append(r)
-            predictors={key:train(items) for key,items in cohorts.items()}
-            return {"predictors":predictors,"source":"MT5 + journal","account_mode":expected[2],"days":days,"summary":metrics(rows),"groups":evaluation,
-                    "rows":rows,"excluded":excluded,"note":"Solo posiciones cerradas atribuibles, costos registrados en deals; cargos separados no asignados. Intervalos descriptivos, dependencia temporal no corregida. Sin cambios automáticos de riesgo."}
+            live_ids={getattr(p,"identifier",p.ticket) for p in positions}
         finally:m.shutdown()
+    rows,excluded=attribute(intents,results,ds,live_ids,m.DEAL_ENTRY_IN,(m.DEAL_ENTRY_OUT,m.DEAL_ENTRY_OUT_BY),(m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL),502026)
+    groups={}
+    for r in rows:groups.setdefault((r["symbol"],r["frame"],r["kind"],r["strategy"]),[]).append(r)
+    evaluation=[]
+    for key,items in groups.items():
+        cut=int(len(items)*.7);train=metrics(items[:cut]);holdout=metrics(items[cut:])
+        enough=train["n"]>=30 and holdout["n"]>=15
+        evaluation.append({"group":key,"train":train,"holdout":holdout,"sample_sufficient":enough,
+            "consistent_negative":bool(enough and train["mean_interval_approx"][1]<0 and holdout["mean_interval_approx"][1]<0)})
+    cohorts={}
+    for r in rows:
+        if r["frame"]:cohorts.setdefault(r["symbol"]+"|"+r["frame"],[]).append(r)
+    predictors={key:train(items) for key,items in cohorts.items()}
+    return {"predictors":predictors,"source":"MT5 + journal","account_mode":expected[2],"days":days,"summary":metrics(rows),"groups":evaluation,
+            "rows":rows,"excluded":excluded,"note":"Solo posiciones cerradas atribuibles, costos registrados en deals; cargos separados no asignados. Intervalos descriptivos, dependencia temporal no corregida. Sin cambios automáticos de riesgo."}
+
 
 def experience_for(report,symbol,frame,kind,strategy):
     if not report:return {"status":"NO_HISTORY"}
