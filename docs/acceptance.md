@@ -61,3 +61,5 @@ Recreación de Inicio, métricas y acciones rápidas, Cuenta MT5 con tablas conf
 Diagnóstico neuronal con generación real y latencia; contexto JSON reducido sin cortar texto JSON a mitad; respuesta truncada no autoriza operación. Gemma 4 E2B opcional se descarga desde referencia de proveedor fijada en 0.5.1 y se verifica tamaño/SHA256; no se empaqueta ni se verifica disponibilidad real de descarga en CI. Terminal de registros nuevo. No se acredita superioridad del modelo o paridad total.
 
 Hipótesis específicas por horizonte M15/M30/H1/H4, filtro de modo de orden en ranking y núcleo, catálogo, detalle de candidata y revisión sin envío, registro de ideas y retiro explícito de pendientes propias seleccionadas con identidad y conciliación. No constituye validación de rentabilidad.
+
+Biblioteca local de chats con archivo, papelera, restauración, borrado explícito y memoria manual. Personalidades conversacionales, lectura limitada de TXT/CSV/JSON/DOCX sin ejecución. Inferencia serializada con espera acotada, métricas y bloqueo de redirects. La llamada se detiene al ocultar la ventana; no micrófono en bandeja. No acredita análisis completo de documentos extensos.

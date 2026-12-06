@@ -13,7 +13,8 @@ from akira.broker import market_snapshot
 from akira.analytics import extra,replay
 from akira.market import candidate
 from akira.feeds import book,news,Liquidations
-from akira.assistant import local_chat
+from akira.assistant import local_chat,diagnostics as inference_diagnostics
+from akira.attachments import extract as extract_attachment
 from akira.voice import Voice
 from akira.report import excel
 from akira.demo import DemoGateway
@@ -125,7 +126,7 @@ class Window(QMainWindow):
     speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -179,6 +180,16 @@ class Window(QMainWindow):
         self.model_heat=Heat();l.addWidget(QLabel("CoinGlass: intensidad MODELADA de liquidaciones BTCUSDT Binance; no importes ni datos de oro"));l.addWidget(self.model_heat);self.tabs.addTab(a,"Investigación")
         a=QWidget();l=QVBoxLayout(a);self.chat=QPlainTextEdit();self.chat.setReadOnly(True);l.addWidget(self.chat)
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
+        self.chat_library=QComboBox();l.addWidget(self.chat_library)
+        r=QHBoxLayout();l.addLayout(r)
+        for name,fn in (("Abrir chat",self.open_saved_chat),("Mover a papelera",self.trash_chat),("Restaurar",self.restore_chat),("Vaciar papelera",self.purge_chats)):
+            b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
+        self.refresh_chat_library()
+        self.memory_edit=QPlainTextEdit();self.memory_edit.setPlainText(self.conversations.memory);self.memory_edit.setMaximumHeight(80);l.addWidget(QLabel("Memoria explícita local (editable; no ejecuta instrucciones)"));l.addWidget(self.memory_edit)
+        b=QPushButton("Guardar memoria");b.clicked.connect(lambda:self.conversations.set_memory(self.memory_edit.toPlainText()));l.addWidget(b)
+        self.personality=QComboBox();self.personality.addItems(["PROFESIONAL","AMIGABLE","CONCISO","HUMOR"]);self.personality.setCurrentText(self.options.get("personality","PROFESIONAL"));l.addWidget(self.personality)
+        b=QPushButton("Adjuntar documento");b.clicked.connect(self.attach_document);l.addWidget(b);self.attachment_label=QLabel("Sin adjunto");l.addWidget(self.attachment_label)
+        b=QPushButton("Quitar adjunto");b.clicked.connect(self.clear_attachment);l.addWidget(b)
         self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Modelo local incluido o servidor 127.0.0.1:8080");l.addWidget(self.model)
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Pregunta a AKIRA");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
         r=QHBoxLayout();l.addLayout(r)
@@ -264,7 +275,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -433,7 +444,7 @@ class Window(QMainWindow):
     def repair_runtime(self):
         self.submit("runtime-repair",self.runtime.repair,self.runtime_status.setText)
     def model_log(self):
-        self.submit("runtime-log",self.runtime.diagnostic,lambda r:self.hardware_text.setPlainText(dump(r)))
+        self.submit("runtime-log",lambda:{**self.runtime.diagnostic(),"inference":inference_diagnostics()},lambda r:self.hardware_text.setPlainText(dump(r)))
     def bundled_model(self):
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
         layers=int(self.gpu_layers.value()); mode="vulkan" if layers else "cpu"
@@ -473,11 +484,46 @@ class Window(QMainWindow):
     def sources(self):
         def done(b):self.depth.data=b;self.depth.update();self.feed.appendPlainText("Bybit: "+time.strftime("%H:%M:%S",time.localtime(b["time"])))
         self.submit("book",book,done);self.submit("news",news,lambda n:self.feed.appendPlainText(dump(n)))
+    def refresh_chat_library(self):
+        self.chat_library.clear();self.chat_library.addItem("Chat actual",self.conversations.id)
+        for ident,row in sorted(self.conversations.archives.items(),key=lambda x:x[1]["stamp"],reverse=True):
+            self.chat_library.addItem(row["title"],ident)
+        for ident,row in sorted(self.conversations.trash.items(),key=lambda x:x[1]["stamp"],reverse=True):
+            self.chat_library.addItem("Papelera: "+row["title"],ident)
+    def redraw_chat(self):
+        self.history=list(self.conversations.turns);self.chat.clear()
+        for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
+        self.refresh_chat_library();self.clear_attachment()
     def new_chat(self):
-        self.end_call();self.conversations.reset();self.history=[];self.chat.clear()
+        self.end_call();self.conversations.reset();self.redraw_chat()
+    def open_saved_chat(self):
+        ident=self.chat_library.currentData()
+        if ident in self.conversations.archives:
+            self.end_call();self.conversations.select(ident);self.redraw_chat()
+    def trash_chat(self):
+        ident=self.chat_library.currentData()
+        if ident==self.conversations.id or ident in self.conversations.archives:
+            self.end_call();self.conversations.discard(ident);self.redraw_chat()
+    def restore_chat(self):
+        ident=self.chat_library.currentData()
+        if ident in self.conversations.trash:self.conversations.restore(ident);self.refresh_chat_library()
+    def purge_chats(self):
+        if QMessageBox.question(self,"Vaciar papelera","¿Eliminar definitivamente las conversaciones de la papelera local?")==QMessageBox.StandardButton.Yes:
+            self.conversations.purge();self.refresh_chat_library()
+    def attach_document(self):
+        path,_=QFileDialog.getOpenFileName(self,"Adjuntar texto","", "Documentos (*.txt *.md *.csv *.json *.log *.docx)")
+        if not path:return
+        session=self.conversations.id
+        def done(data):
+            if session!=self.conversations.id:return
+            self.attachment=data;self.attachment_label.setText(data["name"]+" · texto extraído (contexto limitado)")
+        self.submit("attachment",lambda:extract_attachment(path),done)
+    def clear_attachment(self):
+        self.attachment=None
+        if hasattr(self,"attachment_label"):self.attachment_label.setText("Sin adjunto")
     def assistant_context(self):
         snapshot=self.snapshot
-        return {"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
+        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"attachment":self.attachment,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":{k:v for k,v in snapshot.items() if k!="symbols"},"research":{s:self.research.evidence(s) for s in SYMBOLS}}
     def command(self,q):
         intent=parse_command(q)
         if intent is None:return False
@@ -602,7 +648,7 @@ class Window(QMainWindow):
             doc=QTextDocument();doc.setHtml("<h1>AKIRA 0.5.2 · diagnóstico</h1><p>Evaluación, no resultados financieros reales.</p><pre>"+html.escape(dump(self.store.history()))+"</pre>");doc.print_(printer)
     def closeEvent(self,e):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray.show();self.hide();e.ignore()
+            self.end_call();self.stop_voice();self.tray.show();self.hide();e.ignore()
         else:
             self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.auto_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
