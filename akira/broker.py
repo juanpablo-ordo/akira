@@ -41,3 +41,18 @@ def market_snapshot(frames):
                     result["symbols"][symbol]={"error":str(e)}
             return result
         finally: mt5.shutdown()
+
+def research_history(symbol,frame,expected,count=1500):
+    import MetaTrader5 as mt5
+    if symbol not in SYMBOLS or frame not in FRAMES or not 700<=count<=3000:raise ValueError("Solicitud de historial inválida")
+    with _LOCK:
+        if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+        try:
+            a=mt5.account_info()
+            if not a or (a.login,a.server,mode(mt5,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")
+            if not mt5.symbol_select(symbol,True):raise RuntimeError("Símbolo no disponible")
+            raw=mt5.copy_rates_from_pos(symbol,getattr(mt5,"TIMEFRAME_"+frame),1,count)
+            if raw is None:raise RuntimeError("Historial no disponible")
+            now=time.time()
+            return [Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in raw if int(r["time"])+FRAMES[frame]<=now]
+        finally:mt5.shutdown()

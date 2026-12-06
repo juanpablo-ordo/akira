@@ -65,3 +65,5 @@ Hipótesis específicas por horizonte M15/M30/H1/H4, filtro de modo de orden en 
 Biblioteca local de chats con archivo, papelera, restauración, borrado explícito y memoria manual. Personalidades conversacionales, lectura limitada de TXT/CSV/JSON/DOCX sin ejecución. Inferencia serializada con espera acotada, métricas y bloqueo de redirects. La llamada se detiene al ocultar la ventana; no micrófono en bandeja. No acredita análisis completo de documentos extensos.
 
 Informes MT5 por 1/7/30/90 días, flujos de deals con comisión/swap/fee, separados de otros movimientos, exportación Excel detallada y PDF resumen. Drawdown de flujos realizados, no flotante ni win rate por posición. Watchdog adicional ante tres fallos HTTP de generación largos aunque health responda. No acredita rentabilidad futura.
+
+Laboratorio rolling walk-forward de hasta 1500 velas MT5, selección sobre bloques previos, ventanas de evaluación no solapadas, estrés 1.5x y umbral de muestra explícito; no modifica parámetros de cuenta. Precarga del modelo incluida al iniciar como opción persistente. Los costes de replay son aproximaciones, no beneficios demostrados.

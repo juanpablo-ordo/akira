@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
 from akira import VERSION
 from akira.core import Core,SYMBOLS,FRAMES
 from akira.store import Store
-from akira.broker import market_snapshot
+from akira.broker import market_snapshot,research_history
 from akira.analytics import extra,replay
 from akira.market import candidate
 from akira.feeds import book,news,Liquidations
@@ -25,7 +25,7 @@ from akira.strategies import proposals,CATALOG
 from akira.autopilot import Autopilot
 from akira.protection import manage
 from akira.liquidity_map import realized_grid
-from akira.learning_lab import walk_forward
+from akira.learning_lab import walk_forward,rolling_study
 from akira.neural_voice import NeuralVoice
 from akira.speech_engine import SpeechEngine,VOICES
 from akira.conversations import Conversations
@@ -201,6 +201,7 @@ class Window(QMainWindow):
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
+        self.preload=QCheckBox("Precargar IA local incluida al iniciar");self.preload.setChecked(self.options.get("preload",False));l.addWidget(self.preload);self.preload.toggled.connect(lambda _:self.save())
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(int(self.options.get("gpu_layers",0)));l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
         self.context_size=QComboBox();self.context_size.addItems(["1024","2048","3072","4096","8192"]);self.context_size.setCurrentText(str(self.options.get("context_size",2048)));l.addWidget(QLabel("Contexto del modelo (tokens)"));l.addWidget(self.context_size)
         self.cpu_threads=QDoubleSpinBox();self.cpu_threads.setDecimals(0);self.cpu_threads.setRange(1,32);self.cpu_threads.setValue(int(self.options.get("cpu_threads",min(4,os.cpu_count() or 2))));l.addWidget(QLabel("Hilos CPU"));l.addWidget(self.cpu_threads)
@@ -280,7 +281,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"preload":self.preload.isChecked(),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -481,11 +482,19 @@ class Window(QMainWindow):
         def done(row):self.store.event("stress_research",row);self.analysis.setPlainText(dump(row))
         self.submit("stress",lambda:stress(s,p,bars,spread,slip,commission),done)
     def study(self):
-        s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{})
-        bars=d.get("bars",[]);p,_=self.core.profile(s)
-        cost=max(0,d.get("ask",0)-d.get("bid",0))
-        def done(row):self.store.event("walk_forward",row);self.analysis.setPlainText(dump(row))
-        self.submit("walk-forward",lambda:walk_forward(s,p,bars,cost),done)
+        s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{});p,rev=self.core.profile(s);expected=tuple(self.snapshot.get("account_id",[]))
+        if len(expected)!=3 or not d.get("bars"):self.status.setText("Actualiza MT5 primero");return
+        cost=max(0,d["ask"]-d["bid"]);slip=self.demo_slip.value()*d.get("tick_size",0)
+        # Approximate conversion from USD per lot to price units using broker tick value.
+        value=d.get("tick_value",0);commission=self.demo_commission.value()*d.get("tick_size",0)/value if value>0 else None
+        if commission is None:self.status.setText("Tick value no disponible para estimar costes");return
+        def run():
+            bars=research_history(s,p.frame,expected)
+            return rolling_study(s,p,bars,cost,slip,commission)
+        def done(row):
+            if tuple(self.snapshot.get("account_id",[]))==expected and self.core.profile(s)[1]==rev:
+                self.store.event("walk_forward",row);self.analysis.setPlainText(dump(row))
+        self.submit("walk-forward",run,done)
     def sources(self):
         def done(b):self.depth.data=b;self.depth.update();self.feed.appendPlainText("Bybit: "+time.strftime("%H:%M:%S",time.localtime(b["time"])))
         self.submit("book",book,done);self.submit("news",news,lambda n:self.feed.appendPlainText(dump(n)))
@@ -690,6 +699,8 @@ def main():
     if not lock.tryLock(0):
         QMessageBox.warning(None,"AKIRA","Ya hay una instancia activa. Abre la aplicación desde la bandeja.");return 1
     try:
-        w=Window(path);w.show();return app.exec()
+        w=Window(path);w.show()
+        if w.preload.isChecked():QTimer.singleShot(500,w.bundled_model)
+        return app.exec()
     finally:lock.unlock()
 if __name__=="__main__":sys.exit(main())
