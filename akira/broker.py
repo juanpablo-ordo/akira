@@ -56,3 +56,54 @@ def research_history(symbol,frame,expected,count=1500):
             now=time.time()
             return [Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in raw if int(r["time"])+FRAMES[frame]<=now]
         finally:mt5.shutdown()
+
+def tick_history(symbol,frame,expected,days=3):
+    from datetime import datetime,timezone,timedelta
+    from .tick_lab import Tick
+    import MetaTrader5 as mt5
+    if symbol not in SYMBOLS or frame not in FRAMES or days not in (1,3,7):raise ValueError("Solicitud inválida")
+    end=datetime.now(timezone.utc);start=end-timedelta(days=days)
+    def check():
+        a=mt5.account_info()
+        if not a or (a.login,a.server,mode(mt5,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")
+        if not mt5.symbol_select(symbol,True):raise RuntimeError("Símbolo no disponible")
+    with _LOCK:
+        if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+        try:
+            check();raw=mt5.copy_rates_range(symbol,getattr(mt5,"TIMEFRAME_"+frame),start-timedelta(seconds=FRAMES[frame]*240),end)
+            if raw is None:raise RuntimeError("Velas no disponibles")
+            bars=[Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in raw if int(r["time"])+FRAMES[frame]<=end.timestamp()]
+        finally:mt5.shutdown()
+    ticks=[];cursor=start
+    while cursor<end:
+        until=min(end,cursor+timedelta(hours=3))
+        with _LOCK:
+            if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+            try:
+                check();raw=mt5.copy_ticks_range(symbol,cursor,until,mt5.COPY_TICKS_INFO)
+                if raw is None:raise RuntimeError("Ticks no disponibles")
+                for r in raw:
+                    ms=int(r["time_msc"])
+                    if not cursor.timestamp()*1000<=ms<until.timestamp()*1000:continue
+                    if float(r["bid"])>0 and float(r["ask"])>=float(r["bid"]):ticks.append(Tick(ms,float(r["bid"]),float(r["ask"])))
+                    if len(ticks)>1_500_000:raise RuntimeError("Historial superior a 1.5 millones de ticks; selecciona menos días")
+            finally:mt5.shutdown()
+        cursor=until
+    return bars,ticks
+
+def daily_closes(expected):
+    import MetaTrader5 as mt5
+    from datetime import datetime,timezone
+    with _LOCK:
+        if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+        try:
+            a=mt5.account_info()
+            if not a or (a.login,a.server,mode(mt5,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")
+            out={}
+            for symbol in SYMBOLS:
+                if not mt5.symbol_select(symbol,True):continue
+                raw=mt5.copy_rates_from_pos(symbol,mt5.TIMEFRAME_D1,1,130)
+                if raw is None:continue
+                out[symbol]={datetime.fromtimestamp(int(r["time"]),timezone.utc).date().isoformat():float(r["close"]) for r in raw}
+            return out
+        finally:mt5.shutdown()

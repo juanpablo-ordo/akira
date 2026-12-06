@@ -5,11 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal,QLockFile
 from PySide6.QtGui import QPainter,QColor,QPen,QTextDocument
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog,QTableWidget,QTableWidgetItem,QHeaderView)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog,QTableWidget,QTableWidgetItem,QHeaderView,QInputDialog)
 from akira import VERSION
 from akira.core import Core,SYMBOLS,FRAMES
 from akira.store import Store
-from akira.broker import market_snapshot,research_history
+from akira.broker import market_snapshot,research_history,tick_history
+from akira.tick_lab import replay_ticks
+from akira.correlations import report as correlation_report
 from akira.analytics import extra,replay
 from akira.market import candidate
 from akira.feeds import book,news,Liquidations
@@ -149,6 +151,8 @@ class Window(QMainWindow):
         b=QPushButton("Replay de velas");b.clicked.connect(self.do_replay);r.addWidget(b)
         b=QPushButton("Estudio fuera de muestra");b.clicked.connect(self.study);r.addWidget(b)
         b=QPushButton("Estrés de costes");b.clicked.connect(self.stress_study);r.addWidget(b)
+        b=QPushButton("Replay ticks MT5");b.clicked.connect(self.tick_study);r.addWidget(b)
+        b=QPushButton("Correlaciones macro");b.clicked.connect(self.correlations);r.addWidget(b)
         self.chart=Chart();l.addWidget(self.chart);self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.currentTextChanged.connect(self.render);l.addWidget(self.chart_mode);l.addWidget(QLabel("Precio: EMA21/50, SMA20, Bollinger, VWAP, soporte y resistencia; osciladores seleccionables."));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Cuenta detectada por MT5. La cuenta REAL requiere consentimiento específico y límites adicionales."))
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
@@ -513,6 +517,25 @@ class Window(QMainWindow):
         slip=spread*.5;commission=0
         def done(row):self.store.event("stress_research",row);self.analysis.setPlainText(dump(row))
         self.submit("stress",lambda:stress(s,p,bars,spread,slip,commission),done)
+    def tick_study(self):
+        s=self.symbol.currentText();p,rev=self.core.profile(s);expected=tuple(self.snapshot.get("account_id",[]));d=self.snapshot.get("symbols",{}).get(s,{})
+        if len(expected)!=3 or d.get("tick_value",0)<=0:self.status.setText("Actualiza MT5 primero");return
+        if self.demo.armed:self.status.setText("Desautoriza nuevas entradas antes del estudio intensivo");return
+        days,ok=QInputDialog.getItem(self,"Ticks históricos","Días de cotizaciones",["1","3","7"],1,False)
+        if not ok:return
+        slip=self.demo_slip.value()*d["point"];unit=d["tick_size"]/d["tick_value"];commission=self.demo_commission.value()*unit
+        carry,ok=QInputDialog.getDouble(self,"Coste de financiación","Coste estimado USD/lote/día (proxy)",0,0,10000,2)
+        if not ok:return
+        def run():
+            bars,ticks=tick_history(s,p.frame,expected,int(days));return replay_ticks(s,p,bars,ticks,slip,commission,carry*unit)
+        def done(row):
+            self.store.event("tick_study",row);self.analysis.setPlainText(dump(row))
+        self.submit("tick-study",run,done)
+    def correlations(self):
+        expected=tuple(self.snapshot.get("account_id",[]))
+        if len(expected)!=3:self.status.setText("Actualiza MT5 primero");return
+        def done(row):self.store.event("macro_correlations",row);self.analysis.setPlainText(dump(row))
+        self.submit("macro-corr",lambda:correlation_report(expected),done)
     def study(self):
         s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{});p,rev=self.core.profile(s);expected=tuple(self.snapshot.get("account_id",[]))
         if len(expected)!=3 or not d.get("bars"):self.status.setText("Actualiza MT5 primero");return
