@@ -36,13 +36,18 @@ class Profile:
     carry_budget_days: float = 3.0
     symbol_daily_loss: float = 0.0
     symbol_exposure_cap: float = 0.0
+    extra_frames: tuple = ()
+    runner_budget_pct: float = 100.0
+    min_net_goal: float = 0.0
 
     def __post_init__(self):
+        if not isinstance(self.extra_frames,(list,tuple)) or any(f not in FRAMES for f in self.extra_frames):raise ValueError("Temporalidades adicionales inválidas")
+        object.__setattr__(self,"extra_frames",tuple(f for f in FRAMES if f in self.extra_frames and f!=self.frame))
         if type(self.enabled) is not bool or type(self.pending_only) is not bool or type(self.volatility_guard) is not bool or type(self.adaptive_rank) is not bool:
             raise ValueError("Booleanos inválidos")
         for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
                             (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),
-                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6)):
+                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6),(self.runner_budget_pct,1,100),(self.min_net_goal,0,1e6)):
             if not finite(val) or not lo <= val <= hi:
                 raise ValueError("Parámetro fuera de rango")
         if self.strategy not in ("ADAPTIVE","PENDINGS","RUNNER") or self.lot_mode not in ("automatic","fixed"):raise ValueError("Estrategia o modo de lote inválido")
@@ -61,9 +66,11 @@ class Proposal:
     expires: float
     kind: str = "RUNNER"
     id: str = field(default_factory=lambda: uuid4().hex)
+    frame: str = ""
     def __post_init__(self):
         if self.symbol not in SYMBOLS or type(self.side) is not int or self.side not in (-1, 1):
             raise ValueError("Símbolo o dirección inválidos")
+        if self.frame and self.frame not in FRAMES:raise ValueError("Marco inválido")
         if self.kind not in ("RUNNER", "LIMIT", "STOP"):
             raise ValueError("Tipo inválido")
         if not all(finite(x) and x > 0 for x in (self.entry, self.stop, self.target, self.expires)):
@@ -148,6 +155,7 @@ class Core:
                 return {"code": "STALE"}
             if now < self._cooldown.get(p.symbol, (None, 0, 0))[2]:
                 return {"code": "COOLDOWN"}
+            if p.frame and p.frame not in (profile.frame,*profile.extra_frames):return {"code":"FRAME_DISABLED"}
             if (profile.pending_only or profile.strategy=="PENDINGS") and p.kind == "RUNNER":
                 return {"code": "PENDING_ONLY"}
             if profile.strategy=="RUNNER" and p.kind!="RUNNER":return {"code":"RUNNER_ONLY"}
@@ -169,6 +177,7 @@ class Core:
             if not finite(account_cap) or account_cap<0:return {"code":"ACCOUNT_CAP_INVALID"}
             if profile.risk_pct>0:account_cap=min(account_cap,equity*profile.risk_pct/100)
             budget = max(0, min(account_cap,profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
+            if p.kind=="RUNNER":budget=min(budget,profile.risk_usd*profile.runner_budget_pct/100)
             if profile.symbol_daily_loss>0:budget=max(0,min(budget,profile.symbol_daily_loss-symbol_loss-symbol_exposure))
             if profile.symbol_exposure_cap>0:budget=max(0,min(budget,profile.symbol_exposure_cap-symbol_exposure))
             if profile.lot_cap>0:max_volume=min(max_volume,profile.lot_cap)
@@ -204,6 +213,7 @@ class Core:
                 return {"code": "BROKER_CALC_FAILED"}
             if not all(finite(x) and x > 0 for x in (risk, reward)) or risk > budget:
                 return {"code": "BROKER_DATA_INVALID", **diag}
+            if profile.min_net_goal>0 and reward<profile.min_net_goal:return {"code":"NET_GOAL_UNREACHABLE","reward":reward,"goal":profile.min_net_goal,**diag}
             if reward/risk < profile.min_rr:
                 return {"code": "RR_LOW", "rr": reward/risk, **diag}
             self._reserved[p.id] = (p.symbol, risk)

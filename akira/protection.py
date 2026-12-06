@@ -38,7 +38,7 @@ def manage(gateway,snapshot,commission=0):
                 frame=rec.get("frame")
                 if frame not in FRAMES:continue
                 try:
-                    profile=Profile(**rec["profile"]) if rec.get("profile") else replace(current,frame=frame)
+                    profile=replace(Profile(**rec["profile"]),frame=frame) if rec.get("profile") else replace(current,frame=frame)
                     now=time.time()
                     bars=data.get("bars",[]) if data.get("frame")==frame else []
                     if not bars:

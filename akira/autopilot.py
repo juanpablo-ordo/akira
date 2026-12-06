@@ -1,6 +1,8 @@
 """Continuous account-authorized controller. No model approval fabricated."""
 import time, threading
 from .core import SYMBOLS
+from dataclasses import replace
+from .multi_frame import data_for
 from .decision import ranked
 from .analytics import extra
 from .review import request_review,ReviewRejected
@@ -19,6 +21,14 @@ class Autopilot:
     def stop(self):
         with self.lock:self.enabled=False;self.epoch+=1
     def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False):
+        if only_symbol in SYMBOLS:
+            p,_=self.core.profile(only_symbol);out=[]
+            for f in (p.frame,*p.extra_frames):
+                rows=self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,f);out.extend(rows)
+                if any(r.get('code')=='BROKER_ACCEPTED' for r in rows) or self.gateway.uncertain:break
+            return out
+        return self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,None)
+    def _step(self,snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,frame):
         with self.lock:
             if not self.enabled:return []
             epoch=self.epoch
@@ -35,6 +45,10 @@ class Autopilot:
         out=[]
         for symbol in ((only_symbol,) if only_symbol in SYMBOLS else SYMBOLS):
             p,rev=self.core.profile(symbol);data=snapshot.get("symbols",{}).get(symbol,{})
+            if frame:
+                if frame not in (p.frame,*p.extra_frames):continue
+                p=replace(p,frame=frame);data=data_for(data,frame)
+            seen_key=(symbol,p.frame)
             if not p.enabled or symbol in occupied or data.get("frame")!=p.frame or not data.get("bars"):continue
             try:
                 now=time.time();bars=data["bars"];ind=extra(bars,p.frame,now)
@@ -45,19 +59,19 @@ class Autopilot:
                 if guard:out.append({"symbol":symbol,**guard});continue
                 with self.lock:
                     if not self.enabled or self.epoch!=epoch:return out
-                    previous=self.seen.get(symbol)
+                    previous=self.seen.get(seen_key)
                     if previous and previous[0]==key:
                         if previous[3] or now<previous[2]:continue
                         attempt=previous[1]+1
                     else:attempt=1
-                    self.seen[symbol]=(key,attempt,now,True)
+                    self.seen[seen_key]=(key,attempt,now,True)
                 choices,diagnostic=ranked(symbol,p,rev,data,now)
                 if not choices:
                     out.append({"symbol":symbol,**diagnostic});continue
                 # Prefer continuation with executable geometry; never inflate TP or lower risk checks.
                 choices=adaptive_order(choices,experience,symbol,p.frame,p.adaptive_rank)
                 for choice in choices[:3]:
-                    proposal=choice.proposal
+                    proposal=replace(choice.proposal,frame=p.frame)
                     history=experience_for(experience,symbol,p.frame,proposal.kind,p.strategy)
                     if experience_filter and history.get("consistent_negative"):
                         out.append({"symbol":symbol,"code":"NEGATIVE_EXPERIENCE_FILTER","kind":proposal.kind,"history":history});continue
@@ -67,7 +81,7 @@ class Autopilot:
                         out.append({"symbol":symbol,"code":"AI_DECLINED","kind":proposal.kind,"detail":str(exc)});continue
                     except Exception as exc:
                         with self.lock:
-                            if self.epoch==epoch and attempt<2:self.seen[symbol]=(key,attempt,time.time()+30,False)
+                            if self.epoch==epoch and attempt<2:self.seen[seen_key]=(key,attempt,time.time()+30,False)
                         out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","attempt":attempt,"retry_allowed":attempt<2,"detail":str(exc)[:180]});break
                     # Serialize final permission against stop and configuration revisions.
                     with self.lock:

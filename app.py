@@ -40,6 +40,7 @@ from akira.reconciliation import maintain,cancel_owned
 from akira.call import Call
 from akira.chart_series import series
 from akira.decision import ranked
+from akira.multi_frame import multi_ranked,data_for
 from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
@@ -241,7 +242,7 @@ class Window(QMainWindow):
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
             enabled=QCheckBox(s);enabled.setChecked(p.enabled);self.profile_switches[s]=enabled;form.addRow(enabled)
             fields={}
-            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6)):
+            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6)):
                 w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
             strategy=QComboBox();strategy.addItems(["ADAPTIVE","PENDINGS","RUNNER"]);strategy.setCurrentText(p.strategy);form.addRow("Estrategia",strategy)
             lot_mode=QComboBox();lot_mode.addItems(["automatic","fixed"]);lot_mode.setCurrentText(p.lot_mode);form.addRow("Modo lote",lot_mode)
@@ -252,10 +253,13 @@ class Window(QMainWindow):
             button=QPushButton("Aplicar "+s);form.addRow(button)
             vg=QCheckBox("Reducir riesgo con volatilidad alta");vg.setChecked(p.volatility_guard);form.addRow(vg)
             ar=QCheckBox("Priorizar por modelo estadístico validado");ar.setChecked(p.adaptive_rank);form.addRow(ar)
-            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar):
+            more={}
+            for frame in FRAMES:
+                box=QCheckBox("Evaluar además "+frame);box.setChecked(frame in p.extra_frames);more[frame]=box;form.addRow(box)
+            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar,m=more):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
-                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),**values),rev)
+                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),**values),rev)
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
@@ -366,7 +370,7 @@ class Window(QMainWindow):
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def refresh(self):
         if self.updating:return
-        frames={s:self.core.profile(s)[0].frame for s in SYMBOLS}
+        frames={s:(self.core.profile(s)[0].frame,*self.core.profile(s)[0].extra_frames) for s in SYMBOLS}
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
@@ -425,10 +429,10 @@ class Window(QMainWindow):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         p,rev=self.core.profile(s)
         try:
-            choices,diagnostic=ranked(s,p,rev,data,time.time());self.demo_proposals=[x.proposal for x in choices];self.idea_details={x.proposal.id:{"proposal":vars(x.proposal),"score":x.score,"evidence":x.evidence} for x in choices}
+            choices,diagnostic=multi_ranked(s,p,rev,data,time.time());self.demo_proposals=[x.proposal for x in choices];self.idea_details={x.proposal.id:{"proposal":vars(x.proposal),"score":x.score,"evidence":x.evidence} for x in choices}
             for idea in self.idea_details.values():self.store.event("idea",idea)
             self.demo_choice.clear()
-            for x in self.demo_proposals:self.demo_choice.addItem(f"{x.symbol} {'BUY' if x.side==1 else 'SELL'} {x.kind} {x.entry:.2f}")
+            for x in self.demo_proposals:self.demo_choice.addItem(f"{x.symbol} {'BUY' if x.side==1 else 'SELL'} {x.kind} {x.frame} {x.entry:.2f}")
             self.demo_text.setPlainText(dump({"diagnostico":diagnostic,"candidatos":[{"propuesta":vars(x.proposal),"score":x.score,"evidencia":x.evidence} for x in choices]}))
         except Exception as e:self.demo_proposals=[];self.demo_choice.clear();self.demo_text.setPlainText(str(e))
     def show_idea(self,index):
@@ -479,6 +483,7 @@ class Window(QMainWindow):
         expected=tuple(self.snapshot.get("account_id",[]))
         if not self.demo.armed or expected!=(*self.demo.armed,self.demo.armed_mode):self.demo_text.appendPlainText("Autoriza la cuenta actual antes del envío.");return
         p=self.demo_proposals[i]; data=self.snapshot.get("symbols",{}).get(p.symbol,{})
+        data=data_for(data,p.frame or self.core.profile(p.symbol)[0].frame)
         if not data.get("bars"):return
         try:evidence={"mt5_closed_bars":extra(data["bars"],data["frame"],time.time())}
         except Exception as e:self.demo_text.appendPlainText(str(e));return
@@ -486,7 +491,7 @@ class Window(QMainWindow):
         if guard:self.demo_text.appendPlainText(dump(guard));return
         evidence["external_research"]=external
         evidence["quality"]=self.idea_details.get(p.id,{}).get("evidence",{})
-        profile,_=self.core.profile(p.symbol);evidence["calibration"]=context_for(self.current_experience(),p.symbol,profile.frame,p,evidence["quality"]);evidence["experience"]=experience_for(self.current_experience(),p.symbol,profile.frame,p.kind,profile.strategy)
+        profile,_=self.core.profile(p.symbol);evidence["calibration"]=context_for(self.current_experience(),p.symbol,p.frame or profile.frame,p,evidence["quality"]);evidence["experience"]=experience_for(self.current_experience(),p.symbol,p.frame or profile.frame,p.kind,profile.strategy)
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
         if QMessageBox.question(self,"Enviar a "+self.demo.armed_mode,dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar a la cuenta autorizada si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
         def run():
@@ -797,7 +802,7 @@ class Window(QMainWindow):
             self.update_result.setPlainText("Se requiere lectura MT5 reciente y sin exposición. No cerraré operaciones automáticamente.");return
         if QMessageBox.question(self,"Instalar actualización", "¿Cerrar AKIRA e iniciar instalador firmado "+self.staged_upgrade["version"]+"? Se respaldará configuración, chat y registro local. No se modificará la cuenta MT5.")!=QMessageBox.StandardButton.Yes:return
         self.updating=True;self.auto.stop();self.pause.setChecked(True);self.cycle.stop();self.save()
-        path=self.staged_upgrade["path"];trust=self.trust_path();frames={s:self.core.profile(s)[0].frame for s in SYMBOLS}
+        path=self.staged_upgrade["path"];trust=self.trust_path();frames={s:(self.core.profile(s)[0].frame,*self.core.profile(s)[0].extra_frames) for s in SYMBOLS}
         def run():
             fresh=market_snapshot(frames)
             if fresh.get("orders") or fresh.get("positions"):raise RuntimeError("Se detectó exposición antes de instalar")
