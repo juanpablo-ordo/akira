@@ -9,6 +9,7 @@ from .order_journal import audit,begin_mutation,finish_mutation
 from .analytics import extra
 from .demo import MAGIC
 from .broker import _LOCK
+from .runner_policy import partial_volume,extension
 
 def manage(gateway,snapshot,commission=0):
     if not gateway.armed or gateway.uncertain:return []
@@ -22,6 +23,7 @@ def manage(gateway,snapshot,commission=0):
             # Link confirmed broker order/deal with original journal request via comment.
             journal,results,_=audit(gateway.store,(a.login,a.server))
             intents={v["request"].get("comment"):v for v in journal.values()}
+            attempted={(r["payload"].get("proposal_id"),r["payload"].get("operation")) for r in gateway.store.events_of(("mutation_intent",)) if r["payload"].get("account")==[a.login,a.server]}
             for pos in positions:
                 if pos.magic!=MAGIC or pos.comment not in intents:continue
                 rec=intents[pos.comment]; req=rec["request"]
@@ -52,24 +54,60 @@ def manage(gateway,snapshot,commission=0):
                     if unit<=0:continue
                     profit=m.order_calc_profit(m.ORDER_TYPE_BUY if side==1 else m.ORDER_TYPE_SELL,pos.symbol,pos.volume,p.entry,p.entry+side*unit)
                     if profit is None or profit<=0:continue
-                    candidate=protective_stop(p,profile,float(pos.sl),price,ind["atr14"],profit/unit,
-                        max(0,rec.get("commission_per_lot",commission)*pos.volume),gain_r>=profile.breakeven_r)
-                    if candidate is None:continue
-                    candidate=round((math.floor(candidate/unit) if side==1 else math.ceil(candidate/unit))*unit,info.digits)
+                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+max(0,-float(pos.swap))
+                    candidate=protective_stop(p,profile,float(pos.sl),price,ind["atr14"],profit/unit,cost,gain_r>=profile.breakeven_r)
                     min_dist=max(info.trade_stops_level,info.trade_freeze_level)*info.point
-                    if side*(candidate-pos.sl)<=unit*.5 or side*(price-candidate)<=min_dist:continue
+                    if candidate is not None:
+                        candidate=round((math.floor(candidate/unit) if side==1 else math.ceil(candidate/unit))*unit,info.digits)
+                        if side*(candidate-pos.sl)<=unit*.5 or side*(price-candidate)<=min_dist:candidate=None
+                    locked=side*(pos.sl-p.entry)*profit/unit>cost
+                    eligible=rec.get("kind")=="RUNNER" and locked
+                    if candidate is None and eligible and profile.partial_pct>0 and (rec["id"],"partial") not in attempted and min(gain_r,side*(price-p.entry)/abs(p.entry-p.stop))>=profile.partial_at_r:
+                        v=partial_volume(pos.volume,info.volume_min,info.volume_step,profile.partial_pct)
+                        # Do not touch mixed, manually increased or reversed positions.
+                        ds=m.history_deals_get(position=getattr(pos,"identifier",pos.ticket))
+                        order=results[rec["id"]].get("order")
+                        if v and ds and order and all(d.entry in (m.DEAL_ENTRY_IN,m.DEAL_ENTRY_OUT,m.DEAL_ENTRY_OUT_BY) for d in ds) and all(d.order==order for d in ds if d.entry==m.DEAL_ENTRY_IN) and abs(sum(d.volume if d.entry==m.DEAL_ENTRY_IN else -d.volume for d in ds)-pos.volume)<1e-7:
+                            mask=int(info.filling_mode)
+                            filling=m.ORDER_FILLING_FOK if mask&1 else m.ORDER_FILLING_IOC if mask&2 else None
+                            if filling is not None:
+                                with gateway.core._lock:
+                                    if gateway.core.profile(pos.symbol)[1]!=rev:continue
+                                    gateway._check(m)
+                                    comment="AP"+rec["id"][:20]
+                                    close_req={"action":m.TRADE_ACTION_DEAL,"position":pos.ticket,"symbol":pos.symbol,"volume":v,"type":m.ORDER_TYPE_SELL if side==1 else m.ORDER_TYPE_BUY,"price":price,"deviation":int(rec.get("slip_points",0)),"magic":MAGIC,"comment":comment,"type_filling":filling,"type_time":m.ORDER_TIME_GTC}
+                                    check=m.order_check(close_req)
+                                    if check is not None and check.retcode==0:
+                                        ident=begin_mutation(gateway.store,(a.login,a.server),pos.ticket,"partial",proposal_id=rec["id"],position_id=getattr(pos,"identifier",pos.ticket),comment=comment,volume=v)
+                                        gateway.uncertain=True
+                                        result=m.order_send(close_req)
+                                        if result is None:return out+[{"code":"PARTIAL_UNKNOWN","ticket":pos.ticket}]
+                                        ok=result.retcode in (m.TRADE_RETCODE_DONE,m.TRADE_RETCODE_DONE_PARTIAL) and bool(result.deal)
+                                        finish_mutation(gateway.store,(a.login,a.server),ident,ok,"PARTIAL_ACCEPTED" if ok else "PARTIAL_UNKNOWN")
+                                        out.append({"code":"PARTIAL_ACCEPTED" if ok else "PARTIAL_UNKNOWN","ticket":pos.ticket,"requested_volume":v,"retcode":result.retcode})
+                                        if ok:gateway.uncertain=False
+                                        return out
+                    target=None
+                    if eligible and profile.extend_atr>0 and (rec["id"],"extend") not in attempted:
+                        target=extension(side,p.entry,pos.sl,float(req["tp"]),pos.tp,price,ind["atr14"],bars[-1].c,ind["ema21"],ind["ema50"],ind["adx14_simple"],profile.extend_atr)
+                        if target is not None:
+                            target=round((math.floor(target/unit) if side==1 else math.ceil(target/unit))*unit,info.digits)
+                            if side*(target-pos.tp)<=unit*.5 or side*(target-price)<=min_dist:target=None
+                    if candidate is None and target is None:continue
+                    candidate=pos.sl if candidate is None else candidate
+                    target=pos.tp if target is None else target
                     with gateway.core._lock:
                         if gateway.core.profile(pos.symbol)[1]!=rev:continue
                         gateway._check(m)
-                        request={"action":m.TRADE_ACTION_SLTP,"symbol":pos.symbol,"position":pos.ticket,"sl":candidate,"tp":pos.tp,"magic":MAGIC}
+                        request={"action":m.TRADE_ACTION_SLTP,"symbol":pos.symbol,"position":pos.ticket,"sl":candidate,"tp":target,"magic":MAGIC}
                         check=m.order_check(request)
                         if check is None or check.retcode!=0:continue
-                        ident=begin_mutation(gateway.store,(a.login,a.server),pos.ticket,"protect",sl=candidate,tp=pos.tp,tolerance=unit*.25,position_id=getattr(pos,"identifier",pos.ticket))
+                        ident=begin_mutation(gateway.store,(a.login,a.server),pos.ticket,"extend" if target!=pos.tp else "protect",proposal_id=rec["id"],sl=candidate,tp=target,tolerance=unit*.25,position_id=getattr(pos,"identifier",pos.ticket))
                         gateway.uncertain=True
                         result=m.order_send(request)
                         if result is None:
                             gateway.uncertain=True;return out+[{"code":"PROTECTION_UNKNOWN","ticket":pos.ticket}]
-                        row={"code":"PROTECTION_ACCEPTED" if result.retcode==m.TRADE_RETCODE_DONE else "PROTECTION_REJECTED","ticket":pos.ticket,"retcode":result.retcode,"sl":candidate}
+                        row={"code":"PROTECTION_ACCEPTED" if result.retcode==m.TRADE_RETCODE_DONE else "PROTECTION_REJECTED","ticket":pos.ticket,"retcode":result.retcode,"sl":candidate,"tp":target}
                         gateway.store.event("protect_result",row);out.append(row)
                         ok=result.retcode==m.TRADE_RETCODE_DONE
                         finish_mutation(gateway.store,(a.login,a.server),ident,ok,row["code"])

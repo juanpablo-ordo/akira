@@ -27,13 +27,16 @@ class Profile:
     fixed_lot: float = 0.01
     lot_cap: float = 0.0
     risk_pct: float = 0.0
+    partial_pct: float = 0.0
+    partial_at_r: float = 2.0
+    extend_atr: float = 0.0
 
     def __post_init__(self):
         if type(self.enabled) is not bool or type(self.pending_only) is not bool:
             raise ValueError("Booleanos inválidos")
         for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
                             (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),
-                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6)):
+                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5)):
             if not finite(val) or not lo <= val <= hi:
                 raise ValueError("Parámetro fuera de rango")
         if self.strategy not in ("ADAPTIVE","PENDINGS","RUNNER") or self.lot_mode not in ("automatic","fixed"):raise ValueError("Estrategia o modo de lote inválido")
