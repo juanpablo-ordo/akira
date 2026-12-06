@@ -15,11 +15,14 @@ def main():
                 time.sleep(1)
             def probe(i):
                 t=time.monotonic()
-                answer=local_chat("Devuelve solamente un objeto JSON con la clave ok y valor true.",{},name,json_mode=True)
+                answer=local_chat("¿Es 2 + 2 igual a 4? Devuelve un objeto JSON con la clave ok y el resultado booleano.",{},name,json_mode=True,schema={"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":False})
                 parsed=json.loads(answer)
                 if not isinstance(parsed,dict) or parsed.get("ok") is not True:raise RuntimeError("Malformed generation: "+name)
                 return round(time.monotonic()-t,2)
             with ThreadPoolExecutor(max_workers=slots) as pool:times=list(pool.map(probe,range(slots)))
             print(json.dumps({"model":name,"slots":slots,"latencies":times,"status":"GENERATION_OK"}),flush=True)
+        except Exception:
+            print(json.dumps({"model":name,"diagnostic":rt.diagnostic()},ensure_ascii=True),flush=True)
+            raise
         finally:rt.stop()
 if __name__=="__main__":main()

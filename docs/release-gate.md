@@ -1,0 +1,42 @@
+# Puerta de liberación AKIRA 0.5.2 Cleanroom
+Fecha de auditoría: 2026-12-06. Referencia: AKIRA_Especificacion_Tecnica_Integral(1).pdf (24 páginas), pp. 21–22, y AKIRA-plan-de-implementacion.pdf (20 páginas). La nueva versión se reconstruyó desde cero por instrucción posterior; móvil excluido. No ejecutar dinero real en certificación.
+ 
+Estado de partida: 54aa1855 compiló e instaló; 5b5c1af pasó sintaxis, unitarios, UI source y empaquetado pero falló generación Qwen (run 47696976232). No hay aprobación de la revisión final. Todos los casos sin evidencia específica se mantienen abiertos; que exista código no equivale a PASS.
+
+| Caso | Cobertura de código / brecha | Evidencia exigida |
+|---|---|---|
+| T01 | Perfiles y workers separados | 4 combinaciones UI/MT5 simulado |
+| T02 | Workers separados, cola IA compartida y slots opcionales | Mercado cerrado y fallo IA concurrente |
+| T03 | Perfiles persistentes | Reinicio y cambios independientes |
+| T04 | Sizing con tope y diagnóstico; límites reales adicionales | $25/$38/$51.05, salida registrada |
+| T05 | order_calc_profit, costes estimados y cuantización; USD únicamente | Contratos reales en demo y pruebas no USD (brecha) |
+| T06 | Gateway y reserva serializada | Dos envíos simulados concurrentes, exposición |
+| T07 | Ranking y registros; UI diagnóstico parcial | Cero candidatos y datos obsoletos |
+| T08 | Revisiones y aplicación sin reinicio | Cambios durante análisis y tiempo de propagación |
+| T09 | M15/M30/H1/H4 distintos; un marco por símbolo | Activación combinada de marcos pendiente |
+| T10 | Historial broker y cooldown | Reinicio, mercado cerrado, vela efectiva |
+| T11 | Esquema y recuperación; fallo Qwen confirmado | Nueva generación real, revisión y timeout |
+| T12 | TTL y fuentes degradadas | Caída aislada; datos externos reales |
+| T13 | Comandos chat limitados, confirmación | Rutas simuladas de ambigüedad y envío |
+| T14 | Consultas y cancelación desde UI; comandos de voz incompletos | Chat y voz por misma API |
+| T15 | Journal y conciliación | Aceptación, rechazo, timeout y reinicio simulados |
+| T16 | Bandeja y lock de instancia | Restauración Windows |
+| T17 | Cierre; advertencia completa de exposición pendiente de verificar | Cierre de procesos con exposición |
+| T18 | Llamada por turnos; falta full-duplex | Audio físico, latencia, interrupción |
+| T19 | Idioma manual ES/EN/ZH; auto detección y localización incompletas | Conversación multilingüe y UI |
+| T20 | Nodos ligados a estados; RMS/FPS incompletos | Medir audio, latencia y animación |
+| T21 | Journal, protección; recuperación no certificada | Desconexión, suspensión y reinicio |
+| T22 | Informes, personalidad, chats; PIN/DPAPI, audio y startup incompletos | Privacidad, emergencia y estadísticas |
+| T23 | Instalador anterior smoke aprobado; firma y rollback multislice pendientes | Paquete nuevo, actualización, migración y rollback |
+
+## Otros requisitos previos sin cierre
+- Noticias de texto completo y transcripciones autorizadas; calendario global; chat general con búsqueda web y citas.
+- Control autorizado de aplicaciones de Windows y librerías; no ejecución libre de comandos externos.
+- Lectura de PDF e imágenes; adjuntos textuales limitados.
+- Diseño/controles antiguos: traducciones de toda UI, región/zona horaria, multimonitor, PIN/privacidad, FPS/audio y migración.
+- Protección y exposición por símbolo con límites diarios individuales; concurrencia de marcos; no sustituir autorización por automatismo.
+- Validación física CPU/GPU, VRAM y voz. Rentabilidad fuera de muestra y demo: sin métricas suficientes no emitir certificado de rendimiento.
+- Release permanente firmado y actualizador compatible con EXE/BIN, recuperación y manifiesto de cada archivo.
+ 
+## Criterio
+No etiquetar estable ni presentar aprobación total hasta que el commit exacto supere todas las pruebas críticas aplicables, se entreguen evidencias reproducibles y se documenten excepciones. La comprobación automatizada nunca necesita una operación real. No confundir compilación, corrección funcional y evidencia de rentabilidad.

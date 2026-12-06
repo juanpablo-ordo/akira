@@ -27,7 +27,8 @@ def compare(exe,models,threads,context,layers,slots):
             for prompt,expected in CASES:
                 t=time.monotonic()
                 try:
-                    raw=local_chat(prompt,{},model.name,endpoint=f"http://127.0.0.1:{port}/v1/chat/completions",json_mode=True,api_key=rt.key)
+                    schema={"type":"object","properties":{k:{"type":"boolean" if type(v) is bool else "number" if type(v) in (int,float) else "string"} for k,v in expected.items()},"required":list(expected),"additionalProperties":False}
+                    raw=local_chat(prompt,{},model.name,endpoint=f"http://127.0.0.1:{port}/v1/chat/completions",json_mode=True,api_key=rt.key,schema=schema)
                     result=json.loads(raw);ok=result==expected
                     rows.append({"ok":ok,"seconds":round(time.monotonic()-t,2),"expected":expected,"observed":result})
                 except Exception as e:rows.append({"ok":False,"seconds":round(time.monotonic()-t,2),"error":type(e).__name__})

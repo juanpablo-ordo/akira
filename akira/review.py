@@ -53,7 +53,8 @@ def request_review(p,model,evidence):
     context=json.loads(compact_context({"proposal":vars(p),"evidence":selected},2100))
     visible=context.get("evidence",{})
     if not isinstance(visible,dict) or not any(k in visible for k in ("mt5_closed_bars","quality")):raise ValueError("Contexto técnico insuficiente")
-    raw=local_chat(q,context,model,json_mode=True)
+    schema={"type":"object","properties":{"verdict":{"type":"string","enum":["approve","reject","insufficient_data"]},"evidence_ids":{"type":"array","items":{"type":"string","enum":list(visible)},"maxItems":len(visible)}},"required":["verdict","evidence_ids"],"additionalProperties":False}
+    raw=local_chat(q,context,model,json_mode=True,schema=schema)
     data=json.loads(raw)
     if not isinstance(data,dict) or set(data)!={"verdict","evidence_ids"} or not isinstance(data["evidence_ids"],list) or not all(isinstance(x,str) for x in data["evidence_ids"]):
         raise ValueError("Respuesta IA incompleta")
