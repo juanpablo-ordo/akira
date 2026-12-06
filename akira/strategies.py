@@ -1,10 +1,12 @@
 """Independent hypotheses for continuation, structural breakout and pullback limit."""
 from statistics import mean
+from dataclasses import replace
 from .market import indicators,candidate
 from .core import Proposal,FRAMES
 
 def proposals(symbol,profile,revision,bars,now):
     if not profile.enabled:return []
+    if profile.strategy=="PENDINGS":profile=replace(profile,pending_only=True)
     d=indicators(bars,profile.frame,now)
     atr=d["atr14"]; price=bars[-1].c
     if atr<=0:return []
@@ -25,4 +27,4 @@ def proposals(symbol,profile,revision,bars,now):
         risk=side*(entry-stop);reward=side*(target-entry)
         if min(entry,stop,target)<=0 or risk<atr*.3 or risk>atr*4 or reward/risk<profile.min_rr:continue
         out.append(Proposal(symbol,revision,side,entry,stop,target,now+FRAMES[profile.frame]*2,kind))
-    return out
+    return [p for p in out if p.kind=="RUNNER"] if profile.strategy=="RUNNER" else out

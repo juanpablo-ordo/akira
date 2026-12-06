@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal,QLockFile
 from PySide6.QtGui import QPainter,QColor,QPen,QTextDocument
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog,QTableWidget,QTableWidgetItem,QHeaderView)
 from akira import VERSION
 from akira.core import Core,SYMBOLS,FRAMES
 from akira.store import Store
@@ -36,6 +36,7 @@ from akira.decision import ranked
 from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
+from akira.hardware import detect as detect_hardware
 from akira.commands import parse as parse_command
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
@@ -131,6 +132,11 @@ class Window(QMainWindow):
         self.account_label=QLabel("MT5: sin lectura · no autorizado");layout.addWidget(self.account_label)
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
+        a=QWidget();l=QVBoxLayout(a);self.home_brain=Brain();l.addWidget(self.home_brain);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);l.addWidget(self.home_summary)
+        r=QHBoxLayout();l.addLayout(r)
+        for name,fn in (("Nueva revisión",self.refresh),("Pausar entradas",lambda:self.pause.setChecked(True)),("Ir a registros",lambda:self.tabs.setCurrentIndex(self.tabs.count()-1))):
+            b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
+        self.home_markets=QPlainTextEdit();self.home_markets.setReadOnly(True);l.addWidget(self.home_markets);self.tabs.addTab(a,"Inicio")
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         self.symbol=QComboBox();self.symbol.addItems(SYMBOLS);self.symbol.currentTextChanged.connect(self.render);r.addWidget(self.symbol)
@@ -149,6 +155,12 @@ class Window(QMainWindow):
         self.auto_switch=QCheckBox("Piloto automático (cuenta autorizada, riesgo compartido)")
         self.auto_switch.toggled.connect(self.toggle_auto);l.addWidget(self.auto_switch)
         self.tabs.addTab(a,"Operaciones")
+        a=QWidget();l=QVBoxLayout(a);self.account_summary=QLabel("Sin lectura MT5");self.account_summary.setWordWrap(True);l.addWidget(self.account_summary)
+        b=QPushButton("Actualizar cuenta MT5");b.clicked.connect(self.refresh);l.addWidget(b)
+        self.position_table=QTableWidget(0,7);self.position_table.setHorizontalHeaderLabels(["Símbolo","Ticket","Lote","Entrada","SL","TP","P/L"]);l.addWidget(QLabel("Posiciones confirmadas"));l.addWidget(self.position_table)
+        self.pending_table=QTableWidget(0,6);self.pending_table.setHorizontalHeaderLabels(["Símbolo","Ticket","Lote","Entrada","SL","TP"]);l.addWidget(QLabel("Pendientes confirmadas"));l.addWidget(self.pending_table)
+        for table in (self.position_table,self.pending_table):table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tabs.addTab(a,"Cuenta MT5")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         b=QPushButton("Consultar Bybit y Fed");b.clicked.connect(self.sources);r.addWidget(b)
         self.live=QCheckBox("Liquidaciones Bybit BTCUSDT en directo");self.live.toggled.connect(lambda v:self.liquidations.start() if v else self.liquidations.stop());r.addWidget(self.live)
@@ -172,15 +184,19 @@ class Window(QMainWindow):
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
-        self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(0);l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
-        b=QPushButton("Iniciar IA incluida");b.clicked.connect(self.bundled_model);l.addWidget(b)
+        self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(int(self.options.get("gpu_layers",0)));l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
+        self.context_size=QComboBox();self.context_size.addItems(["1024","2048","3072","4096","8192"]);self.context_size.setCurrentText(str(self.options.get("context_size",2048)));l.addWidget(QLabel("Contexto del modelo (tokens)"));l.addWidget(self.context_size)
+        self.cpu_threads=QDoubleSpinBox();self.cpu_threads.setDecimals(0);self.cpu_threads.setRange(1,32);self.cpu_threads.setValue(int(self.options.get("cpu_threads",min(4,os.cpu_count() or 2))));l.addWidget(QLabel("Hilos CPU"));l.addWidget(self.cpu_threads)
+        self.hardware_text=QPlainTextEdit();self.hardware_text.setReadOnly(True);self.hardware_text.setMaximumHeight(160);l.addWidget(self.hardware_text)
+        for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Motivo y registro del modelo",self.model_log)):
+            b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
         self.speech_voice=QComboBox();l.addWidget(self.speech_voice)
         self.speech_rate=QDoubleSpinBox();self.speech_rate.setRange(-20,20);self.speech_rate.setDecimals(0);self.speech_rate.setSuffix("%");l.addWidget(QLabel("Velocidad de la voz neuronal"));l.addWidget(self.speech_rate)
         self.lang.currentTextChanged.connect(self.refresh_voices);self.refresh_voices()
         self.partial_label=QLabel("");self.partial_label.setWordWrap(True);l.addWidget(self.partial_label);self.speech_partial.connect(self.partial_label.setText)
         b=QPushButton("Interrumpir audio");b.clicked.connect(self.interrupt_audio);l.addWidget(b)
-        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain();l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_turn.connect(self.on_call_turn)
+        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain();l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_state.connect(self.home_brain.set_state);self.call_turn.connect(self.on_call_turn)
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
         b=QPushButton("Color del cerebro en estado actual");b.clicked.connect(self.brain_color);l.addWidget(b)
@@ -194,13 +210,17 @@ class Window(QMainWindow):
             fields={}
             for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6)):
                 w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
+            strategy=QComboBox();strategy.addItems(["ADAPTIVE","PENDINGS","RUNNER"]);strategy.setCurrentText(p.strategy);form.addRow("Estrategia",strategy)
+            lot_mode=QComboBox();lot_mode.addItems(["automatic","fixed"]);lot_mode.setCurrentText(p.lot_mode);form.addRow("Modo lote",lot_mode)
+            for key,caption,lo,hi in (("fixed_lot","Lote fijo",.001,100),("lot_cap","Tope lote (0 = sin tope)",0,100),("risk_pct","Tope % patrimonio (0 = dinero)",0,100)):
+                w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(3);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
             tf=QComboBox();tf.addItems(list(FRAMES));tf.setCurrentText(p.frame);form.addRow("Marco",tf)
             pending=QCheckBox("Solo pendientes");pending.setChecked(p.pending_only);form.addRow(pending)
             button=QPushButton("Aplicar "+s);form.addRow(button)
-            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending):
+            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
-                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),**values),rev)
+                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),**values),rev)
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
@@ -238,7 +258,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors)};self.store.save(self.core,self.options)
+        self.options={**self.options,"model":self.model.text(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"gpu_layers":int(self.gpu_layers.value()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call") else self.pool
@@ -252,9 +272,10 @@ class Window(QMainWindow):
                     self.status.setText(key+": "+str(e)[:300]);self.store.event("error",{"task":key,"detail":str(e)[:300]})
                     if key=="upgrade-install":self.updating=False;self.cycle.start();self.update_result.setPlainText(str(e))
         if "call" not in self.jobs:
-            if "chat" in self.jobs:self.brain.set_state("Pensando")
-            elif "voice" in self.jobs:self.brain.set_state("Hablando")
-            else:self.brain.set_state("En espera")
+            if "chat" in self.jobs:state="Pensando"
+            elif "voice" in self.jobs:state="Hablando"
+            else:state="En espera"
+            self.brain.set_state(state);self.home_brain.set_state(state)
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def refresh(self):
@@ -263,6 +284,7 @@ class Window(QMainWindow):
         rev=self.core.snapshot()["revisions"]
         def done(value):
             if self.core.snapshot()["revisions"]!=rev:return
+            if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear()
             self.snapshot=value;self.render();self.render_account();
             if self.demo.armed and tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode):
                 self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
@@ -278,6 +300,13 @@ class Window(QMainWindow):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
         authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and not self.demo.uncertain)
         self.account_label.setText("MT5: "+mode+" · "+("AUTORIZADO" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+str(v.get("equity","—"))+" "+str(v.get("currency","")))
+        summary=dump({k:v.get(k) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
+        self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+str(self.core.snapshot()["global_limit"])+" USD")
+        self.home_markets.setPlainText(dump({s:{k:d.get(k) for k in ("bid","ask","tick_time","frame","error")} for s,d in v.get("symbols",{}).items()}))
+        for table,rows,keys in ((self.position_table,v.get("positions",[]),("symbol","ticket","volume","open","sl","tp","profit")),(self.pending_table,v.get("orders",[]),("symbol","ticket","volume","entry","sl","tp"))):
+            table.setRowCount(len(rows))
+            for i,row in enumerate(rows):
+                for j,key in enumerate(keys):table.setItem(i,j,QTableWidgetItem(str(row.get(key,"—"))))
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
         bars=data.get("bars",[]);self.chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText())
@@ -346,19 +375,29 @@ class Window(QMainWindow):
             review=request_review(p,model,evidence)
             return self.demo.execute(p,review,evidence,commission,slip,expected=expected)
         self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
+    def detect_hardware(self):
+        def done(data):
+            self.hardware_text.setPlainText(dump(data));self.gpu_layers.setValue(data["suggested_gpu_layers"]);self.cpu_threads.setValue(data["suggested_threads"]);self.context_size.setCurrentText(str(data["suggested_context"]));self.save()
+        self.submit("hardware",detect_hardware,done)
+    def repair_runtime(self):
+        self.submit("runtime-repair",self.runtime.repair,self.runtime_status.setText)
+    def model_log(self):
+        self.submit("runtime-log",self.runtime.diagnostic,lambda r:self.hardware_text.setPlainText(dump(r)))
     def bundled_model(self):
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
         layers=int(self.gpu_layers.value()); mode="vulkan" if layers else "cpu"
         exe=next(iter((root/mode).rglob("llama-server.exe")),None);model=root/"qwen2.5-1.5b-instruct-q4_k_m.gguf"
         if not exe or not model.is_file():self.runtime_status.setText("Componentes no instalados");return
         self.model.setText(model.name)
-        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=min(4,os.cpu_count() or 2),context=2048,layers=layers),lambda _:self.runtime_status.setText("Cargando modelo incluido"))
+        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());self.save()
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Cargando modelo incluido"))
     def launch_model(self):
         exe,_=QFileDialog.getOpenFileName(self,"Servidor llama.cpp","","Ejecutable (*.exe)")
         if not exe:return
         model,_=QFileDialog.getOpenFileName(self,"Modelo GGUF","","Modelo (*.gguf)")
         if not model:return
-        self.submit("runtime-start",lambda:self.runtime.launch(exe,model),lambda _:self.runtime_status.setText("Servidor iniciado; esperando salud"))
+        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());layers=int(self.gpu_layers.value());self.model.setText(Path(model).name);self.save()
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Servidor iniciado; esperando salud"))
     def do_replay(self):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
         bars=data.get("bars",[])
@@ -522,7 +561,7 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==7;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==9;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     path.mkdir(parents=True,exist_ok=True)

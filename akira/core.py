@@ -22,6 +22,11 @@ class Profile:
     offset_usd: float = 0.0
     frame: str = "M30"
     pending_only: bool = False
+    strategy: str = "ADAPTIVE"
+    lot_mode: str = "automatic"
+    fixed_lot: float = 0.01
+    lot_cap: float = 0.0
+    risk_pct: float = 0.0
 
     def __post_init__(self):
         if type(self.enabled) is not bool or type(self.pending_only) is not bool:
@@ -31,6 +36,8 @@ class Profile:
                             (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6)):
             if not finite(val) or not lo <= val <= hi:
                 raise ValueError("Parámetro fuera de rango")
+        if self.strategy not in ("ADAPTIVE","PENDINGS","RUNNER") or self.lot_mode not in ("automatic","fixed"):raise ValueError("Estrategia o modo de lote inválido")
+        if not all(finite(x) for x in (self.fixed_lot,self.lot_cap,self.risk_pct)) or not .001<=self.fixed_lot<=100 or not 0<=self.lot_cap<=100 or not 0<=self.risk_pct<=100:raise ValueError("Perfil de lote o porcentaje inválido")
         if self.trail_r < self.breakeven_r or self.frame not in FRAMES:
             raise ValueError("Trailing o temporalidad inválidos")
 
@@ -148,7 +155,10 @@ class Core:
             if daily_loss>=self._daily:return {"code":"DAILY_LOSS_LIMIT","loss":daily_loss,"limit":self._daily}
             if account_cap is None:account_cap=equity
             if not finite(account_cap) or account_cap<0:return {"code":"ACCOUNT_CAP_INVALID"}
+            if profile.risk_pct>0:account_cap=min(account_cap,equity*profile.risk_pct/100)
             budget = max(0, min(account_cap,profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
+            if profile.lot_cap>0:max_volume=min(max_volume,profile.lot_cap)
+            if max_volume<min_volume:return {"code":"LOT_CAP_BELOW_MINIMUM"}
             try:
                 minimum = loss(min_volume)
                 if not finite(minimum) or minimum <= 0:
@@ -169,6 +179,12 @@ class Core:
                     else:
                         hi = mid-1
                 volume = round(min_volume+lo*step, 10)
+                if profile.lot_mode=="fixed":
+                    requested=profile.fixed_lot
+                    if requested<min_volume or requested>max_volume or abs((requested-min_volume)/step-round((requested-min_volume)/step))>1e-6:
+                        return {"code":"FIXED_LOT_INVALID",**diag}
+                    if requested>volume+1e-9:return {"code":"FIXED_LOT_RISK_EXCEEDED",**diag}
+                    volume=requested
                 risk, reward = loss(volume), gain(volume)
             except Exception:
                 return {"code": "BROKER_CALC_FAILED"}

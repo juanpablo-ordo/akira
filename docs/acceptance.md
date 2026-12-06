@@ -54,3 +54,6 @@ Instancia única por usuario; preparación de actualización únicamente con man
 
 ## Cuenta MT5 dual
 Se reemplaza la restricción anterior: DEMO/REAL USD detectadas desde trade_mode, identidad login/server/mode, confirmación explícita por cuenta y piloto, rechazo al cambiar cuenta, protección de capital real adicional 1% por entrada, 2% exposición, 3% pérdida diaria + exposición, margen proyectado 300%; prevalece límite monetario menor. Son topes estimados no garantía de pérdida máxima. No ejecuta dinero real durante desarrollo, requiere autorización local. Journal conserva códigos internos anteriores para continuidad. Otras divisas no habilitadas.
+
+## Paridad esencial con 0.5.1 (primera recuperación)
+Recreación de Inicio, métricas y acciones rápidas, Cuenta MT5 con tablas confirmadas, perfil por activo con estrategia adaptativa/pendientes/runner y lotaje fijo/automático/tope, porcentaje de patrimonio adicional, diagnóstico y reparación del modelo, selector CPU/contexto/GPU y detección NVIDIA. Qwen 1.5B sigue incluido; selección GGUF externa permite otro modelo. No se ha acreditado paridad completa con Gemma 4 E2B ni con todo el catálogo de controles antiguo.

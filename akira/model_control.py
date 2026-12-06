@@ -1,12 +1,13 @@
 """Owned local server lifecycle, no shell, no download, no third-party process kills."""
 import subprocess, threading, time, os, json
+from collections import deque
 from pathlib import Path
 from urllib.request import build_opener,ProxyHandler
 
 class LocalModel:
     def __init__(self):
         self.lock=threading.RLock();self.proc=None;self.args=None;self.started=0;self.last_restart=0;self.failures=0
-        self.opener=build_opener(ProxyHandler({}))
+        self.opener=build_opener(ProxyHandler({}));self.logs=deque(maxlen=160);self.log_lock=threading.Lock();self.restarts=0;self.last_error=None
     def launch(self,exe,model,threads=4,context=2048,layers=0):
         exe=Path(exe);model=Path(model)
         if not exe.is_file() or not model.is_file() or model.suffix.lower()!=".gguf":
@@ -19,9 +20,24 @@ class LocalModel:
                        "-t",str(threads),"-c",str(context),"-ngl",str(layers)]
             self._start()
     def _start(self):
-        self.proc=subprocess.Popen(self.args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+        self.proc=subprocess.Popen(self.args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                                   creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         self.started=time.monotonic();self.failures=0
+        p=self.proc
+        threading.Thread(target=self._read_log,args=(p,),daemon=True).start()
+    def _read_log(self,p):
+        if p.stdout:
+            try:
+                for line in p.stdout:
+                    with self.log_lock:self.logs.append(line.rstrip()[:1000])
+            finally:p.stdout.close()
+    def diagnostic(self):
+        with self.lock,self.log_lock:
+            return {"pid":self.proc.pid if self.proc else None,"exit_code":self.proc.poll() if self.proc else None,"args":self.args,"restart_count":self.restarts,"failures":self.failures,"log_tail":list(self.logs)}
+    def repair(self):
+        with self.lock:
+            if not self.args:raise RuntimeError("Inicia o selecciona primero el modelo")
+            self.stop();self.restarts+=1;self._start();return "Servidor propio reiniciado"
     def healthy(self):
         try:
             with self.opener.open("http://127.0.0.1:8080/health",timeout=2) as r:
@@ -35,7 +51,7 @@ class LocalModel:
             if now-self.started<90 and self.proc.poll() is None:return "Cargando modelo"
             self.failures+=1
             if self.failures<3 or now-self.last_restart<120:return "Modelo degradado"
-            self.stop();self.last_restart=now;self._start();return "Reinicio del servidor propio"
+            self.stop();self.last_restart=now;self.restarts+=1;self._start();return "Reinicio del servidor propio"
     def stop(self):
         with self.lock:
             if self.proc is None:return
