@@ -40,3 +40,6 @@ Estado de partida: 54aa1855 compiló e instaló; 5b5c1af pasó sintaxis, unitari
  
 ## Criterio
 No etiquetar estable ni presentar aprobación total hasta que el commit exacto supere todas las pruebas críticas aplicables, se entreguen evidencias reproducibles y se documenten excepciones. La comprobación automatizada nunca necesita una operación real. No confundir compilación, corrección funcional y evidencia de rentabilidad.
+
+## Correcciones de esta auditoría
+Se añade clasificación conservadora de rechazos definitivos sin ticket/deal, deduplicación persistente por propuesta y preservación del riesgo original para conciliaciones. Límites diarios y de exposición independientes de BTC/XAU, opt-in y subordinados al global; conservan máximo de una posición u orden por símbolo. Nuevos tests sintéticos T03/T15, pendientes de CI. No resuelven todas las brechas anteriores.

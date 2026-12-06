@@ -13,6 +13,7 @@ def audit(store,account):
             if d.get("account") not in (None,list(account)):continue
             if d.get("code")=="DEMO_BROKER_ACCEPTED" and (d.get("order") or d.get("deal")):resolved[d["id"]]=d
             elif kind=="broker_reconciled" and d.get("code")=="BROKER_TERMINAL":resolved[d["id"]]=d
+            elif kind=="demo_result" and d.get("code")=="BROKER_REJECTED" and not d.get("order") and not d.get("deal"):resolved[d["id"]]=d
         elif kind=="mutation_intent" and d.get("account")==list(account):mutations[d["id"]]=d
         elif kind=="mutation_result" and d.get("account")==list(account) and d.get("resolved"):finished.add(d["id"])
     return intents,resolved,{k:v for k,v in mutations.items() if k not in finished}
@@ -41,7 +42,7 @@ def reconcile(m,store,account,magic):
             order=next(iter(ids));record=found_orders.get(order)
             terminal=record is not None and getattr(record,"state",None) in {getattr(m,"ORDER_STATE_REJECTED",-11),getattr(m,"ORDER_STATE_CANCELED",-12),getattr(m,"ORDER_STATE_EXPIRED",-13)}
             d={"id":x["id"],"account":list(account),"order":order,"deal":int(found_deals[0].ticket) if found_deals else 0,
-               "code":"BROKER_TERMINAL" if terminal and not found_deals else "DEMO_BROKER_ACCEPTED"}
+               "code":"BROKER_TERMINAL" if terminal and not found_deals else "DEMO_BROKER_ACCEPTED","risk":x.get("risk",{})}
             store.event("broker_reconciled",d)
         else:remaining.append(x["id"])
     for ident,x in mutations.items():

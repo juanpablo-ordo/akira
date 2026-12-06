@@ -8,7 +8,8 @@ from .broker import _LOCK
 from .exposure import exposure
 from .session_risk import session
 from .core import SYMBOLS
-from .order_journal import reconcile
+from .order_journal import reconcile,audit
+from .broker_result import classify
 from .account_policy import identity,capital_budget
 from .adaptive import features,risk_factor
 from .costs import cost_budget,stress_levels
@@ -69,7 +70,7 @@ class DemoGateway:
                 if orders is None or positions is None:return {"code":"RECONCILE_FAILED"}
                 # Independent symbols with shared risk, no opposing same-symbol entries.
                 if any(x.symbol==p.symbol for x in (*orders,*positions)):return {"code":"SYMBOL_OCCUPIED"}
-                try:external_risk,_=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS})
+                try:external_risk,by_symbol=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS})
                 except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
                 try:day=session(m)
                 except Exception as e:return {"code":"DAILY_HISTORY_UNAVAILABLE","detail":str(e)[:150]}
@@ -107,7 +108,7 @@ class DemoGateway:
                 factor=risk_factor(profile,quality)
                 cap=min(capital_budget(a,self.armed_mode,external_risk,daily_loss),profile.risk_usd*factor)
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,net_target,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap)
+                    lambda v:calc(v,net_target,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap,symbol_loss=max(0,-day["by_symbol"].get(p.symbol,0)),symbol_exposure=by_symbol.get(p.symbol,0))
                 risk={**risk,"cost_assumptions":{"commission_usd_per_lot":commission_per_lot,"carry_usd_per_lot_day":profile.carry_usd_per_lot_day,"carry_budget_days":profile.carry_budget_days,"slip_points_each_market_fill":slip_points,"adverse_entry":adverse_entry,"adverse_stop":adverse,"adverse_target":net_target,"volatility_factor":factor}}
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
@@ -137,17 +138,19 @@ class DemoGateway:
                     profile,rev=self.core.profile(p.symbol)
                     if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
-                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
+                    intents,_,_=audit(self.store,(a.login,a.server))
+                    if p.id in intents:return {"code":"PROPOSAL_ALREADY_ATTEMPTED","id":p.id}
+                    self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}
-                    accepted=result.retcode in (m.TRADE_RETCODE_DONE,m.TRADE_RETCODE_PLACED,m.TRADE_RETCODE_DONE_PARTIAL)
-                    row={"code":"DEMO_BROKER_ACCEPTED" if accepted else "DEMO_BROKER_RESULT_RECONCILE",
+                    outcome=classify(m,result)
+                    row={"code":{"ACCEPTED":"DEMO_BROKER_ACCEPTED","REJECTED":"BROKER_REJECTED","UNKNOWN":"DEMO_BROKER_RESULT_RECONCILE"}[outcome],
                          "id":p.id,"account":[a.login,a.server],"account_mode":self.armed_mode,"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
                     self.store.event("demo_result",row)
-                    # Only a definitive accepted broker reply clears uncertainty; never retry a timeout.
-                    if accepted and (row["order"] or row["deal"]):self.uncertain=False
-                    return {**row,"code":"BROKER_ACCEPTED" if accepted else "BROKER_RESULT_RECONCILE"}
+                    if outcome in ("ACCEPTED","REJECTED"):self.uncertain=False
+                    return {**row,"code":{"ACCEPTED":"BROKER_ACCEPTED","REJECTED":"BROKER_REJECTED","UNKNOWN":"BROKER_RESULT_RECONCILE"}[outcome]}
+
             finally:
                 if reserved:self.core.release(p.id)
                 m.shutdown()

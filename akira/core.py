@@ -34,13 +34,15 @@ class Profile:
     adaptive_rank: bool = False
     carry_usd_per_lot_day: float = 0.0
     carry_budget_days: float = 3.0
+    symbol_daily_loss: float = 0.0
+    symbol_exposure_cap: float = 0.0
 
     def __post_init__(self):
         if type(self.enabled) is not bool or type(self.pending_only) is not bool or type(self.volatility_guard) is not bool or type(self.adaptive_rank) is not bool:
             raise ValueError("Booleanos inválidos")
         for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
                             (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),
-                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30)):
+                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6)):
             if not finite(val) or not lo <= val <= hi:
                 raise ValueError("Parámetro fuera de rango")
         if self.strategy not in ("ADAPTIVE","PENDINGS","RUNNER") or self.lot_mode not in ("automatic","fixed"):raise ValueError("Estrategia o modo de lote inválido")
@@ -136,7 +138,7 @@ class Core:
             self._cooldown[symbol] = (ticket, closed_at, until)
             return until
     def reserve(self, p, now, review, evidence, loss: Callable[[float], float],
-                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0, daily_loss=0.0, account_cap=None):
+                gain: Callable[[float], float], min_volume, step, max_volume, equity, external_risk=0.0, daily_loss=0.0, account_cap=None, symbol_loss=0.0, symbol_exposure=0.0):
         """Simulation only. loss/gain must include estimated costs in account USD."""
         with self._lock:
             profile, rev = self.profile(p.symbol)
@@ -161,10 +163,14 @@ class Core:
             if not finite(daily_loss) or daily_loss<0:return {"code":"DAILY_HISTORY_INVALID"}
             reserved=sum(x[1] for x in self._reserved.values())
             if daily_loss>=self._daily:return {"code":"DAILY_LOSS_LIMIT","loss":daily_loss,"limit":self._daily}
+            if not all(finite(v) and v>=0 for v in (symbol_loss,symbol_exposure)):return {"code":"SYMBOL_RISK_INVALID"}
+            if profile.symbol_daily_loss>0 and symbol_loss>=profile.symbol_daily_loss:return {"code":"SYMBOL_DAILY_LOSS_LIMIT","loss":symbol_loss,"limit":profile.symbol_daily_loss}
             if account_cap is None:account_cap=equity
             if not finite(account_cap) or account_cap<0:return {"code":"ACCOUNT_CAP_INVALID"}
             if profile.risk_pct>0:account_cap=min(account_cap,equity*profile.risk_pct/100)
             budget = max(0, min(account_cap,profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
+            if profile.symbol_daily_loss>0:budget=max(0,min(budget,profile.symbol_daily_loss-symbol_loss-symbol_exposure))
+            if profile.symbol_exposure_cap>0:budget=max(0,min(budget,profile.symbol_exposure_cap-symbol_exposure))
             if profile.lot_cap>0:max_volume=min(max_volume,profile.lot_cap)
             if max_volume<min_volume:return {"code":"LOT_CAP_BELOW_MINIMUM"}
             try:
