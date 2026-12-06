@@ -36,7 +36,7 @@ def market_snapshot(frames):
                             higher[frame]=[Bar(int(x["time"]),float(x["open"]),float(x["high"]),float(x["low"]),float(x["close"]),float(x["tick_volume"])) for x in raw if int(x["time"])+FRAMES[frame]<=result["time"]]
                     result["symbols"][symbol]={"higher":higher,"bars":bars,"frame":tf,"bid":tick.bid,"ask":tick.ask,"tick_time":tick.time,
                         "volume_min":spec.volume_min,"volume_step":spec.volume_step,"volume_max":spec.volume_max,
-                        "tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"source":"MT5"}
+                        "point":spec.point,"tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"source":"MT5"}
                 except Exception as e:
                     result["symbols"][symbol]={"error":str(e)}
             return result

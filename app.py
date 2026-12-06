@@ -18,6 +18,7 @@ from akira.attachments import extract as extract_attachment
 from akira.voice import Voice
 from akira.report import excel,financial_excel
 from akira.performance import report as financial_report
+from akira.trade_learning import learn
 from akira.demo import DemoGateway
 from akira.model_control import LocalModel
 from akira.review import request_review
@@ -253,7 +254,8 @@ class Window(QMainWindow):
         a=QWidget();l=QVBoxLayout(a);self.fin_period=QComboBox();self.fin_period.addItems(["1","7","30","90"]);self.fin_period.setCurrentText("7");l.addWidget(QLabel("Periodo móvil (días UTC)"));l.addWidget(self.fin_period)
         for name,fn in (("Consultar historial real MT5",self.fetch_financial),("Exportar Excel financiero",self.financial_xlsx),("Exportar PDF financiero",self.financial_pdf)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
-        self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);l.addWidget(self.fin_text);self.tabs.addTab(a,"Rendimiento")
+        self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);l.addWidget(self.fin_text);
+        b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);self.tabs.addTab(a,"Rendimiento")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
@@ -484,7 +486,7 @@ class Window(QMainWindow):
     def study(self):
         s=self.symbol.currentText();d=self.snapshot.get("symbols",{}).get(s,{});p,rev=self.core.profile(s);expected=tuple(self.snapshot.get("account_id",[]))
         if len(expected)!=3 or not d.get("bars"):self.status.setText("Actualiza MT5 primero");return
-        cost=max(0,d["ask"]-d["bid"]);slip=self.demo_slip.value()*d.get("tick_size",0)
+        cost=max(0,d["ask"]-d["bid"]);slip=self.demo_slip.value()*d.get("point",0)
         # Approximate conversion from USD per lot to price units using broker tick value.
         value=d.get("tick_value",0);commission=self.demo_commission.value()*d.get("tick_size",0)/value if value>0 else None
         if commission is None:self.status.setText("Tick value no disponible para estimar costes");return
@@ -652,6 +654,13 @@ class Window(QMainWindow):
         trust=root/"release_trust.json"
         if not trust.is_file():self.update_result.setPlainText("El canal aún no tiene identidad de confianza en esta compilación.");return
         self.submit("update",lambda:check_channel(trust,VERSION),lambda r:self.update_result.setPlainText(dump(r)))
+    def learn_trades(self):
+        expected=tuple(self.snapshot.get("account_id",[]))
+        if len(expected)!=3:self.fin_text.setPlainText("Actualiza MT5 primero");return
+        def done(data):
+            if tuple(self.snapshot.get("account_id",[]))!=expected:return
+            self.store.event("experience_report",data);self.fin_text.setPlainText(dump({k:v for k,v in data.items() if k!="rows"}))
+        self.submit("learn-trades",lambda:learn(self.store,expected),done)
     def fetch_financial(self):
         expected=tuple(self.snapshot.get("account_id",[]))
         if len(expected)!=3:self.fin_text.setPlainText("Actualiza primero MT5");return
