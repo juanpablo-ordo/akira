@@ -41,7 +41,7 @@ def check(path,current):
     if type(d["size"]) is not int or not 0<d["size"]<=12*1024**3:raise ValueError("Tamaño inválido")
     if version(d["minimum_version"])>version(current):return {"status":"INTERMEDIATE_REQUIRED","version":d["version"]}
     if version(d["version"])<=version(current):return {"status":"NO_NEWER_STABLE","version":d["version"]}
-    return {"status":"SIGNED_UPDATE_AVAILABLE","version":d["version"],"notes":d.get("notes",""),"url":d["url"],"sha256":d["sha256"],"size":d["size"],"parts":d.get("parts",[])}
+    return {"status":"SIGNED_UPDATE_AVAILABLE","version":d["version"],"notes":d.get("notes",""),"url":d["url"],"sha256":d["sha256"],"size":d["size"],"parts":d.get("parts",[]),"product":d.get("product") }
 
 def download(path,current,target):
     """Re-fetch and verify manifest; stage bytes only, never execute an old installer."""

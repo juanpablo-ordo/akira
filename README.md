@@ -8,3 +8,6 @@ Python 3.12: python -m unittest discover -s tests -v. Instalar requirements.txt 
 https://bybit-exchange.github.io/docs/v5/market/orderbook
 https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation
 https://www.mql5.com/en/docs/python_metatrader5/mt5copyratesfrompos_py
+
+### Actualizaciones de Cleanroom
+Los instaladores antiguos no son compatibles para ejecución automática. El manifiesto firmado debe contener product=AKIRA.CleanRoom.Preview, versión posterior, tamaño, SHA256, origen autorizado y certificado Authenticode de confianza. El usuario debe confirmar el cierre y la instalación; se respalda la configuración local y se exige cuenta MT5 sin exposición. No se publica stable desde este workflow de evaluación.

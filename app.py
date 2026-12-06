@@ -2,7 +2,7 @@ import sys,os,time,json,html,tempfile
 from pathlib import Path
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
-from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal
+from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal,QLockFile
 from PySide6.QtGui import QPainter,QColor,QPen,QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog)
@@ -28,6 +28,7 @@ from akira.neural_voice import NeuralVoice
 from akira.speech_engine import SpeechEngine,VOICES
 from akira.conversations import Conversations
 from akira.channel import check as check_channel,download as download_channel
+from akira.upgrade import stage as stage_upgrade,launch_verified
 from akira.reconciliation import maintain
 from akira.call import Call
 from akira.chart_series import series
@@ -122,7 +123,7 @@ class Window(QMainWindow):
     speech_partial=Signal(str)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub()
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -209,7 +210,7 @@ class Window(QMainWindow):
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(a);self.tabs.addTab(scroll,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
-        l.addWidget(QLabel("Canal estable: consultar manifiesto firmado; no se instala automáticamente en esta edición."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
+        l.addWidget(QLabel("Canal estable: manifiesto, SHA256 y Authenticode. Instalación con confirmación y respaldo local."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);b=QPushButton("Preparar actualización Cleanroom firmada");b.clicked.connect(self.stage_update);l.addWidget(b);b=QPushButton("Instalar actualización preparada");b.clicked.connect(self.install_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
@@ -246,7 +247,9 @@ class Window(QMainWindow):
             if f.done():
                 del self.jobs[key]
                 try:done(f.result())
-                except Exception as e:self.status.setText(key+": "+str(e)[:300]);self.store.event("error",{"task":key,"detail":str(e)[:300]})
+                except Exception as e:
+                    self.status.setText(key+": "+str(e)[:300]);self.store.event("error",{"task":key,"detail":str(e)[:300]})
+                    if key=="upgrade-install":self.updating=False;self.cycle.start();self.update_result.setPlainText(str(e))
         if "call" not in self.jobs:
             if "chat" in self.jobs:self.brain.set_state("Pensando")
             elif "voice" in self.jobs:self.brain.set_state("Hablando")
@@ -254,6 +257,7 @@ class Window(QMainWindow):
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def refresh(self):
+        if self.updating:return
         frames={s:self.core.profile(s)[0].frame for s in SYMBOLS}
         rev=self.core.snapshot()["revisions"]
         def done(value):
@@ -296,6 +300,7 @@ class Window(QMainWindow):
             self.demo_text.setPlainText(dump({"diagnostico":diagnostic,"candidatos":[{"propuesta":vars(x.proposal),"score":x.score,"evidencia":x.evidence} for x in choices]}))
         except Exception as e:self.demo_proposals=[];self.demo_choice.clear();self.demo_text.setPlainText(str(e))
     def arm_demo(self):
+        if self.updating:self.demo_text.appendPlainText("Actualización en curso");return
         if QMessageBox.question(self,"Autorizar demo","¿Autorizar envío a la cuenta DEMO USD actualmente conectada? No se autoriza dinero real.")!=QMessageBox.StandardButton.Yes:return
         self.submit("demo-arm",self.demo.arm,lambda r:self.demo_text.appendPlainText(dump(r)))
     def disarm_demo(self):
@@ -437,6 +442,31 @@ class Window(QMainWindow):
     def on_call_turn(self,session,q,a):
         if self.conversations.append(session,q,a):
             self.history=list(self.conversations.turns);self.chat.appendPlainText("Tú: "+q+"\\nAKIRA: "+a)
+    def trust_path(self):
+        root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
+        return root/"release_trust.json"
+    def stage_update(self):
+        trust=self.trust_path()
+        if not trust.is_file():self.update_result.setPlainText("Canal no configurado");return
+        def done(r):
+            self.staged_upgrade=r;self.update_result.setPlainText(dump(r))
+        self.submit("update-stage",lambda:stage_upgrade(self.store,trust,VERSION),done)
+    def install_update(self):
+        if not self.staged_upgrade:self.update_result.setPlainText("Prepara una actualización firmada primero.");return
+        if self.updating or self.demo.armed or self.demo.uncertain or any(k.startswith("auto-") or k in ("demo-order","demo-arm","demo-disarm","protection","call") for k in self.jobs):
+            self.update_result.setPlainText("Desautoriza demo, termina llamada y espera a que acaben acciones operativas.");return
+        if not self.snapshot or time.time()-self.snapshot.get("time",0)>30 or self.snapshot.get("orders") or self.snapshot.get("positions"):
+            self.update_result.setPlainText("Se requiere lectura MT5 reciente y sin exposición. No cerraré operaciones automáticamente.");return
+        if QMessageBox.question(self,"Instalar actualización", "¿Cerrar AKIRA e iniciar instalador firmado "+self.staged_upgrade["version"]+"? Se respaldará configuración, chat y registro local. No se modificará la cuenta MT5.")!=QMessageBox.StandardButton.Yes:return
+        self.updating=True;self.auto.stop();self.pause.setChecked(True);self.cycle.stop();self.save()
+        path=self.staged_upgrade["path"];trust=self.trust_path();frames={s:self.core.profile(s)[0].frame for s in SYMBOLS}
+        def run():
+            fresh=market_snapshot(frames)
+            if fresh.get("orders") or fresh.get("positions"):raise RuntimeError("Se detectó exposición antes de instalar")
+            return launch_verified(path,trust,VERSION,self.store)
+        def done(r):
+            self.store.event("upgrade_started",r);self.exiting=True;self.close();QApplication.quit()
+        self.submit("upgrade-install",run,done)
     def download_update(self):
         root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
         trust=root/"release_trust.json"
@@ -471,5 +501,11 @@ def main():
             w=Window(d);assert w.tabs.count()==7;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
-    w=Window(path);w.show();return app.exec()
+    path.mkdir(parents=True,exist_ok=True)
+    lock=QLockFile(str(path/"instance.lock"));lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        QMessageBox.warning(None,"AKIRA","Ya hay una instancia activa. Abre la aplicación desde la bandeja.");return 1
+    try:
+        w=Window(path);w.show();return app.exec()
+    finally:lock.unlock()
 if __name__=="__main__":sys.exit(main())
