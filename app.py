@@ -208,7 +208,7 @@ class Window(QMainWindow):
         r=QHBoxLayout();l.addLayout(r)
         for name,fn in (("Enviar",self.ask),("Nuevo chat",self.new_chat),("Escuchar última respuesta",self.speak),("Detener voz",self.stop_voice)):
             b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
-        r=QHBoxLayout();l.addLayout(r);self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN"]);r.addWidget(self.lang)
+        r=QHBoxLayout();l.addLayout(r);self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN","AUTO"]);self.lang.setCurrentText(self.options.get("voice_language","es-ES"));r.addWidget(self.lang)
         b=QPushButton("Dictar (reconocedor Windows instalado)");b.clicked.connect(self.listen);r.addWidget(b);voice_scroll=QScrollArea();voice_scroll.setWidgetResizable(True);voice_scroll.setWidget(a);self.tabs.addTab(voice_scroll,"IA y voz")
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
@@ -225,6 +225,9 @@ class Window(QMainWindow):
         for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Comprobar respuesta del modelo",self.probe_model),("Descargar Gemma opcional (3.1 GB)",self.fetch_gemma),("Iniciar Gemma descargado",self.start_gemma),("Motivo y registro del modelo",self.model_log)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
+        self.mic_id=QLineEdit(self.options.get("mic_id",""));self.mic_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Micrófono Azure"));l.addWidget(self.mic_id)
+        self.speaker_id=QLineEdit(self.options.get("speaker_id",""));self.speaker_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Altavoz Azure"));l.addWidget(self.speaker_id)
+        b=QPushButton("Listar dispositivos y probar micrófono");b.clicked.connect(self.audio_test);l.addWidget(b)
         self.speech_voice=QComboBox();l.addWidget(self.speech_voice)
         self.speech_rate=QDoubleSpinBox();self.speech_rate.setRange(-20,20);self.speech_rate.setDecimals(0);self.speech_rate.setSuffix("%");l.addWidget(QLabel("Velocidad de la voz neuronal"));l.addWidget(self.speech_rate)
         self.lang.currentTextChanged.connect(self.refresh_voices);self.refresh_voices()
@@ -348,7 +351,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"voice_language":self.lang.currentText(),"mic_id":self.mic_id.text(),"speaker_id":self.speaker_id.text(),"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -423,7 +426,7 @@ class Window(QMainWindow):
         except Exception as e:self.auto_switch.setChecked(False);self.demo_text.appendPlainText(str(e))
     def auto_result(self,rows):
         for row in rows:self.demo_text.appendPlainText(dump(row))
-        if self.demo.uncertain or not self.demo.armed:self.auto_switch.setChecked(False)
+        if self.demo.uncertain or not self.demo.armed or any(r.get("code")=="BROKER_RECONCILED_REAUTHORIZE" for r in rows):self.auto_switch.setChecked(False)
         self.render_account()
     def prepare_demo(self):
         s=self.symbol.currentText();data=self.snapshot.get("symbols",{}).get(s,{})
@@ -748,12 +751,40 @@ class Window(QMainWindow):
         def done(answer):
             if self.conversations.append(session,original,answer):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+answer)
         self.submit("chat",run,done)
+    def audio_test(self):
+        if any(k in self.jobs for k in ("call","voice")):return
+        from PySide6.QtMultimedia import QMediaDevices,QAudioSource,QAudioFormat
+        from array import array
+        import math
+        inputs=QMediaDevices.audioInputs();outputs=QMediaDevices.audioOutputs()
+        self.hardware_text.setPlainText(dump({"inputs":[{"name":d.description(),"id":bytes(d.id()).decode("utf-8",errors="replace")} for d in inputs],"outputs":[{"name":d.description(),"id":bytes(d.id()).decode("utf-8",errors="replace")} for d in outputs]}))
+        if QMessageBox.question(self,"Prueba local de micrófono","¿Medir el nivel de audio durante 3 segundos sin guardarlo ni enviarlo a Internet?")!=QMessageBox.StandardButton.Yes:return
+        if getattr(self,"mic_test",None):return
+        dev=QMediaDevices.defaultAudioInput();fmt=QAudioFormat();fmt.setSampleRate(16000);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        if dev.isNull() or not dev.isFormatSupported(fmt):self.partial_label.setText("Formato de prueba no disponible en micrófono predeterminado");return
+        source=QAudioSource(dev,fmt,self);stream=source.start();self.mic_test=source;levels=[]
+        if stream is None:self.mic_test=None;source.deleteLater();return
+        def read():
+            raw=bytes(stream.readAll());samples=array("h");samples.frombytes(raw[:len(raw)//2*2])
+            if samples:
+                rms=math.sqrt(sum(float(x)*x for x in samples)/len(samples))/32768;levels.append(rms)
+                self.partial_label.setText("RMS micrófono local: "+str(round(100*rms,1))+" %")
+        stream.readyRead.connect(read)
+        def finish():
+            source.stop();source.deleteLater();self.mic_test=None
+            self.partial_label.setText("Pico RMS prueba: "+str(round(100*max(levels,default=0),1))+" %")
+        QTimer.singleShot(3000,finish)
+    def configure_audio(self):
+        if self.lang.currentText()=="AUTO" and not self.neural_switch.isChecked():
+            self.partial_label.setText("AUTO requiere voz neuronal Azure; elige idioma manual para Windows.");return False
+        self.speech.input_id=self.mic_id.text().strip();self.speech.output_id=self.speaker_id.text().strip();self.save();return True
     def refresh_voices(self):
         self.speech_voice.clear();self.speech_voice.addItems(VOICES.get(self.lang.currentText(),[]))
     def interrupt_audio(self):
         self.stop_voice();self.partial_label.setText("Audio interrumpido")
     def speak(self):
-        if "call" in self.jobs or "voice" in self.jobs:return
+        if "call" in self.jobs or "voice" in self.jobs or getattr(self,"mic_test",None):return
+        if not self.configure_audio():return
         if self.history:
             text=self.history[-1][1];lang=self.lang.currentText();voice=self.speech_voice.currentText();rate=self.speech_rate.value()
             if self.neural_switch.isChecked():self.submit("voice",lambda:self.speech.speak(text,lang,voice,rate),lambda _:None)
@@ -761,14 +792,16 @@ class Window(QMainWindow):
     def stop_voice(self):
         self.voice.stop();self.neural.stop();self.speech.stop()
     def listen(self):
-        if "call" in self.jobs or "voice" in self.jobs:return
+        if "call" in self.jobs or "voice" in self.jobs or getattr(self,"mic_test",None):return
+        if not self.configure_audio():return
         language=self.lang.currentText()
         if self.neural_switch.isChecked():
             if QMessageBox.question(self,"Reconocimiento neuronal","¿Enviar audio del micrófono a Azure Speech para transcribirlo?")!=QMessageBox.StandardButton.Yes:return
             self.submit("voice",lambda:self.speech.listen(language,self.speech_partial.emit),lambda v:self.prompt.setText(v))
         else:self.submit("voice",lambda:self.voice.run("listen",{"language":language}),lambda v:self.prompt.setText(v))
     def start_call(self):
-        if "call" in self.jobs or (self.call and self.call.running) or "voice" in self.jobs:return
+        if "call" in self.jobs or (self.call and self.call.running) or "voice" in self.jobs or getattr(self,"mic_test",None):return
+        if not self.configure_audio():return
         neural=self.neural_switch.isChecked()
         notice="¿Activar micrófono para llamada por turnos? "+("Audio y texto se enviarán a Azure Speech." if neural else "Se utiliza reconocimiento local de Windows.")+" Puedes detenerla en cualquier momento."
         if QMessageBox.question(self,"Micrófono",notice)!=QMessageBox.StandardButton.Yes:return

@@ -14,8 +14,8 @@ def maintain(gateway):
             if gateway.uncertain:
                 state=reconcile(m,gateway.store,(a.login,a.server),MAGIC)
                 if state["code"]!="RECONCILED":return [state]
-                gateway.uncertain=False
-                return [{"code":"BROKER_RECONCILED_NO_AUTO_REARM"}]
+                # Keep entries blocked until explicit authorization; no race with a queued review.
+                return [{"code":"BROKER_RECONCILED_REAUTHORIZE"}]
             orders=m.orders_get()
             if orders is None:return [{"code":"RECONCILE_FAILED"}]
             intents,results,_=audit(gateway.store,(a.login,a.server))

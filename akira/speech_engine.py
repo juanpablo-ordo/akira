@@ -5,11 +5,12 @@ import os,re,time,threading
 VOICES={"es-ES":["es-ES-ElviraNeural","es-ES-AlvaroNeural"],"en-US":["en-US-JennyNeural","en-US-GuyNeural"],"zh-CN":["zh-CN-XiaoxiaoNeural","zh-CN-YunxiNeural"]}
 class SpeechEngine:
     def __init__(self):
-        self.lock=threading.RLock();self.cancel=threading.Event();self.active=None;self.busy=False
+        self.lock=threading.RLock();self.cancel=threading.Event();self.active=None;self.busy=False;self.last_language="es-ES";self.input_id="";self.output_id=""
     def _config(self,language,voice=None):
         import azure.cognitiveservices.speech as sdk
         key=os.environ.get("AKIRA_AZURE_SPEECH_KEY","");region=os.environ.get("AKIRA_AZURE_SPEECH_REGION","")
         if not key or not re.fullmatch(r"[a-z0-9]+",region):raise RuntimeError("Configura clave y región de Azure Speech en el entorno")
+        if language=="AUTO":language=self.last_language
         if language not in VOICES:raise ValueError("Idioma no configurado")
         cfg=sdk.SpeechConfig(subscription=key,region=region);cfg.speech_recognition_language=language
         cfg.speech_synthesis_voice_name=voice if voice in VOICES[language] else VOICES[language][0]
@@ -22,10 +23,18 @@ class SpeechEngine:
         with self.lock:self.active=None;self.busy=False
     def listen(self,language,on_partial=lambda _:None):
         sdk,cfg=self._config(language)
-        recog=sdk.SpeechRecognizer(speech_config=cfg,audio_config=sdk.audio.AudioConfig(use_default_microphone=True))
+        audio=sdk.audio.AudioConfig(device_name=self.input_id) if self.input_id else sdk.audio.AudioConfig(use_default_microphone=True)
+        if language=="AUTO":
+            cfg.set_property(sdk.PropertyId.SpeechServiceConnection_LanguageIdMode,"AtStart")
+            recog=sdk.SpeechRecognizer(speech_config=cfg,audio_config=audio,auto_detect_source_language_config=sdk.languageconfig.AutoDetectSourceLanguageConfig(languages=list(VOICES)))
+        else:recog=sdk.SpeechRecognizer(speech_config=cfg,audio_config=audio)
         done=threading.Event();results=[];errors=[]
         def recognized(evt):
             if evt.result.reason==sdk.ResultReason.RecognizedSpeech and evt.result.text.strip():
+                if language=="AUTO":
+                    detected=sdk.AutoDetectSourceLanguageResult(evt.result).language
+                    if detected in VOICES:self.last_language=detected
+                else:self.last_language=language
                 results.append(evt.result.text.strip());done.set()
         def canceled(evt):
             if not self.cancel.is_set():errors.append("Reconocimiento cancelado: "+str(evt.reason))
@@ -45,8 +54,10 @@ class SpeechEngine:
             finally:self._end()
     def speak(self,text,language,voice=None,rate=0):
         import html
+        if language=="AUTO":language=self.last_language
         sdk,cfg=self._config(language,voice)
-        synth=sdk.SpeechSynthesizer(speech_config=cfg,audio_config=sdk.audio.AudioOutputConfig(use_default_speaker=True))
+        audio=sdk.audio.AudioOutputConfig(device_name=self.output_id) if self.output_id else sdk.audio.AudioOutputConfig(use_default_speaker=True)
+        synth=sdk.SpeechSynthesizer(speech_config=cfg,audio_config=audio)
         voice_name=cfg.speech_synthesis_voice_name
         rate=max(-20,min(20,int(rate)))
         ssml='<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="'+language+'"><voice name="'+voice_name+'"><prosody rate="'+str(rate)+'%">'+html.escape(text[:4000])+'</prosody></voice></speak>'
