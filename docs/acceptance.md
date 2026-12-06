@@ -57,3 +57,5 @@ Se reemplaza la restricción anterior: DEMO/REAL USD detectadas desde trade_mode
 
 ## Paridad esencial con 0.5.1 (primera recuperación)
 Recreación de Inicio, métricas y acciones rápidas, Cuenta MT5 con tablas confirmadas, perfil por activo con estrategia adaptativa/pendientes/runner y lotaje fijo/automático/tope, porcentaje de patrimonio adicional, diagnóstico y reparación del modelo, selector CPU/contexto/GPU y detección NVIDIA. Qwen 1.5B sigue incluido; selección GGUF externa permite otro modelo. No se ha acreditado paridad completa con Gemma 4 E2B ni con todo el catálogo de controles antiguo.
+
+Diagnóstico neuronal con generación real y latencia; contexto JSON reducido sin cortar texto JSON a mitad; respuesta truncada no autoriza operación. Gemma 4 E2B opcional se descarga desde referencia de proveedor fijada en 0.5.1 y se verifica tamaño/SHA256; no se empaqueta ni se verifica disponibilidad real de descarga en CI. Terminal de registros nuevo. No se acredita superioridad del modelo o paridad total.

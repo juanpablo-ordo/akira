@@ -37,6 +37,7 @@ from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
 from akira.hardware import detect as detect_hardware
+from akira.model_catalog import download_gemma,NAME as GEMMA_NAME
 from akira.commands import parse as parse_command
 
 def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
@@ -188,7 +189,7 @@ class Window(QMainWindow):
         self.context_size=QComboBox();self.context_size.addItems(["1024","2048","3072","4096","8192"]);self.context_size.setCurrentText(str(self.options.get("context_size",2048)));l.addWidget(QLabel("Contexto del modelo (tokens)"));l.addWidget(self.context_size)
         self.cpu_threads=QDoubleSpinBox();self.cpu_threads.setDecimals(0);self.cpu_threads.setRange(1,32);self.cpu_threads.setValue(int(self.options.get("cpu_threads",min(4,os.cpu_count() or 2))));l.addWidget(QLabel("Hilos CPU"));l.addWidget(self.cpu_threads)
         self.hardware_text=QPlainTextEdit();self.hardware_text.setReadOnly(True);self.hardware_text.setMaximumHeight(160);l.addWidget(self.hardware_text)
-        for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Motivo y registro del modelo",self.model_log)):
+        for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Comprobar respuesta del modelo",self.probe_model),("Descargar Gemma opcional (3.1 GB)",self.fetch_gemma),("Iniciar Gemma descargado",self.start_gemma),("Motivo y registro del modelo",self.model_log)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
         self.speech_voice=QComboBox();l.addWidget(self.speech_voice)
@@ -232,6 +233,7 @@ class Window(QMainWindow):
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
         l.addWidget(QLabel("Canal estable: manifiesto, SHA256 y Authenticode. Instalación con confirmación y respaldo local."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);b=QPushButton("Preparar actualización Cleanroom firmada");b.clicked.connect(self.stage_update);l.addWidget(b);b=QPushButton("Instalar actualización preparada");b.clicked.connect(self.install_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
+        a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
@@ -375,6 +377,25 @@ class Window(QMainWindow):
             review=request_review(p,model,evidence)
             return self.demo.execute(p,review,evidence,commission,slip,expected=expected)
         self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
+    def render_logs(self):
+        self.log_text.setPlainText(dump(self.store.history(200)))
+    def probe_model(self):
+        model=self.model.text()
+        def run():
+            start=time.monotonic();answer=local_chat("Responde solo AKIRA_OK",{},model)
+            return {"response":answer,"seconds":round(time.monotonic()-start,2),"exact_match":answer.strip()=="AKIRA_OK","note":"Prueba de generación, no evaluación de capacidad financiera."}
+        self.submit("brain-probe",run,lambda r:self.hardware_text.setPlainText(dump(r)))
+    def fetch_gemma(self):
+        if QMessageBox.question(self,"Modelo alternativo","Descargar Gemma 4 E2B desde Hugging Face (3.1 GB). Se comprobará el SHA256 antes de habilitarlo. ¿Continuar?")!=QMessageBox.StandardButton.Yes:return
+        self.submit("gemma-download",lambda:download_gemma(self.store.root),lambda r:self.hardware_text.setPlainText(dump(r)))
+    def start_gemma(self):
+        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        model=self.store.root/"models"/GEMMA_NAME;layers=int(self.gpu_layers.value());mode="vulkan" if layers else "cpu"
+        exe=next(iter((root/mode).rglob("llama-server.exe")),None)
+        if not exe or not model.is_file():self.runtime_status.setText("Descarga primero Gemma y comprueba que el motor está instalado");return
+        threads=int(self.cpu_threads.value());context=int(self.context_size.currentText())
+        self.model.setText(model.name);self.save()
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers),lambda _:self.runtime_status.setText("Gemma iniciado; comprobar respuesta"))
     def detect_hardware(self):
         def done(data):
             self.hardware_text.setPlainText(dump(data));self.gpu_layers.setValue(data["suggested_gpu_layers"]);self.cpu_threads.setValue(data["suggested_threads"]);self.context_size.setCurrentText(str(data["suggested_context"]));self.save()
@@ -561,7 +582,7 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==9;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==10;w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     path.mkdir(parents=True,exist_ok=True)
