@@ -8,6 +8,7 @@ from .broker import _LOCK
 from .exposure import exposure
 from .session_risk import session
 from .core import SYMBOLS
+from .order_journal import reconcile
 
 MAGIC=502026
 
@@ -30,8 +31,12 @@ class DemoGateway:
         with _LOCK:
             if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
             try:
-                a=self._account(m); self.armed=(a.login,a.server); self.uncertain=False
-                return {"status":"DEMO_ARMED","server":a.server}
+                a=self._account(m);account=(a.login,a.server)
+                self.armed=None;self.uncertain=True
+                state=reconcile(m,self.store,account,MAGIC)
+                if state["code"]!="RECONCILED":return {"status":"DEMO_BLOCKED",**state}
+                self.armed=account;self.uncertain=False
+                return {"status":"DEMO_ARMED","server":a.server,**state}
             finally:m.shutdown()
     def disarm(self):
         # Serialize permission changes against any in-flight broker send.
@@ -117,13 +122,13 @@ class DemoGateway:
                     profile,rev=self.core.profile(p.symbol)
                     if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
-                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"frame":profile.frame})
+                    self.store.event("demo_intent",{"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"frame":profile.frame,"profile":vars(profile),"commission_per_lot":commission_per_lot,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}
                     accepted=result.retcode in (m.TRADE_RETCODE_DONE,m.TRADE_RETCODE_PLACED,m.TRADE_RETCODE_DONE_PARTIAL)
                     row={"code":"DEMO_BROKER_ACCEPTED" if accepted else "DEMO_BROKER_RESULT_RECONCILE",
-                         "id":p.id,"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
+                         "id":p.id,"account":[a.login,a.server],"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
                     self.store.event("demo_result",row)
                     # Only a definitive accepted broker reply clears uncertainty; never retry a timeout.
                     if accepted and (row["order"] or row["deal"]):self.uncertain=False

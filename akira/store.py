@@ -35,3 +35,9 @@ class Store:
         with self.lock,closing(sqlite3.connect(self.db)) as c, c:
             rows=c.execute("SELECT stamp,kind,payload FROM events ORDER BY id DESC LIMIT ?",(max(1,min(limit,10000)),)).fetchall()
         return [{"time":t,"kind":k,"payload":json.loads(p)} for t,k,p in rows]
+
+    def events_of(self,kinds):
+        if not kinds:return []
+        with self.lock,closing(sqlite3.connect(self.db)) as c,c:
+            rows=c.execute("SELECT stamp,kind,payload FROM events WHERE kind IN ("+",".join("?" for _ in kinds)+") ORDER BY id",tuple(kinds)).fetchall()
+        return [{"time":t,"kind":k,"payload":json.loads(p)} for t,k,p in rows]
