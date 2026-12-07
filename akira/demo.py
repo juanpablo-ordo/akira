@@ -16,6 +16,7 @@ from .costs import cost_budget,stress_levels
 from .position_limits import check_layers
 from .loss_streak import streak,blocked
 from .currency import conversion
+from .financing import budget as carry_budget
 
 MAGIC=502026
 
@@ -83,8 +84,14 @@ class DemoGateway:
                     try:st=streak(m,p.symbol,{getattr(x,"identifier",x.ticket) for x in positions})
                     except Exception:return {"code":"STREAK_HISTORY_UNAVAILABLE"}
                     if blocked(st,profile.streak_limit,profile.streak_pause_hours,time.time()):return {"code":"LOSS_STREAK_PAUSE","streak":st,"limit":profile.streak_limit,"hours":profile.streak_pause_hours}
-                try:external_risk,by_symbol=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS},fx=fx)
-                except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
+                try:
+                    costs={}
+                    for s in {x.symbol for x in (*orders,*positions)} & set(SYMBOLS):
+                        prof,_=self.core.profile(s);spec=m.symbol_info(s);quote0=m.symbol_info_tick(s)
+                        if prof.broker_swap and (not spec or not quote0):raise ValueError("Contrato swap no disponible")
+                        costs[s]=commission_per_lot+carry_budget(m,spec,prof,fx,quote0.bid if quote0 else 0)
+                    external_risk,by_symbol=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,costs,fx=fx)
+                except Exception as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)[:160]}
                 try:day=session(m)
                 except Exception as e:return {"code":"DAILY_HISTORY_UNAVAILABLE","detail":str(e)[:150]}
                 daily_loss=max(0,-fx.signed(day["net_usd"]))
@@ -111,19 +118,22 @@ class DemoGateway:
                 profile,_=self.core.profile(p.symbol)
                 try:
                     adverse_entry,adverse,net_target=stress_levels(p.side,p.kind,price,sl,tp,slip_points*point)
-                    cost_per_lot=cost_budget(commission_per_lot,profile.carry_usd_per_lot_day,profile.carry_budget_days)
                 except ValueError:return {"code":"INVALID_NET_GEOMETRY"}
+                try:carry=carry_budget(m,info,profile,fx,price,p.side);cost_per_lot=commission_per_lot+carry
+                except Exception as e:return {"code":"SWAP_ESTIMATE_UNAVAILABLE","detail":str(e)[:200]}
                 def calc(v,exit,loss):
                     x=m.order_calc_profit(dealtype,p.symbol,v,adverse_entry,exit)
                     if x is None:raise RuntimeError("order_calc_profit failed")
                     cost=cost_per_lot*v;x=fx.signed(x)
                     return -x+cost if loss else x-cost
                 quality=evidence.get("quality",{})
+                atr=quality.get("local",{}).get("atr14")
+                if atr is not None and (not math.isfinite(atr) or atr<=0 or ask-bid>atr*.15):return {"code":"LIVE_SPREAD_EXCESSIVE","spread":ask-bid,"atr":atr}
                 factor=risk_factor(profile,quality)
                 cap=min(capital_budget(a,self.armed_mode,external_risk,daily_loss,fx.lower),profile.risk_usd*factor)
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
                     lambda v:calc(v,net_target,False),info.volume_min,info.volume_step,info.volume_max,a.equity*fx.lower,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap,symbol_loss=max(0,-fx.signed(day["by_symbol"].get(p.symbol,0))),symbol_exposure=by_symbol.get(p.symbol,0))
-                risk={**risk,"currency":"USD","account_currency":a.currency,"fx":vars(fx),"cost_assumptions":{"commission_usd_per_lot":commission_per_lot,"carry_usd_per_lot_day":profile.carry_usd_per_lot_day,"carry_budget_days":profile.carry_budget_days,"slip_points_each_market_fill":slip_points,"adverse_entry":adverse_entry,"adverse_stop":adverse,"adverse_target":net_target,"volatility_factor":factor}}
+                risk={**risk,"currency":"USD","account_currency":a.currency,"fx":vars(fx),"cost_assumptions":{"commission_usd_per_lot":commission_per_lot,"carry_usd_per_lot_day":profile.carry_usd_per_lot_day,"carry_budget_days":profile.carry_budget_days,"carry_budget_usd_per_lot":carry,"broker_swap":profile.broker_swap,"slip_points_each_market_fill":slip_points,"adverse_entry":adverse_entry,"adverse_stop":adverse,"adverse_target":net_target,"volatility_factor":factor}}
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]
@@ -154,7 +164,7 @@ class DemoGateway:
                         return {"code":"STALE_AUTHORIZATION"}
                     intents,_,_=audit(self.store,(a.login,a.server))
                     if p.id in intents:return {"code":"PROPOSAL_ALREADY_ATTEMPTED","id":p.id}
-                    self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"account_currency":a.currency,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
+                    self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"account_currency":a.currency,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"carry_budget_usd_per_lot":carry,"slip_points":slip_points,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}

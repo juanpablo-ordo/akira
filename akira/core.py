@@ -47,11 +47,12 @@ class Profile:
     structural_trail: bool = False
     pending_runner: bool = False
     capital_pct: float = 100.0
+    broker_swap: bool = False
 
     def __post_init__(self):
         for v,lo,hi in ((self.max_positions,1,4),(self.max_pending,0,4),(self.streak_limit,0,20),(self.min_hold_bars,1,8)):
             if type(v) is not int or not lo<=v<=hi:raise ValueError("Límites enteros inválidos")
-        if type(self.structural_trail) is not bool or type(self.pending_runner) is not bool:raise ValueError("Protección inválida")
+        if type(self.structural_trail) is not bool or type(self.pending_runner) is not bool or type(self.broker_swap) is not bool:raise ValueError("Protección inválida")
         if not isinstance(self.extra_frames,(list,tuple)) or any(f not in FRAMES for f in self.extra_frames):raise ValueError("Temporalidades adicionales inválidas")
         object.__setattr__(self,"extra_frames",tuple(f for f in FRAMES if f in self.extra_frames and f!=self.frame))
         if type(self.enabled) is not bool or type(self.pending_only) is not bool or type(self.volatility_guard) is not bool or type(self.adaptive_rank) is not bool:

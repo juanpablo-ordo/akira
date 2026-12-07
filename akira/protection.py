@@ -66,7 +66,7 @@ def manage(gateway,snapshot,commission=0):
                     profit=m.order_calc_profit(m.ORDER_TYPE_BUY if side==1 else m.ORDER_TYPE_SELL,pos.symbol,pos.volume,p.entry,p.entry+side*unit)
                     if profit is None or profit<=0:continue
                     profit=fx.signed(profit)
-                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+fx.loss(max(0,-float(pos.swap)))+profile.carry_usd_per_lot_day*profile.carry_budget_days*pos.volume
+                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+fx.loss(max(0,-float(pos.swap)))+max(profile.carry_usd_per_lot_day*profile.carry_budget_days,rec.get("carry_budget_usd_per_lot",0))*pos.volume
                     candidate=protective_stop(p,profile,float(pos.sl),price,ind["atr14"],profit/unit,cost,gain_r>=profile.breakeven_r)
                     if candidate is not None and profile.structural_trail and min(gain_r,side*(price-p.entry)/abs(p.entry-p.stop))>=profile.trail_r:
                         pivot=pivot_stop(bars,side,ind["atr14"],p.entry,pos.time)

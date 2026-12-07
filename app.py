@@ -8,6 +8,7 @@ from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog,QTableWidget,QTableWidgetItem,QHeaderView,QInputDialog)
 from akira import VERSION
 from akira.core import Core,SYMBOLS,FRAMES
+from akira.diagnostics_ui import explain
 from akira.store import Store
 from akira.broker import market_snapshot,research_history,tick_history
 from akira.tick_lab import replay_ticks
@@ -266,13 +267,14 @@ class Window(QMainWindow):
                 w=QDoubleSpinBox();w.setDecimals(0);w.setRange(lo,hi);w.setValue(getattr(p,key));integer_fields[key]=w;form.addRow(caption,w)
             structural=QCheckBox("Ajustar SL a pivotes confirmados, nunca ampliar");structural.setChecked(p.structural_trail);form.addRow(structural)
             pending_runner=QCheckBox("Gestionar pendientes ejecutadas como runners");pending_runner.setChecked(p.pending_runner);form.addRow(pending_runner)
+            swap=QCheckBox("Presupuestar swap del contrato (modos admitidos)");swap.setChecked(p.broker_swap);form.addRow(swap)
             more={}
             for frame in FRAMES:
                 box=QCheckBox("Evaluar además "+frame);box.setChecked(frame in p.extra_frames);more[frame]=box;form.addRow(box)
-            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar,m=more,ints=integer_fields,struct=structural,pr=pending_runner):
+            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar,m=more,ints=integer_fields,struct=structural,pr=pending_runner,sw=swap):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
-                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),structural_trail=struct.isChecked(),pending_runner=pr.isChecked(),**{k:int(w.value()) for k,w in ints.items()},**values),rev)
+                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),structural_trail=struct.isChecked(),pending_runner=pr.isChecked(),broker_swap=sw.isChecked(),**{k:int(w.value()) for k,w in ints.items()},**values),rev)
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
@@ -449,7 +451,7 @@ class Window(QMainWindow):
         except Exception as e:self.auto_switch.setChecked(False);self.demo_text.appendPlainText(str(e))
     def auto_result(self,rows):
         for row in rows:
-            self.demo_text.appendPlainText(dump(redact(row) if self.privacy.isChecked() else row))
+            self.demo_text.appendPlainText(explain(row)+"\n"+dump(redact(row) if self.privacy.isChecked() else row))
             if row.get("code") not in ("BROKER_ACCEPTED","PROTECTION_ACCEPTED"):self.store.event("candidate_diagnostic",row)
         if self.demo.uncertain or not self.demo.armed or any(r.get("code")=="BROKER_RECONCILED_REAUTHORIZE" for r in rows):self.auto_switch.setChecked(False)
         self.render_account()
@@ -526,7 +528,7 @@ class Window(QMainWindow):
         def run():
             review=request_review(p,model,evidence)
             return self.demo.execute(p,review,evidence,commission,slip,expected=expected)
-        self.submit("demo-order",run,lambda r:self.demo_text.appendPlainText(dump(r)))
+        self.submit("demo-order",run,lambda r:self.auto_result([r]))
     def render_logs(self):
         rows=self.store.history(200);self.log_text.setPlainText(dump(redact(rows) if self.privacy.isChecked() else rows))
     def model_change_allowed(self):
