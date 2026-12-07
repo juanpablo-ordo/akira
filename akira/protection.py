@@ -24,6 +24,8 @@ def manage(gateway,snapshot,commission=0):
             a=gateway._check(m,protect=True)
             try:fx=conversion(m,a.currency)
             except Exception:return [{"code":"PROTECTION_FX_UNAVAILABLE","detail":"SL/TP existentes permanecen en el broker"}]
+            # Cached candles are only valid for the same authorized account and currency.
+            if tuple(snapshot.get("account_id",[]))!=(*gateway.armed,gateway.armed_mode) or snapshot.get("currency")!=a.currency:snapshot={}
             positions=m.positions_get()
             if positions is None:return [{"code":"RECONCILE_FAILED"}]
             # Link confirmed broker order/deal with original journal request via comment.
@@ -52,7 +54,7 @@ def manage(gateway,snapshot,commission=0):
                     profile=replace(Profile(**rec["profile"]),frame=frame) if rec.get("profile") else replace(current,frame=frame)
                     now=time.time()
                     bars=data.get("bars",[]) if data.get("frame")==frame else data.get("histories",{}).get(frame,[])
-                    if not bars:
+                    if not bars or len(bars)<50 or now-(bars[-1].opened+FRAMES[frame])>=FRAMES[frame] or bars[-1].opened+FRAMES[frame]>now:
                         raw=m.copy_rates_from_pos(pos.symbol,getattr(m,"TIMEFRAME_"+frame),1,100)
                         if raw is None:continue
                         bars=[Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in raw if int(r["time"])+FRAMES[frame]<=now]

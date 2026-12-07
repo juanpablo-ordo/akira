@@ -11,6 +11,9 @@ from test_gateway_integration import Broker
 
 class ProtectionBroker(Broker):
     TRADE_ACTION_SLTP=6
+    TIMEFRAME_M30=30
+    def copy_rates_from_pos(self,*args):
+        now=time.time();return [{"time":int(now-1800*i),"open":119.,"high":121.,"low":118.,"close":120.,"tick_volume":100.} for i in range(100,0,-1)]
     TRADE_RETCODE_INVALID_STOPS=10016
     def positions_get(self,ticket=None):
         return tuple(p for p in self.positions if ticket is None or p.ticket==ticket)
@@ -33,7 +36,7 @@ class ProtectionIntegration(unittest.TestCase):
         self.b.positions=[S(symbol="BTCUSDm",magic=MAGIC,comment="AKown",ticket=42,identifier=42,type=0,volume=.01,price_open=100.,sl=90.,tp=150.,time=now-4000,swap=0.)]
         self.store.event("demo_intent",{"id":"own","account":[123,"FAKE"],"symbol":"BTCUSDm","request":{"symbol":"BTCUSDm","comment":"AKown","sl":90.,"tp":150.},"frame":"M30","kind":"RUNNER","profile":vars(Profile()),"slip_points":1})
         self.store.event("demo_result",{"id":"own","account":[123,"FAKE"],"code":"DEMO_BROKER_ACCEPTED","order":41,"deal":43})
-        self.snap={"symbols":{"BTCUSDm":{"frame":"M30","bars":[S(opened=now-3600,c=115.),S(opened=now-1800,c=120.)]}}}
+        self.snap={"account_id":[123,"FAKE","DEMO"],"currency":"USD","symbols":{"BTCUSDm":{"frame":"M30","bars":[S(opened=now-1800*i,c=120.) for i in range(50,0,-1)]}}}
     def run_manage(self):
         with patch("akira.protection.extra",return_value={"closed_at":time.time()-1,"atr14":2.}):
             return manage(self.g,self.snap)
@@ -54,3 +57,8 @@ class ProtectionIntegration(unittest.TestCase):
         self.assertEqual(self.run_manage()[-1]["code"],"PROTECTION_UNKNOWN")
         self.assertTrue(self.g.uncertain);self.assertTrue(self.g.authorization.is_set())
         self.assertTrue(audit(self.store,(123,"FAKE"))[2])
+
+    def test_protection_without_market_snapshot(self):
+        self.snap={}
+        self.assertEqual(self.run_manage()[-1]["code"],"PROTECTION_ACCEPTED")
+        self.assertGreater(self.b.sent[0]["sl"],100)

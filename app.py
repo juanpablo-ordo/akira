@@ -141,7 +141,7 @@ class Window(QMainWindow):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
         try:load_credentials(root)
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
         self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
         base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -315,6 +315,7 @@ class Window(QMainWindow):
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh);self.cycle.start()
+        self.protect_timer=QTimer(self);self.protect_timer.setInterval(5000);self.protect_timer.timeout.connect(self.protection_cycle);self.protect_timer.start()
         self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
         self.research_timer=QTimer(self);self.research_timer.setInterval(3000);self.research_timer.timeout.connect(self.refresh_research);self.research_timer.start()
         self.apply_appearance(save=False)
@@ -386,7 +387,7 @@ class Window(QMainWindow):
         self.options={**self.options,"voice_language":self.lang.currentText(),"mic_id":self.mic_id.text(),"speaker_id":self.speaker_id.text(),"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
-            pool=self.trade_pool if key in ("MT5","protection","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
+            pool=self.protect_pool if key=="protection" else self.trade_pool if key in ("MT5","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
         for key,(f,done) in list(self.jobs.items()):
@@ -403,6 +404,16 @@ class Window(QMainWindow):
             self.brain.set_state(state);self.home_brain.set_state(state)
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
+    def protection_cycle(self):
+        if self.updating or not self.demo.armed or "protection" in self.jobs:return
+        snapshot=self.snapshot;commission=self.demo_commission.value()
+        def work():
+            rows=[]
+            for fn in (lambda:manage(self.demo,snapshot,commission),lambda:maintain(self.demo)):
+                try:rows.extend(fn())
+                except Exception as exc:rows.append({"code":"PROTECTION_WORKER_ERROR","detail":str(exc)[:180]})
+            return rows
+        self.submit("protection",work,self.auto_result)
     def refresh(self):
         if self.updating:return
         frames={s:(self.core.profile(s)[0].frame,*self.core.profile(s)[0].extra_frames) for s in SYMBOLS}
@@ -415,7 +426,6 @@ class Window(QMainWindow):
                 self.demo.invalidate_entries();self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
             self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
-            if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
             if time.time()-self.experience_requested>=1800 and len(value.get("account_id",[]))==3 and value.get("currency")=="USD":
                 self.refresh_experience(False)
             if time.time()-self.macro_requested>=3600 and len(value.get("account_id",[]))==3:self.refresh_macro(False)
@@ -948,7 +958,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.end_call();self.stop_voice();self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.auto_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.protect_timer.stop();self.timer.stop();self.health_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.protect_pool.shutdown(wait=False,cancel_futures=True);self.auto_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
