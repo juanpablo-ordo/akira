@@ -122,6 +122,7 @@ class Core:
         self._reserved = {}
         self._cooldown = {}
         self._pause_event = Event()
+        self._entry_token = Event()
         self._lock = RLock()
     def profile(self, symbol):
         with self._lock:
@@ -144,9 +145,12 @@ class Core:
             self._global=value
             for symbol in self._revision:self._revision[symbol]+=1
     def pause(self, paused=True):
-        if paused:self._pause_event.set()
-        else:self._pause_event.clear()
+        if paused:
+            self._pause_event.set();self._entry_token.set()
+        elif self._pause_event.is_set():
+            self._entry_token=Event();self._pause_event.clear()
     def paused(self):return self._pause_event.is_set()
+    def entry_token(self):return self._entry_token
     def record_loss(self, symbol, ticket, closed_at):
         if not finite(closed_at) or closed_at <= 0:
             raise ValueError("Fecha inválida")

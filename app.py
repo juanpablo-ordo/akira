@@ -532,9 +532,11 @@ class Window(QMainWindow):
         profile,_=self.core.profile(p.symbol);evidence["calibration"]=context_for(self.current_experience(),p.symbol,p.frame or profile.frame,p,evidence["quality"]);evidence["experience"]=experience_for(self.current_experience(),p.symbol,p.frame or profile.frame,p.kind,profile.strategy)
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
         if QMessageBox.question(self,"Enviar a "+self.demo.armed_mode,dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar a la cuenta autorizada si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
+        permit=self.core.entry_token()
+        if self.core.paused() or permit.is_set():self.demo_text.appendPlainText("Entradas pausadas; no se solicita revisión.");return
         def run():
             review=request_review(p,model,evidence)
-            return self.demo.execute(p,review,evidence,commission,slip,expected=expected)
+            return self.demo.execute(p,review,evidence,commission,slip,expected=expected,permit=permit)
         self.submit("demo-order",run,lambda r:self.auto_result([r]))
     def render_logs(self):
         rows=self.store.history(200);self.log_text.setPlainText(dump(redact(rows) if self.privacy.isChecked() else rows))

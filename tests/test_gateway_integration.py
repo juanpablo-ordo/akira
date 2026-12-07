@@ -75,6 +75,13 @@ class GatewayIntegration(unittest.TestCase):
         with self.assertRaises(RuntimeError):g._check(self.b)
     def test_paused_no_send(self):
         self.core.pause(True);self.assertEqual(self.send("M30")["code"],"ENTRIES_PAUSED");self.assertFalse(self.b.sent)
+    def test_pause_resume_invalidates_old_manual_review(self):
+        permit=self.core.entry_token();self.core.pause(True);self.core.pause(False)
+        self.assertTrue(permit.is_set());self.assertFalse(self.core.entry_token().is_set())
+        _,rev=self.core.profile("BTCUSDm");p=Proposal("BTCUSDm",rev,1,100,90,130,time.time()+300,kind="LIMIT",frame="M30")
+        review=Review(p.id,p.symbol,rev,"approve",time.time()+180,("bar",))
+        self.assertEqual(self.gateway.execute(p,review,{"bar":True},0,1,expected=self.expected,permit=permit)["code"],"ENTRIES_PAUSED")
+        self.assertFalse(self.b.sent)
     def test_real_and_currency_identity(self):
         self.b.a.trade_mode=2
         with self.assertRaises(RuntimeError):self.send("M30")

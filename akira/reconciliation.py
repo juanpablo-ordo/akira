@@ -88,7 +88,8 @@ def cancel_all_owned(gateway,expected):
         finally:m.shutdown()
     out=[]
     for ticket in tickets:
-        if not gateway.core.paused() or gateway.uncertain:break
+        if not gateway.core.paused() or gateway.uncertain:
+            out.append({"code":"BATCH_CANCEL_INTERRUPTED","remaining":len(tickets)-len(out)});break
         result=cancel_owned(gateway,ticket,expected);out.append(result)
         if result["code"] not in ("CANCELLED","PENDING_NOT_FOUND"):break
     return out or [{"code":"NO_OWNED_PENDING"}]
