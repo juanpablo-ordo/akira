@@ -65,7 +65,7 @@ class GatewayIntegration(unittest.TestCase):
         self.assertEqual(self.send("M30")["code"],"BROKER_REJECTED");self.assertFalse(self.gateway.uncertain)
         self.b.next_result="unknown"
         self.assertEqual(self.send("M30")["code"],"UNKNOWN_NO_RETRY");self.assertTrue(self.gateway.uncertain)
-        with self.assertRaises(RuntimeError):self.send("H1",95)
+        self.assertEqual(self.send("H1",95)["code"],"AUTHORIZATION_CHANGED")
         self.assertEqual(len(self.b.sent),2)
     def test_recovery_protection_only(self):
         self.b.next_result="unknown";self.assertEqual(self.send("M30")["code"],"UNKNOWN_NO_RETRY")
@@ -97,4 +97,26 @@ class GatewayIntegration(unittest.TestCase):
         p=Proposal('BTCUSDm',rev,1,100,90,130,time.time()+300,kind='LIMIT',frame='M30')
         r=Review(p.id,p.symbol,rev,'approve',time.time()+180,('bar',))
         self.assertEqual(self.gateway.execute(p,r,{'bar':True},0,1,expected=self.expected,authorization=old)['code'],'AUTHORIZATION_CHANGED')
+        self.assertEqual(self.b.sent,[])
+
+    def test_external_order_arrives_during_check(self):
+        def check(req):
+            self.b.orders.append(S(symbol="XAUUSDm",ticket=501,magic=0,comment="",type=2,price_open=100,sl=90,volume_current=.01))
+            return S(retcode=0)
+        self.b.order_check=check
+        self.assertEqual(self.send("M30")["code"],"FINAL_EXPOSURE_CHANGED")
+        self.assertEqual(self.b.sent,[])
+    def test_pending_crosses_during_check(self):
+        def check(req):
+            self.b.symbol_info_tick=lambda s:S(bid=99.98,ask=99.99,time=time.time())
+            return S(retcode=0)
+        self.b.order_check=check
+        self.assertEqual(self.send("M30")["code"],"LIMIT_WRONG_SIDE")
+        self.assertEqual(self.b.sent,[])
+    def test_margin_changes_during_check(self):
+        def check(req):
+            self.b.a.margin_free=.5
+            return S(retcode=0)
+        self.b.order_check=check
+        self.assertEqual(self.send("M30")["code"],"MARGIN_LOW")
         self.assertEqual(self.b.sent,[])

@@ -18,6 +18,7 @@ from .position_limits import check_layers
 from .loss_streak import streak,blocked
 from .currency import conversion
 from .financing import budget as carry_budget
+from .final_check import fingerprint,quote_guard
 
 MAGIC=502026
 
@@ -87,6 +88,7 @@ class DemoGateway:
                     return {"code":"STALE_TICK"}
                 orders=m.orders_get();positions=m.positions_get()
                 if orders is None or positions is None:return {"code":"RECONCILE_FAILED"}
+                fingerprint0=fingerprint(orders,positions)
                 profile,_=self.core.profile(p.symbol)
                 intents,results,_=audit(self.store,(a.login,a.server))
                 guard=check_layers(m,a,p,profile,orders,positions,intents,results,MAGIC)
@@ -169,14 +171,52 @@ class DemoGateway:
                 if check is None or check.retcode!=0:return {"code":"BROKER_CHECK_REJECTED","detail":getattr(check,"comment","unknown")}
                 # Last authorization/revision check; config changes serialize via core lock.
                 with self.core._lock:
-                    self._check(m)
+                    live_account=self._check(m)
                     profile,rev=self.core.profile(p.symbol)
                     if revoked():return {"code":"AUTHORIZATION_CHANGED"}
                     if not profile.enabled or self.core.paused() or (permit is not None and permit.is_set()) or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
+                    # Re-read mutable state after order_check; never send using an obsolete risk reservation.
+                    live_orders=m.orders_get();live_positions=m.positions_get()
+                    if live_orders is None or live_positions is None:return {"code":"RECONCILE_FAILED"}
+                    if fingerprint(live_orders,live_positions)!=fingerprint0:return {"code":"FINAL_EXPOSURE_CHANGED"}
+                    fresh_tick=m.symbol_info_tick(p.symbol)
+                    failure=quote_guard(p,fresh_tick,time.time(),price,sl,tp,dist,slip_points*point,atr)
+                    if failure:return {"code":failure}
+                    try:
+                        live_fx=conversion(m,live_account.currency)
+                        live_external,live_by_symbol=exposure(m,live_orders,live_positions,commission_per_lot,slip_points,SYMBOLS,costs,fx=live_fx)
+                        live_day=session(m);live_loss=max(0,-live_fx.signed(live_day["net_usd"]))
+                        if live_day["last_loss"]!=day["last_loss"]:return {"code":"FINAL_HISTORY_CHANGED"}
+                        # Recalculate the original fixed-volume net estimate with the latest FX bound.
+                        l=m.order_calc_profit(dealtype,p.symbol,volume,adverse_entry,adverse)
+                        g=m.order_calc_profit(dealtype,p.symbol,volume,adverse_entry,net_target)
+                        if l is None or g is None or not all(math.isfinite(x) for x in (l,g)):return {"code":"BROKER_CALC_FAILED"}
+                        new_loss=-live_fx.signed(l)+cost_per_lot*volume
+                        new_gain=live_fx.signed(g)-cost_per_lot*volume
+                        limits=self.core.snapshot()
+                        available=min(capital_budget(live_account,self.armed_mode,live_external,live_loss,live_fx.lower),profile.risk_usd*factor,
+                                      limits["global_limit"]-live_external,limits["daily_limit"]-live_loss-live_external,
+                                      live_account.equity*live_fx.lower*profile.capital_pct/100-live_by_symbol.get(p.symbol,0))
+                        sym_risk=live_by_symbol.get(p.symbol,0)
+                        if profile.risk_pct>0:available=min(available,live_account.equity*live_fx.lower*profile.risk_pct/100)
+                        if profile.max_positions>1:available=min(available,profile.risk_usd/profile.max_positions,profile.risk_usd-sym_risk)
+                        if profile.symbol_daily_loss>0:available=min(available,profile.symbol_daily_loss-max(0,-live_fx.signed(live_day["by_symbol"].get(p.symbol,0)))-sym_risk)
+                        if profile.symbol_exposure_cap>0:available=min(available,profile.symbol_exposure_cap-sym_risk)
+                        if p.kind=="RUNNER":available=min(available,profile.risk_usd*profile.runner_budget_pct/100)
+                        if not 0<new_loss<=available or new_gain/new_loss<profile.min_rr or new_gain<profile.min_net_goal:
+                            return {"code":"FINAL_RISK_CHANGED","risk":new_loss,"effective":max(0,available)}
+                        if margin>live_account.margin_free*.8 or (self.armed_mode=="REAL" and live_account.equity<3*(live_account.margin+margin)):return {"code":"MARGIN_LOW"}
+                        risk={**risk,"final_risk_usd":new_loss,"final_reward_usd":new_gain,"final_effective_usd":available}
+                    except Exception as exc:return {"code":"FINAL_RISK_UNVERIFIED","detail":str(exc)[:160]}
                     intents,_,_=audit(self.store,(a.login,a.server))
                     if p.id in intents:return {"code":"PROPOSAL_ALREADY_ATTEMPTED","id":p.id}
                     self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"account_currency":a.currency,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"carry_budget_usd_per_lot":carry,"slip_points":slip_points,"review_valid_until":review.valid_until})
+                    # The final quote must still be current after disk I/O.
+                    final_tick=m.symbol_info_tick(p.symbol)
+                    failure=quote_guard(p,final_tick,time.time(),price,sl,tp,dist,slip_points*point,atr)
+                    if failure:
+                        self.store.event("demo_result",{"code":"BROKER_REJECTED","id":p.id,"account":[a.login,a.server],"order":0,"deal":0,"reason":failure});return {"code":failure}
                     # Journal was committed, but if pause arrived before sending record a definitive local cancellation.
                     if revoked() or self.core.paused() or (permit is not None and permit.is_set()):
                         self.store.event("demo_result",{"code":"BROKER_REJECTED","id":p.id,"account":[a.login,a.server],"order":0,"deal":0,"reason":"LOCAL_PAUSE_BEFORE_SEND"});return {"code":"ENTRIES_PAUSED"}
