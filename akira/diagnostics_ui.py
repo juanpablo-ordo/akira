@@ -6,3 +6,5 @@ def explain(row):
     text=LABELS.get(code,str(code))
     if code=="RISK_MIN_VOLUME":text+=f" Autorizado: {row.get('authorized','—')} USD; efectivo: {row.get('effective','—')} USD; mínimo: {row.get('minimum','—')} USD; diferencia: {row.get('difference','—')} USD."
     return (prefix+" · " if prefix else "")+text
+
+LABELS.update({"FINAL_RISK_CHANGED":"Riesgo actualizado supera el límite autorizado; no se envió.","FINAL_EXPOSURE_CHANGED":"Cambió una posición o pendiente durante la validación; se descartó la entrada.","FINAL_PRICE_MOVED":"La cotización cambió antes de enviar.","AUTHORIZATION_CHANGED":"La revisión pertenece a una autorización anterior.","PROTECTION_NET_OR_DISTANCE_BLOCK":"El stop no cumple el beneficio neto o distancia mínima; SL anterior conservado.","PROTECTION_WORKER_ERROR":"Falló un ciclo de protección; el siguiente ciclo volverá a consultar al bróker."})

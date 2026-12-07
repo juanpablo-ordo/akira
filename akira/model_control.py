@@ -8,19 +8,22 @@ from .assistant import diagnostics,clear_diagnostics,NoRedirect,configure_runtim
 class LocalModel:
     def __init__(self,port=8080,publish=True):
         self.port=int(port);self.publish=publish;self.key=None;self.slots=1;self.lock=threading.RLock();self.proc=None;self.args=None;self.started=0;self.last_restart=0;self.failures=0
+        self.vision=False
         self.opener=build_opener(ProxyHandler({}),NoRedirect());self.logs=deque(maxlen=160);self.log_lock=threading.Lock();self.restarts=0;self.last_error=None;self.restart_times=deque(maxlen=12);self.recovery_blocked=False;self.fallback_used=False
-    def launch(self,exe,model,threads=4,context=2048,layers=0,slots=1):
+    def launch(self,exe,model,threads=4,context=2048,layers=0,slots=1,projector=None):
         exe=Path(exe);model=Path(model)
         if not exe.is_file() or not model.is_file() or model.suffix.lower()!=".gguf":
             raise ValueError("Selecciona servidor y modelo GGUF existentes")
         if not 1<=threads<=32 or not 1024<=context<=8192 or not 0<=layers<=100 or slots not in (1,2) or context*slots>16384:
             raise ValueError("Perfil de inferencia inválido")
+        if projector is not None and (not Path(projector).is_file() or Path(projector).suffix.lower()!='.gguf'):raise ValueError('Proyector visual inválido')
         with self.lock:
-            self.stop()
+            self.stop();self.vision=bool(projector)
             self.restart_times.clear();self.recovery_blocked=False;self.fallback_used=False;self.last_error=None
             self.slots=slots;self.key=secrets.token_urlsafe(32)
             self.args=[str(exe.resolve()),"-m",str(model.resolve()),"--host","127.0.0.1","--port",str(self.port),
                        "-t",str(threads),"-c",str(context*slots),"-ngl",str(layers),"--parallel",str(slots),"--alias",model.name]
+            if projector:self.args+=["--mmproj",str(Path(projector).resolve())]
             self._start()
     def _start(self):
         # Refuse foreign listener; authenticate requests to this owned process.

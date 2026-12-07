@@ -34,10 +34,11 @@ def link(x):
     p=urlsplit(str(x or ""))
     return str(x)[:1000] if p.scheme in ("http","https") and p.hostname and not p.username and not p.password else ""
 def rss(url,source):
+    from .article_text import extract
     root=ElementTree.fromstring(get(url));out=[]
     for x in root.findall(".//item")[:18]:
         name=title(x.findtext("title"));url=link(x.findtext("link"))
-        if name and url:out.append({"title":name,"url":url,"published":stamp(x.findtext("pubDate")),"source":source,"kind":"official_headline"})
+        if name and url:out.append({"title":name,"url":url,"published":stamp(x.findtext("pubDate")),"source":source,"kind":"official_headline","summary":title(re.sub(r"<[^>]*>"," ",x.findtext("description") or ""))})
     return out
 def gdelt(query):
     url="https://api.gdeltproject.org/api/v2/doc/doc?"+urlencode({"query":query,"mode":"artlist","format":"json","maxrecords":15,"timespan":"24h","sort":"datedesc"})
@@ -161,7 +162,7 @@ SPECS=[
  ("FRED real yield",BOTH,3600,7*86400,lambda:fred("DFII10")),
  ("FRED dollar",BOTH,3600,7*86400,lambda:fred("DTWEXBGS")),
  ("CoinGlass modeled",("BTCUSDm",),300,900,coinglass),
- ("YouTube BTC",("BTCUSDm",),3600,7200,lambda:youtube("Bitcoin análisis Alejo Rolls OR Beecthor OR USA Cryptonoticias OR Plan BTC")),
+ ("YouTube BTC",("BTCUSDm",),3600,7200,lambda:youtube("Bitcoin análisis Alejo Rolls | Beecthor | USA Cryptonoticias | Plan BTC")),
  ("YouTube XAU",("XAUUSDm",),3600,7200,lambda:youtube("gold XAUUSD análisis mercado oro")),
 ]
 class ResearchHub:
@@ -178,7 +179,7 @@ class ResearchHub:
                     if not f.done():continue
                     del self.pending[name]
                     try:
-                        data=f.result();self.rows[name]={"assets":assets,"status":"OK","fetched":now,"data":data,"ttl":ttl}
+                        fetched,data=f.result();self.rows[name]={"assets":assets,"status":"OK","fetched":fetched,"data":data,"ttl":ttl}
                     except NotConfigured as e:self.rows[name]={"assets":assets,"status":"NOT_CONFIGURED","error":str(e),"ttl":ttl}
                     except Exception as e:
                         previous=self.rows.get(name,{})
@@ -186,7 +187,7 @@ class ResearchHub:
                     self.next[name]=now+interval
                     continue
                 if (force or now>=self.next.get(name,0)) and len(self.pending)<4:
-                    self.pending[name]=self.pool.submit(fn)
+                    self.pending[name]=self.pool.submit(lambda task=fn:(time.time(),task()))
     def snapshot(self,symbol=None):
         with self.lock:
             now=time.time();out={}
@@ -205,7 +206,7 @@ class ResearchHub:
             if row["status"]!="OK":continue
             d=row.get("data")
             if isinstance(d,list):
-                d=[{k:v for k,v in item.items() if k in ("title","source","published","indexed_at","published_iso","kind","scheduled")} for item in d[:(12 if name=="BLS calendar" else 3)]]
+                d=[{k:v for k,v in item.items() if k in ("title","source","published","indexed_at","published_iso","kind","scheduled","summary","url")} for item in d[:(12 if name=="BLS calendar" else 3)]]
                 # No old official headlines presented as fresh releases.
                 d=[x for x in d if x.get("kind")!="official_headline" or x.get("published") is not None and 0<=time.time()-x["published"]<=48*3600]
             elif isinstance(d,dict):d={k:v for k,v in d.items() if k!="grid"}
