@@ -1,6 +1,6 @@
 """Conservative account exposure accounting with actual broker P/L calculations."""
 import math
-def exposure(m,orders,positions,commission,slip,known_symbols,costs=None):
+def exposure(m,orders,positions,commission,slip,known_symbols,costs=None,fx=None):
     total=0.0; by_symbol={};costs=costs or {}
     for row,is_position in [(p,True) for p in positions]+[(o,False) for o in orders]:
         symbol=row.symbol
@@ -29,6 +29,7 @@ def exposure(m,orders,positions,commission,slip,known_symbols,costs=None):
                 giveback=m.order_calc_profit(m.ORDER_TYPE_BUY if side==1 else m.ORDER_TYPE_SELL,symbol,volume,mark,sl)
                 if giveback is None or not math.isfinite(giveback):raise ValueError("Riesgo desde patrimonio no calculable")
                 value=min(value,giveback)
+        if fx is not None:value=fx.signed(value)
         risk=max(0,-value+costs.get(symbol,commission)*volume)
         total+=risk;by_symbol[symbol]=by_symbol.get(symbol,0)+risk
     return total,by_symbol

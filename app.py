@@ -402,7 +402,7 @@ class Window(QMainWindow):
             if self.core.snapshot()["revisions"]!=rev:return
             if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear();self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
             self.snapshot=value;self.render();self.render_account();
-            if self.demo.armed and tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode):
+            if self.demo.armed and (tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode) or value.get("currency")!=self.demo.armed_currency):
                 self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
             self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
@@ -418,7 +418,7 @@ class Window(QMainWindow):
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render_account(self):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
-        authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and not self.demo.uncertain)
+        authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and v.get("currency")==self.demo.armed_currency and not self.demo.uncertain)
         self.account_label.setText("MT5: "+mode+" · "+("AUTORIZADO" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+str(v.get("equity","—"))+" "+str(v.get("currency","")))
         summary=dump({k:v.get(k) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
         self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+str(self.core.snapshot()["global_limit"])+" USD")
@@ -491,17 +491,18 @@ class Window(QMainWindow):
     def arm_demo(self):
         if self.updating or "model-benchmark" in self.jobs:return
         account=self.snapshot.get("account_id")
-        if not account or time.time()-self.snapshot.get("time",0)>30 or account[2] not in ("DEMO","REAL") or self.snapshot.get("currency")!="USD":
-            self.demo_text.appendPlainText("Actualiza MT5; se requiere cuenta demo/real USD identificada.");self.refresh();return
+        if not account or time.time()-self.snapshot.get("time",0)>30 or account[2] not in ("DEMO","REAL"):
+            self.demo_text.appendPlainText("Actualiza MT5; se requiere cuenta demo/real identificada.");self.refresh();return
         kind=account[2]
-        msg=f"Cuenta {kind} · {account[0]} · {account[1]}."
+        currency=self.snapshot.get("currency","")
+        msg=f"Cuenta {kind} · {account[0]} · {account[1]} · moneda {currency}. Los límites siguen en USD; si la cuenta usa otra moneda se necesita cotización FX del broker."
         if kind=="REAL":msg+=" DINERO REAL: existe riesgo de pérdida. Se aplican topes adicionales de capital. ¿Autorizar esta cuenta?"
         else:msg+=" ¿Autorizar operaciones con fondos virtuales?"
         if QMessageBox.question(self,"Autorizar "+kind,msg)!=QMessageBox.StandardButton.Yes:return
         self.auto_switch.setChecked(False)
         def done(r):
             self.demo_text.appendPlainText(dump(r));self.render_account()
-        self.submit("demo-arm",lambda:self.demo.arm(tuple(account),real_confirmed=kind=="REAL"),done)
+        self.submit("demo-arm",lambda:self.demo.arm(tuple(account),real_confirmed=kind=="REAL",expected_currency=currency),done)
     def disarm_demo(self):
         self.pause.setChecked(True);self.auto_switch.setChecked(False);self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Cuenta desautorizada"))
     def send_demo(self):
@@ -628,6 +629,7 @@ class Window(QMainWindow):
         if self.demo.armed:self.status.setText("Desautoriza nuevas entradas antes del estudio intensivo");return
         days,ok=QInputDialog.getItem(self,"Ticks históricos","Días de cotizaciones",["1","3","7"],1,False)
         if not ok:return
+        if self.snapshot.get("currency")!="USD":self.status.setText("Replay con costes monetarios todavía requiere cuenta USD");return
         slip=self.demo_slip.value()*d["point"];unit=d["tick_size"]/d["tick_value"];commission=self.demo_commission.value()*unit
         carry,ok=QInputDialog.getDouble(self,"Coste de financiación","Coste estimado USD/lote/día (proxy)",0,0,10000,2)
         if not ok:return
@@ -665,7 +667,7 @@ class Window(QMainWindow):
         if len(expected)!=3 or not d.get("bars"):self.status.setText("Actualiza MT5 primero");return
         cost=max(0,d["ask"]-d["bid"]);slip=self.demo_slip.value()*d.get("point",0)
         # Approximate conversion from USD per lot to price units using broker tick value.
-        value=d.get("tick_value",0);commission=(self.demo_commission.value()+p.carry_usd_per_lot_day*p.carry_budget_days)*d.get("tick_size",0)/value if value>0 else None
+        value=d.get("tick_value",0) if self.snapshot.get("currency")=="USD" else 0;commission=(self.demo_commission.value()+p.carry_usd_per_lot_day*p.carry_budget_days)*d.get("tick_size",0)/value if value>0 else None
         if commission is None:self.status.setText("Tick value no disponible para estimar costes");return
         def run():
             bars=research_history(s,p.frame,expected)

@@ -11,6 +11,7 @@ from .demo import MAGIC
 from .broker import _LOCK
 from .runner_policy import partial_volume,extension
 from .structural_protection import pivot_stop
+from .currency import conversion
 
 def manage(gateway,snapshot,commission=0):
     if not gateway.armed:return []
@@ -19,6 +20,8 @@ def manage(gateway,snapshot,commission=0):
         if not m.initialize(timeout=4000):return [{"code":"MT5_DISCONNECTED"}]
         try:
             a=gateway._check(m,protect=True)
+            try:fx=conversion(m,a.currency)
+            except Exception:return [{"code":"PROTECTION_FX_UNAVAILABLE","detail":"SL/TP existentes permanecen en el broker"}]
             positions=m.positions_get()
             if positions is None:return [{"code":"RECONCILE_FAILED"}]
             # Link confirmed broker order/deal with original journal request via comment.
@@ -62,7 +65,8 @@ def manage(gateway,snapshot,commission=0):
                     if unit<=0:continue
                     profit=m.order_calc_profit(m.ORDER_TYPE_BUY if side==1 else m.ORDER_TYPE_SELL,pos.symbol,pos.volume,p.entry,p.entry+side*unit)
                     if profit is None or profit<=0:continue
-                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+max(0,-float(pos.swap))+profile.carry_usd_per_lot_day*profile.carry_budget_days*pos.volume
+                    profit=fx.signed(profit)
+                    cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+fx.loss(max(0,-float(pos.swap)))+profile.carry_usd_per_lot_day*profile.carry_budget_days*pos.volume
                     candidate=protective_stop(p,profile,float(pos.sl),price,ind["atr14"],profit/unit,cost,gain_r>=profile.breakeven_r)
                     if candidate is not None and profile.structural_trail and min(gain_r,side*(price-p.entry)/abs(p.entry-p.stop))>=profile.trail_r:
                         pivot=pivot_stop(bars,side,ind["atr14"],p.entry,pos.time)

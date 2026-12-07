@@ -15,13 +15,14 @@ from .adaptive import features,risk_factor
 from .costs import cost_budget,stress_levels
 from .position_limits import check_layers
 from .loss_streak import streak,blocked
+from .currency import conversion
 
 MAGIC=502026
 
 class DemoGateway:
     def __init__(self, core, store, api=None):
         self.core=core; self.store=store; self.api=api
-        self.armed=None; self.armed_mode=None; self.uncertain=False
+        self.armed=None; self.armed_mode=None; self.armed_currency=None; self.uncertain=False
         # Restart never automatically re-arms.
     def _api(self):
         if self.api is not None:return self.api
@@ -31,7 +32,7 @@ class DemoGateway:
         a=m.account_info()
         identity(m,a)
         return a
-    def arm(self,expected=None,real_confirmed=False):
+    def arm(self,expected=None,real_confirmed=False,expected_currency="USD"):
         m=self._api()
         with _LOCK:
             if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
@@ -39,18 +40,20 @@ class DemoGateway:
                 a=self._account(m);actual=identity(m,a);account=actual[:2]
                 self.armed=None;self.armed_mode=None;self.uncertain=True
                 if expected is None or tuple(expected)!=actual:raise RuntimeError("La cuenta cambió; actualiza MT5 y confirma nuevamente")
+                if a.currency!=expected_currency:raise RuntimeError("Moneda de cuenta cambió; vuelve a confirmar")
+                fx=conversion(m,a.currency)
                 if actual[2]=="REAL" and not real_confirmed:raise RuntimeError("Cuenta real requiere autorización explícita")
                 state=reconcile(m,self.store,account,MAGIC)
                 if state["code"]!="RECONCILED":return {"status":"DEMO_BLOCKED",**state}
-                self.armed=account;self.armed_mode=actual[2];self.uncertain=False
-                return {"status":"ACCOUNT_ARMED","mode":self.armed_mode,"server":a.server,**state}
+                self.armed=account;self.armed_mode=actual[2];self.armed_currency=a.currency;self.uncertain=False
+                return {"status":"ACCOUNT_ARMED","mode":self.armed_mode,"server":a.server,"currency":a.currency,"fx":vars(fx),**state}
             finally:m.shutdown()
     def disarm(self):
         # Serialize permission changes against any in-flight broker send.
         with _LOCK:self.armed=None;self.armed_mode=None
     def _check(self,m,protect=False):
         a=self._account(m)
-        if not self.armed or (*self.armed,self.armed_mode)!=identity(m,a):
+        if not self.armed or (*self.armed,self.armed_mode)!=identity(m,a) or (self.armed_currency or "USD")!=a.currency:
             self.armed=None;self.armed_mode=None;raise RuntimeError("Cuenta MT5 cambió o no está autorizada")
         if self.uncertain and not protect:raise RuntimeError("Envío anterior incierto")
         return a
@@ -65,6 +68,8 @@ class DemoGateway:
                 a=self._check(m)
                 if expected is None or tuple(expected)!=identity(m,a):return {"code":"ACCOUNT_CHANGED"}
                 if not m.symbol_select(p.symbol,True):return {"code":"SYMBOL_UNAVAILABLE"}
+                try:fx=conversion(m,a.currency)
+                except Exception as exc:return {"code":"FX_UNAVAILABLE","detail":str(exc)[:200]}
                 info=m.symbol_info(p.symbol);tick=m.symbol_info_tick(p.symbol)
                 if not info or not tick or time.time()-tick.time>10 or tick.time>time.time()+2:
                     return {"code":"STALE_TICK"}
@@ -78,11 +83,11 @@ class DemoGateway:
                     try:st=streak(m,p.symbol,{getattr(x,"identifier",x.ticket) for x in positions})
                     except Exception:return {"code":"STREAK_HISTORY_UNAVAILABLE"}
                     if blocked(st,profile.streak_limit,profile.streak_pause_hours,time.time()):return {"code":"LOSS_STREAK_PAUSE","streak":st,"limit":profile.streak_limit,"hours":profile.streak_pause_hours}
-                try:external_risk,by_symbol=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS})
+                try:external_risk,by_symbol=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS},fx=fx)
                 except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
                 try:day=session(m)
                 except Exception as e:return {"code":"DAILY_HISTORY_UNAVAILABLE","detail":str(e)[:150]}
-                daily_loss=max(0,-day["net_usd"])
+                daily_loss=max(0,-fx.signed(day["net_usd"]))
                 for symbol,(ticket,closed) in day["last_loss"].items():self.core.record_loss(symbol,ticket,closed)
                 if not a.trade_allowed or not a.trade_expert:return {"code":"TRADING_NOT_ALLOWED"}
                 if getattr(info,"trade_mode",None) in (getattr(m,"SYMBOL_TRADE_MODE_DISABLED",-100),getattr(m,"SYMBOL_TRADE_MODE_CLOSEONLY",-101)):return {"code":"SYMBOL_ENTRY_DISABLED"}
@@ -111,14 +116,14 @@ class DemoGateway:
                 def calc(v,exit,loss):
                     x=m.order_calc_profit(dealtype,p.symbol,v,adverse_entry,exit)
                     if x is None:raise RuntimeError("order_calc_profit failed")
-                    cost=cost_per_lot*v
+                    cost=cost_per_lot*v;x=fx.signed(x)
                     return -x+cost if loss else x-cost
                 quality=evidence.get("quality",{})
                 factor=risk_factor(profile,quality)
-                cap=min(capital_budget(a,self.armed_mode,external_risk,daily_loss),profile.risk_usd*factor)
+                cap=min(capital_budget(a,self.armed_mode,external_risk,daily_loss,fx.lower),profile.risk_usd*factor)
                 risk=self.core.reserve(evaluated,time.time(),review,evidence,lambda v:calc(v,adverse,True),
-                    lambda v:calc(v,net_target,False),info.volume_min,info.volume_step,info.volume_max,a.equity,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap,symbol_loss=max(0,-day["by_symbol"].get(p.symbol,0)),symbol_exposure=by_symbol.get(p.symbol,0))
-                risk={**risk,"cost_assumptions":{"commission_usd_per_lot":commission_per_lot,"carry_usd_per_lot_day":profile.carry_usd_per_lot_day,"carry_budget_days":profile.carry_budget_days,"slip_points_each_market_fill":slip_points,"adverse_entry":adverse_entry,"adverse_stop":adverse,"adverse_target":net_target,"volatility_factor":factor}}
+                    lambda v:calc(v,net_target,False),info.volume_min,info.volume_step,info.volume_max,a.equity*fx.lower,external_risk=external_risk,daily_loss=daily_loss,account_cap=cap,symbol_loss=max(0,-fx.signed(day["by_symbol"].get(p.symbol,0))),symbol_exposure=by_symbol.get(p.symbol,0))
+                risk={**risk,"currency":"USD","account_currency":a.currency,"fx":vars(fx),"cost_assumptions":{"commission_usd_per_lot":commission_per_lot,"carry_usd_per_lot_day":profile.carry_usd_per_lot_day,"carry_budget_days":profile.carry_budget_days,"slip_points_each_market_fill":slip_points,"adverse_entry":adverse_entry,"adverse_stop":adverse,"adverse_target":net_target,"volatility_factor":factor}}
                 if risk["code"]!="SIM_RESERVED":return risk
                 reserved=True
                 volume=risk["volume"]
@@ -149,7 +154,7 @@ class DemoGateway:
                         return {"code":"STALE_AUTHORIZATION"}
                     intents,_,_=audit(self.store,(a.login,a.server))
                     if p.id in intents:return {"code":"PROPOSAL_ALREADY_ATTEMPTED","id":p.id}
-                    self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
+                    self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"account_currency":a.currency,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"slip_points":slip_points,"review_valid_until":review.valid_until})
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}
