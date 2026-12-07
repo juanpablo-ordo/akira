@@ -13,6 +13,7 @@ from .runner_policy import partial_volume,extension
 from .structural_protection import pivot_stop
 from .currency import conversion
 from .profit_lock import net_at,verified_stop
+from .broker_result import mutation_outcome
 
 def manage(gateway,snapshot,commission=0):
     if not gateway.armed:return []
@@ -110,11 +111,12 @@ def manage(gateway,snapshot,commission=0):
                                         ident=begin_mutation(gateway.store,(a.login,a.server),pos.ticket,"partial",proposal_id=rec["id"],position_id=getattr(pos,"identifier",pos.ticket),comment=comment,volume=v)
                                         gateway.uncertain=True
                                         result=m.order_send(close_req)
-                                        if result is None:return out+[{"code":"PARTIAL_UNKNOWN","ticket":pos.ticket}]
-                                        ok=result.retcode in (m.TRADE_RETCODE_DONE,m.TRADE_RETCODE_DONE_PARTIAL) and bool(result.deal)
-                                        finish_mutation(gateway.store,(a.login,a.server),ident,ok,"PARTIAL_ACCEPTED" if ok else "PARTIAL_UNKNOWN")
-                                        out.append({"code":"PARTIAL_ACCEPTED" if ok else "PARTIAL_UNKNOWN","ticket":pos.ticket,"requested_volume":v,"retcode":result.retcode})
-                                        if ok:gateway.uncertain=False
+                                        outcome=mutation_outcome(m,result,partial=True)
+                                        code="PARTIAL_"+outcome
+                                        finish_mutation(gateway.store,(a.login,a.server),ident,outcome!="UNKNOWN",code)
+                                        out.append({"code":code,"ticket":pos.ticket,"requested_volume":v,"retcode":getattr(result,"retcode",None)})
+                                        if outcome!="UNKNOWN":gateway.uncertain=prior_uncertain
+                                        else:gateway.invalidate_entries()
                                         return out
                     target=None
                     if eligible and profile.extend_atr>0 and (rec["id"],"extend") not in attempted:
@@ -140,14 +142,15 @@ def manage(gateway,snapshot,commission=0):
                         ident=begin_mutation(gateway.store,(a.login,a.server),pos.ticket,"extend" if target!=pos.tp else "protect",proposal_id=rec["id"],sl=candidate,tp=target,tolerance=unit*.25,position_id=getattr(pos,"identifier",pos.ticket))
                         gateway.uncertain=True
                         result=m.order_send(request)
-                        if result is None:
-                            gateway.uncertain=True;return out+[{"code":"PROTECTION_UNKNOWN","ticket":pos.ticket}]
-                        row={"code":"PROTECTION_ACCEPTED" if result.retcode==m.TRADE_RETCODE_DONE else "PROTECTION_REJECTED","ticket":pos.ticket,"retcode":result.retcode,"sl":candidate,"tp":target}
+                        outcome=mutation_outcome(m,result)
+                        row={"code":"PROTECTION_"+outcome,"ticket":pos.ticket,"retcode":getattr(result,"retcode",None),"sl":candidate,"tp":target}
                         gateway.store.event("protect_result",row);out.append(row)
-                        ok=result.retcode==m.TRADE_RETCODE_DONE
-                        finish_mutation(gateway.store,(a.login,a.server),ident,ok,row["code"])
-                        if ok:gateway.uncertain=prior_uncertain
-                        else:return out
-                except Exception as e:out.append({"code":"PROTECTION_ERROR","symbol":pos.symbol,"detail":str(e)[:150]})
+                        finish_mutation(gateway.store,(a.login,a.server),ident,outcome!="UNKNOWN",row["code"])
+                        if outcome!="UNKNOWN":gateway.uncertain=prior_uncertain
+                        else:gateway.invalidate_entries();return out
+                except Exception as e:
+                    if gateway.uncertain:gateway.invalidate_entries()
+                    out.append({"code":"PROTECTION_ERROR","symbol":pos.symbol,"detail":str(e)[:150]})
+                    if gateway.uncertain and not prior_uncertain:return out
             return out
         finally:m.shutdown()

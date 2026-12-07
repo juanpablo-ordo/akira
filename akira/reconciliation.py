@@ -4,6 +4,7 @@ from .broker import _LOCK
 from .demo import MAGIC
 from .order_journal import audit,begin_mutation,finish_mutation,reconcile
 from .core import Profile
+from .broker_result import mutation_outcome
 def maintain(gateway):
     if not gateway.armed:return []
     m=gateway._api();out=[]
@@ -35,13 +36,12 @@ def maintain(gateway):
                 ident=begin_mutation(gateway.store,(a.login,a.server),o.ticket,"cancel")
                 gateway.uncertain=True
                 result=m.order_send(req)
-                if result is None:return out+[{"code":"CANCEL_UNKNOWN","ticket":o.ticket}]
-                ok=result.retcode==m.TRADE_RETCODE_DONE
-                row={"code":"EXPIRED_CANCELLED" if ok else "CANCEL_RECONCILE","ticket":o.ticket,"retcode":result.retcode}
+                outcome=mutation_outcome(m,result)
+                row={"code":"EXPIRED_CANCELLED" if outcome=="ACCEPTED" else "CANCEL_"+outcome,"ticket":o.ticket,"retcode":getattr(result,"retcode",None)}
                 gateway.store.event("cancel_expired_result",row);out.append(row)
-                finish_mutation(gateway.store,(a.login,a.server),ident,ok,row["code"])
-                if ok:gateway.uncertain=False
-                else:return out
+                finish_mutation(gateway.store,(a.login,a.server),ident,outcome!="UNKNOWN",row["code"])
+                if outcome!="UNKNOWN":gateway.uncertain=False
+                else:gateway.invalidate_entries();return out
             return out
         finally:m.shutdown()
 
@@ -63,11 +63,11 @@ def cancel_owned(gateway,ticket,expected):
             gateway._check(m);ident=begin_mutation(gateway.store,account,o.ticket,"cancel")
             gateway.uncertain=True
             res=m.order_send({"action":m.TRADE_ACTION_REMOVE,"order":o.ticket,"symbol":o.symbol,"magic":MAGIC})
-            if res is None:return {"code":"CANCEL_UNKNOWN","ticket":ticket}
-            ok=res.retcode==m.TRADE_RETCODE_DONE
-            finish_mutation(gateway.store,account,ident,ok,"CANCELLED" if ok else "CANCEL_RECONCILE")
-            if ok:gateway.uncertain=False
-            return {"code":"CANCELLED" if ok else "CANCEL_RECONCILE","ticket":ticket,"retcode":res.retcode}
+            outcome=mutation_outcome(m,res);code="CANCELLED" if outcome=="ACCEPTED" else "CANCEL_"+outcome
+            finish_mutation(gateway.store,account,ident,outcome!="UNKNOWN",code)
+            if outcome!="UNKNOWN":gateway.uncertain=False
+            else:gateway.invalidate_entries()
+            return {"code":code,"ticket":ticket,"retcode":getattr(res,"retcode",None)}
         finally:m.shutdown()
 
 def cancel_all_owned(gateway,expected):

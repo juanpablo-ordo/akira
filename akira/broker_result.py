@@ -13,3 +13,11 @@ def classify(api,result):
     if rc in accepted and (order or deal):return "ACCEPTED"
     if rc in rejected and not order and not deal:return "REJECTED"
     return "UNKNOWN"
+
+def mutation_outcome(api,result,partial=False):
+    """SLTP/REMOVE DONE may legally omit a new order/deal; partial closes must show a deal."""
+    if result is None:return "UNKNOWN"
+    if partial:
+        if result.retcode in {getattr(api,"TRADE_RETCODE_DONE",-1),getattr(api,"TRADE_RETCODE_DONE_PARTIAL",-2)} and getattr(result,"deal",0):return "ACCEPTED"
+    elif result.retcode==api.TRADE_RETCODE_DONE:return "ACCEPTED"
+    return "REJECTED" if classify(api,result)=="REJECTED" else "UNKNOWN"
