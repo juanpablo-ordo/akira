@@ -250,7 +250,7 @@ class Window(QMainWindow):
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
             enabled=QCheckBox(s);enabled.setChecked(p.enabled);self.profile_switches[s]=enabled;form.addRow(enabled)
             fields={}
-            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6)):
+            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6),("capital_pct","Tope % patrimonio por activo",.01,100),("streak_pause_hours","Horas de pausa por racha",1,72)):
                 w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
             strategy=QComboBox();strategy.addItems(["ADAPTIVE","PENDINGS","RUNNER"]);strategy.setCurrentText(p.strategy);form.addRow("Estrategia",strategy)
             lot_mode=QComboBox();lot_mode.addItems(["automatic","fixed"]);lot_mode.setCurrentText(p.lot_mode);form.addRow("Modo lote",lot_mode)
@@ -261,19 +261,25 @@ class Window(QMainWindow):
             button=QPushButton("Aplicar "+s);form.addRow(button)
             vg=QCheckBox("Reducir riesgo con volatilidad alta");vg.setChecked(p.volatility_guard);form.addRow(vg)
             ar=QCheckBox("Priorizar por modelo estadístico validado");ar.setChecked(p.adaptive_rank);form.addRow(ar)
+            integer_fields={}
+            for key,caption,lo,hi in (("max_positions","Máximo posiciones potenciales (incluye pendientes)",1,4),("max_pending","Máximo pendientes",0,4),("streak_limit","Pérdidas consecutivas para pausa (0 desactiva)",0,20),("min_hold_bars","Velas completas antes de proteger",1,8)):
+                w=QDoubleSpinBox();w.setDecimals(0);w.setRange(lo,hi);w.setValue(getattr(p,key));integer_fields[key]=w;form.addRow(caption,w)
+            structural=QCheckBox("Ajustar SL a pivotes confirmados, nunca ampliar");structural.setChecked(p.structural_trail);form.addRow(structural)
+            pending_runner=QCheckBox("Gestionar pendientes ejecutadas como runners");pending_runner.setChecked(p.pending_runner);form.addRow(pending_runner)
             more={}
             for frame in FRAMES:
                 box=QCheckBox("Evaluar además "+frame);box.setChecked(frame in p.extra_frames);more[frame]=box;form.addRow(box)
-            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar,m=more):
+            def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar,m=more,ints=integer_fields,struct=structural,pr=pending_runner):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
-                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),**values),rev)
+                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),structural_trail=struct.isChecked(),pending_runner=pr.isChecked(),**{k:int(w.value()) for k,w in ints.items()},**values),rev)
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
         self.global_limit=QDoubleSpinBox();self.global_limit.setRange(.01,1000000);self.global_limit.setValue(self.core.snapshot()["global_limit"]);self.global_limit.setSuffix(" USD");l.addWidget(QLabel("Riesgo máximo conjunto de BTC y oro"));l.addWidget(self.global_limit);b=QPushButton("Aplicar límite global");b.clicked.connect(self.apply_global);l.addWidget(b)
         self.daily_limit=QDoubleSpinBox();self.daily_limit.setRange(.01,1000000);self.daily_limit.setValue(self.core.snapshot()["daily_limit"]);self.daily_limit.setSuffix(" USD");l.addWidget(QLabel("Límite diario UTC de pérdidas realizadas + exposición estimada"));l.addWidget(self.daily_limit);b=QPushButton("Aplicar límite diario");b.clicked.connect(self.apply_daily);l.addWidget(b)
         self.pause=QCheckBox("Pausar propuestas");self.pause.toggled.connect(lambda v:self.core.pause(v));l.addWidget(self.pause)
+        emergency=QPushButton("EMERGENCIA · bloquear nuevas entradas");emergency.clicked.connect(self.emergency_pause);l.addWidget(emergency)
         self.background=QCheckBox("Ocultar al cerrar, continuar en bandeja");self.background.setChecked(self.options.get("background",False));self.background.toggled.connect(lambda _:self.save());l.addWidget(self.background)
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(a);self.tabs.addTab(scroll,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
@@ -352,6 +358,10 @@ class Window(QMainWindow):
         state=self.brain.state
         color=QColorDialog.getColor(QColor(self.brain.colors.get(state,"#7892a5")),self,"Color de "+state)
         if color.isValid():self.brain.colors[state]=color.name();self.brain.update();self.save()
+    def emergency_pause(self):
+        self.core.pause(True);self.pause.setChecked(True);self.auto_switch.setChecked(False);self.demo_proposals=[];self.demo_choice.clear()
+        self.store.event("emergency_pause",{"note":"No cierra posiciones ni elimina pendientes; se conserva protección y el usuario puede cancelar pendientes propias."})
+        self.status.setText("ENTRADAS BLOQUEADAS · las pendientes existentes pueden ejecutarse; revisa Cuenta MT5 para retirarlas.")
     def apply_costs(self):
         self.pause.setChecked(True);self.auto_switch.setChecked(False)
         for s in SYMBOLS:

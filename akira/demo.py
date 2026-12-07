@@ -13,6 +13,8 @@ from .broker_result import classify
 from .account_policy import identity,capital_budget
 from .adaptive import features,risk_factor
 from .costs import cost_budget,stress_levels
+from .position_limits import check_layers
+from .loss_streak import streak,blocked
 
 MAGIC=502026
 
@@ -68,8 +70,14 @@ class DemoGateway:
                     return {"code":"STALE_TICK"}
                 orders=m.orders_get();positions=m.positions_get()
                 if orders is None or positions is None:return {"code":"RECONCILE_FAILED"}
-                # Independent symbols with shared risk, no opposing same-symbol entries.
-                if any(x.symbol==p.symbol for x in (*orders,*positions)):return {"code":"SYMBOL_OCCUPIED"}
+                profile,_=self.core.profile(p.symbol)
+                intents,results,_=audit(self.store,(a.login,a.server))
+                guard=check_layers(m,a,p,profile,orders,positions,intents,results,MAGIC)
+                if guard:return guard
+                if profile.streak_limit:
+                    try:st=streak(m,p.symbol,{getattr(x,"identifier",x.ticket) for x in positions})
+                    except Exception:return {"code":"STREAK_HISTORY_UNAVAILABLE"}
+                    if blocked(st,profile.streak_limit,profile.streak_pause_hours,time.time()):return {"code":"LOSS_STREAK_PAUSE","streak":st,"limit":profile.streak_limit,"hours":profile.streak_pause_hours}
                 try:external_risk,by_symbol=exposure(m,orders,positions,commission_per_lot,slip_points,SYMBOLS,{s:cost_budget(commission_per_lot,self.core.profile(s)[0].carry_usd_per_lot_day,self.core.profile(s)[0].carry_budget_days) for s in SYMBOLS})
                 except ValueError as e:return {"code":"EXPOSURE_UNVERIFIED","detail":str(e)}
                 try:day=session(m)
@@ -77,6 +85,7 @@ class DemoGateway:
                 daily_loss=max(0,-day["net_usd"])
                 for symbol,(ticket,closed) in day["last_loss"].items():self.core.record_loss(symbol,ticket,closed)
                 if not a.trade_allowed or not a.trade_expert:return {"code":"TRADING_NOT_ALLOWED"}
+                if getattr(info,"trade_mode",None) in (getattr(m,"SYMBOL_TRADE_MODE_DISABLED",-100),getattr(m,"SYMBOL_TRADE_MODE_CLOSEONLY",-101)):return {"code":"SYMBOL_ENTRY_DISABLED"}
                 ask,bid=float(tick.ask),float(tick.bid)
                 if not 0<bid<=ask:return {"code":"BAD_QUOTE"}
                 unit=float(info.trade_tick_size)

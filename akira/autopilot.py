@@ -41,7 +41,7 @@ class Autopilot:
         if not self.gateway.armed or expected!=(*self.gateway.armed,self.gateway.armed_mode):
             self.stop();return [{"code":"ACCOUNT_CHANGED"}]
         # Reconciliation and protection are a separate worker, even without a model.
-        occupied={x["symbol"] for x in snapshot.get("orders",[])+snapshot.get("positions",[])}
+        occupied={s:sum(x["symbol"]==s for x in snapshot.get("orders",[])+snapshot.get("positions",[])) for s in SYMBOLS}
         out=[]
         for symbol in ((only_symbol,) if only_symbol in SYMBOLS else SYMBOLS):
             p,rev=self.core.profile(symbol);data=snapshot.get("symbols",{}).get(symbol,{})
@@ -49,10 +49,11 @@ class Autopilot:
                 if frame not in (p.frame,*p.extra_frames):continue
                 p=replace(p,frame=frame);data=data_for(data,frame)
             seen_key=(symbol,p.frame)
-            if not p.enabled or symbol in occupied or data.get("frame")!=p.frame or not data.get("bars"):continue
+            if not p.enabled or occupied[symbol]>=p.max_positions or data.get("frame")!=p.frame or not data.get("bars"):continue
             try:
                 now=time.time();bars=data["bars"];ind=extra(bars,p.frame,now)
-                if now-data.get("tick_time",0)>10:continue
+                if now-data.get("tick_time",0)>10:
+                    out.append({"symbol":symbol,"frame":p.frame,"code":"QUOTE_STALE_OR_SESSION_CLOSED"});continue
                 key=(symbol,rev,ind["closed_at"])
                 external=(research or {}).get(symbol,{})
                 guard=event_guard(symbol,external,now)

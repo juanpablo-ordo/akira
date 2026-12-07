@@ -10,6 +10,7 @@ from .analytics import extra
 from .demo import MAGIC
 from .broker import _LOCK
 from .runner_policy import partial_volume,extension
+from .structural_protection import pivot_stop
 
 def manage(gateway,snapshot,commission=0):
     if not gateway.armed:return []
@@ -32,6 +33,10 @@ def manage(gateway,snapshot,commission=0):
                 rec=intents[pos.comment]; req=rec["request"]
                 if results.get(rec["id"],{}).get("code")!="DEMO_BROKER_ACCEPTED" or rec.get("account")!=[a.login,a.server]:continue
                 if pos.symbol!=req["symbol"] or pos.sl<=0 or pos.tp<=0:continue
+                # For netting and hedging, never modify a position with foreign additions or reversals.
+                ds=m.history_deals_get(position=getattr(pos,"identifier",pos.ticket));order=results[rec["id"]].get("order")
+                if not ds or not order or any(d.entry not in (m.DEAL_ENTRY_IN,m.DEAL_ENTRY_OUT,m.DEAL_ENTRY_OUT_BY) for d in ds) or any(d.order!=order for d in ds if d.entry==m.DEAL_ENTRY_IN) or abs(sum(d.volume if d.entry==m.DEAL_ENTRY_IN else -d.volume for d in ds)-pos.volume)>1e-7:
+                    out.append({"code":"PROTECTION_OWNERSHIP_UNVERIFIED","symbol":pos.symbol,"ticket":pos.ticket});continue
                 side=1 if pos.type==m.POSITION_TYPE_BUY else -1
                 data=snapshot.get("symbols",{}).get(pos.symbol,{})
                 current,rev=gateway.core.profile(pos.symbol)
@@ -46,7 +51,7 @@ def manage(gateway,snapshot,commission=0):
                         if raw is None:continue
                         bars=[Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in raw if int(r["time"])+FRAMES[frame]<=now]
                     ind=extra(bars,frame,now)
-                    if ind["closed_at"]<=pos.time or now-pos.time<60:continue
+                    if ind["closed_at"]<=pos.time or sum(b.opened>=pos.time for b in bars)<profile.min_hold_bars:continue
                     tick=m.symbol_info_tick(pos.symbol);info=m.symbol_info(pos.symbol)
                     if not tick or not info or now-tick.time>10 or tick.time>now+2:continue
                     price=tick.bid if side==1 else tick.ask
@@ -59,12 +64,15 @@ def manage(gateway,snapshot,commission=0):
                     if profit is None or profit<=0:continue
                     cost=max(0,rec.get("commission_per_lot",commission)*pos.volume)+max(0,-float(pos.swap))+profile.carry_usd_per_lot_day*profile.carry_budget_days*pos.volume
                     candidate=protective_stop(p,profile,float(pos.sl),price,ind["atr14"],profit/unit,cost,gain_r>=profile.breakeven_r)
+                    if candidate is not None and profile.structural_trail and min(gain_r,side*(price-p.entry)/abs(p.entry-p.stop))>=profile.trail_r:
+                        pivot=pivot_stop(bars,side,ind["atr14"],p.entry,pos.time)
+                        if pivot is not None and side*(pivot-candidate)>0 and side*(price-pivot)>0:candidate=pivot
                     min_dist=max(info.trade_stops_level,info.trade_freeze_level)*info.point
                     if candidate is not None:
                         candidate=round((math.floor(candidate/unit) if side==1 else math.ceil(candidate/unit))*unit,info.digits)
                         if side*(candidate-pos.sl)<=unit*.5 or side*(price-candidate)<=min_dist:candidate=None
                     locked=side*(pos.sl-p.entry)*profit/unit>cost
-                    eligible=not prior_uncertain and rec.get("kind")=="RUNNER" and locked
+                    eligible=not prior_uncertain and (rec.get("kind")=="RUNNER" or profile.pending_runner and rec.get("kind") in ("LIMIT","STOP")) and locked
                     if candidate is None and eligible and profile.partial_pct>0 and (rec["id"],"partial") not in attempted and min(gain_r,side*(price-p.entry)/abs(p.entry-p.stop))>=profile.partial_at_r:
                         v=partial_volume(pos.volume,info.volume_min,info.volume_step,profile.partial_pct)
                         # Do not touch mixed, manually increased or reversed positions.

@@ -39,15 +39,26 @@ class Profile:
     extra_frames: tuple = ()
     runner_budget_pct: float = 100.0
     min_net_goal: float = 0.0
+    max_positions: int = 1
+    max_pending: int = 1
+    streak_limit: int = 0
+    streak_pause_hours: float = 6.0
+    min_hold_bars: int = 1
+    structural_trail: bool = False
+    pending_runner: bool = False
+    capital_pct: float = 100.0
 
     def __post_init__(self):
+        for v,lo,hi in ((self.max_positions,1,4),(self.max_pending,0,4),(self.streak_limit,0,20),(self.min_hold_bars,1,8)):
+            if type(v) is not int or not lo<=v<=hi:raise ValueError("Límites enteros inválidos")
+        if type(self.structural_trail) is not bool or type(self.pending_runner) is not bool:raise ValueError("Protección inválida")
         if not isinstance(self.extra_frames,(list,tuple)) or any(f not in FRAMES for f in self.extra_frames):raise ValueError("Temporalidades adicionales inválidas")
         object.__setattr__(self,"extra_frames",tuple(f for f in FRAMES if f in self.extra_frames and f!=self.frame))
         if type(self.enabled) is not bool or type(self.pending_only) is not bool or type(self.volatility_guard) is not bool or type(self.adaptive_rank) is not bool:
             raise ValueError("Booleanos inválidos")
         for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
                             (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),
-                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6),(self.runner_budget_pct,1,100),(self.min_net_goal,0,1e6)):
+                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6),(self.runner_budget_pct,1,100),(self.min_net_goal,0,1e6),(self.streak_pause_hours,1,72),(self.capital_pct,0.01,100)):
             if not finite(val) or not lo <= val <= hi:
                 raise ValueError("Parámetro fuera de rango")
         if self.strategy not in ("ADAPTIVE","PENDINGS","RUNNER") or self.lot_mode not in ("automatic","fixed"):raise ValueError("Estrategia o modo de lote inválido")
@@ -177,6 +188,8 @@ class Core:
             if not finite(account_cap) or account_cap<0:return {"code":"ACCOUNT_CAP_INVALID"}
             if profile.risk_pct>0:account_cap=min(account_cap,equity*profile.risk_pct/100)
             budget = max(0, min(account_cap,profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
+            budget=min(budget,max(0,equity*profile.capital_pct/100-symbol_exposure))
+            if profile.max_positions>1:budget=min(budget,max(0,profile.risk_usd-symbol_exposure))
             if p.kind=="RUNNER":budget=min(budget,profile.risk_usd*profile.runner_budget_pct/100)
             if profile.symbol_daily_loss>0:budget=max(0,min(budget,profile.symbol_daily_loss-symbol_loss-symbol_exposure))
             if profile.symbol_exposure_cap>0:budget=max(0,min(budget,profile.symbol_exposure_cap-symbol_exposure))
