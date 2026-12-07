@@ -38,7 +38,7 @@ from akira.speech_engine import SpeechEngine,VOICES
 from akira.conversations import Conversations
 from akira.channel import check as check_channel,download as download_channel
 from akira.upgrade import stage as stage_upgrade,launch_verified
-from akira.reconciliation import maintain,cancel_owned
+from akira.reconciliation import maintain,cancel_owned,cancel_all_owned
 from akira.call import Call
 from akira.duplex_call import DuplexCall
 from akira.chart_series import series
@@ -282,6 +282,7 @@ class Window(QMainWindow):
         self.daily_limit=QDoubleSpinBox();self.daily_limit.setRange(.01,1000000);self.daily_limit.setValue(self.core.snapshot()["daily_limit"]);self.daily_limit.setSuffix(" USD");l.addWidget(QLabel("Límite diario UTC de pérdidas realizadas + exposición estimada"));l.addWidget(self.daily_limit);b=QPushButton("Aplicar límite diario");b.clicked.connect(self.apply_daily);l.addWidget(b)
         self.pause=QCheckBox("Pausar propuestas");self.pause.toggled.connect(lambda v:self.core.pause(v));l.addWidget(self.pause)
         emergency=QPushButton("EMERGENCIA · bloquear nuevas entradas");emergency.clicked.connect(self.emergency_pause);l.addWidget(emergency)
+        emergency_cancel=QPushButton("EMERGENCIA · retirar pendientes propias");emergency_cancel.clicked.connect(self.emergency_cancel);l.addWidget(emergency_cancel)
         self.background=QCheckBox("Ocultar al cerrar, continuar en bandeja");self.background.setChecked(self.options.get("background",False));self.background.toggled.connect(lambda _:self.save());l.addWidget(self.background)
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(a);self.tabs.addTab(scroll,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
@@ -360,6 +361,12 @@ class Window(QMainWindow):
         state=self.brain.state
         color=QColorDialog.getColor(QColor(self.brain.colors.get(state,"#7892a5")),self,"Color de "+state)
         if color.isValid():self.brain.colors[state]=color.name();self.brain.update();self.save()
+    def emergency_cancel(self):
+        self.emergency_pause()
+        expected=tuple(self.snapshot.get("account_id",[]))
+        if not self.demo.armed or self.demo.uncertain:self.status.setText("No se puede retirar automáticamente: autoriza y concilia la cuenta.");return
+        if QMessageBox.question(self,"Emergencia","¿Retirar todas las pendientes de AKIRA verificadas en esta cuenta? No cierra posiciones ni retira órdenes ajenas.")!=QMessageBox.StandardButton.Yes:return
+        self.submit("cancel-owned",lambda:cancel_all_owned(self.demo,expected),self.auto_result)
     def emergency_pause(self):
         self.core.pause(True);self.pause.setChecked(True);self.auto_switch.setChecked(False);self.demo_proposals=[];self.demo_choice.clear()
         self.store.event("emergency_pause",{"note":"No cierra posiciones ni elimina pendientes; se conserva protección y el usuario puede cancelar pendientes propias."})

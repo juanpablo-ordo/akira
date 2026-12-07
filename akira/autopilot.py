@@ -13,24 +13,27 @@ from .research_hub import event_guard
 class Autopilot:
     def __init__(self,core,gateway,store,reviewer=request_review):
         self.core=core; self.gateway=gateway;self.store=store;self.reviewer=reviewer
-        self.lock=threading.RLock();self.enabled=False;self.epoch=0;self.seen={}
+        self.lock=threading.RLock();self.enabled=False;self.epoch=0;self.seen={};self.permit=threading.Event();self.permit.set()
     def enable(self):
         with self.lock:
             if not self.gateway.armed or self.gateway.uncertain:raise RuntimeError("Autoriza primero la cuenta conectada")
-            self.epoch+=1;self.enabled=True;self.seen.clear()
+            self.permit.set();self.permit=threading.Event();self.epoch+=1;self.enabled=True;self.seen.clear()
     def stop(self):
-        with self.lock:self.enabled=False;self.epoch+=1
+        with self.lock:self.permit.set();self.enabled=False;self.epoch+=1
     def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False):
+        with self.lock:permit=self.permit
+        if permit.is_set():return []
         if only_symbol in SYMBOLS:
             p,_=self.core.profile(only_symbol);out=[]
             for f in (p.frame,*p.extra_frames):
-                rows=self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,f);out.extend(rows)
+                if permit.is_set():break
+                rows=self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,f,permit);out.extend(rows)
                 if any(r.get('code')=='BROKER_ACCEPTED' for r in rows) or self.gateway.uncertain:break
             return out
-        return self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,None)
-    def _step(self,snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,frame):
+        return self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,None,permit)
+    def _step(self,snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,frame,permit):
         with self.lock:
-            if not self.enabled:return []
+            if not self.enabled or permit is not self.permit or permit.is_set():return []
             epoch=self.epoch
         if self.core.snapshot()["paused"]:return [{"code":"PAUSED"}]
         if not self.gateway.armed or self.gateway.uncertain:
@@ -84,10 +87,10 @@ class Autopilot:
                         with self.lock:
                             if self.epoch==epoch and attempt<2:self.seen[seen_key]=(key,attempt,time.time()+30,False)
                         out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","attempt":attempt,"retry_allowed":attempt<2,"detail":str(exc)[:180]});break
-                    # Serialize final permission against stop and configuration revisions.
+                    # Never hold the controller lock across broker I/O. The captured cancellation event is checked at the gateway.
                     with self.lock:
-                        if not self.enabled or self.epoch!=epoch or self.core.snapshot()["paused"]:return out
-                        result=self.gateway.execute(proposal,review,evidence,commission,slip,expected=expected)
+                        if not self.enabled or self.epoch!=epoch or self.core.paused() or permit.is_set():return out
+                    result=self.gateway.execute(proposal,review,evidence,commission,slip,expected=expected,permit=permit)
                     out.append({"symbol":symbol,**result});self.store.event("auto_demo",out[-1])
                     if result["code"]=="BROKER_ACCEPTED" or self.gateway.uncertain:return out
             except Exception as e:

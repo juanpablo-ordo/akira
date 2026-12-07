@@ -24,6 +24,7 @@ class Broker:
     def orders_get(self):return tuple(self.orders)
     def positions_get(self):return tuple(self.positions)
     def history_deals_get(self,*args,**kwargs):return ()
+    def history_orders_get(self,*args,**kwargs):return ()
     def order_calc_profit(self,typ,s,volume,entry,exit):return (1 if typ==0 else -1)*(exit-entry)*volume*100
     def order_calc_margin(self,*args):return 1.
     def order_check(self,req):return S(retcode=0)
@@ -66,6 +67,14 @@ class GatewayIntegration(unittest.TestCase):
         self.assertEqual(self.send("M30")["code"],"UNKNOWN_NO_RETRY");self.assertTrue(self.gateway.uncertain)
         with self.assertRaises(RuntimeError):self.send("H1",95)
         self.assertEqual(len(self.b.sent),2)
+    def test_recovery_protection_only(self):
+        self.b.next_result="unknown";self.assertEqual(self.send("M30")["code"],"UNKNOWN_NO_RETRY")
+        g=DemoGateway(self.core,self.store,self.b)
+        self.assertEqual(g.arm(self.expected)["status"],"PROTECTION_ONLY")
+        self.assertTrue(g.uncertain);self.assertIs(g._check(self.b,protect=True),self.b.a)
+        with self.assertRaises(RuntimeError):g._check(self.b)
+    def test_paused_no_send(self):
+        self.core.pause(True);self.assertEqual(self.send("M30")["code"],"ENTRIES_PAUSED");self.assertFalse(self.b.sent)
     def test_real_and_currency_identity(self):
         self.b.a.trade_mode=2
         with self.assertRaises(RuntimeError):self.send("M30")

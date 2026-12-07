@@ -45,9 +45,9 @@ class DemoGateway:
                 fx=conversion(m,a.currency)
                 if actual[2]=="REAL" and not real_confirmed:raise RuntimeError("Cuenta real requiere autorización explícita")
                 state=reconcile(m,self.store,account,MAGIC)
-                if state["code"]!="RECONCILED":return {"status":"DEMO_BLOCKED",**state}
-                self.armed=account;self.armed_mode=actual[2];self.armed_currency=a.currency;self.uncertain=False
-                return {"status":"ACCOUNT_ARMED","mode":self.armed_mode,"server":a.server,"currency":a.currency,"fx":vars(fx),**state}
+                self.armed=account;self.armed_mode=actual[2];self.armed_currency=a.currency
+                self.uncertain=state["code"]!="RECONCILED"
+                return {"status":"PROTECTION_ONLY" if self.uncertain else "ACCOUNT_ARMED","mode":self.armed_mode,"server":a.server,"currency":a.currency,"fx":vars(fx),**state}
             finally:m.shutdown()
     def disarm(self):
         # Serialize permission changes against any in-flight broker send.
@@ -58,7 +58,7 @@ class DemoGateway:
             self.armed=None;self.armed_mode=None;raise RuntimeError("Cuenta MT5 cambió o no está autorizada")
         if self.uncertain and not protect:raise RuntimeError("Envío anterior incierto")
         return a
-    def execute(self,p,review,evidence,commission_per_lot,slip_points,expected=None):
+    def execute(self,p,review,evidence,commission_per_lot,slip_points,expected=None,permit=None):
         m=self._api()
         if not all(type(x) in (int,float) and math.isfinite(x) and x>=0 for x in (commission_per_lot,slip_points)):
             raise ValueError("Costes inválidos")
@@ -66,6 +66,7 @@ class DemoGateway:
             if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
             reserved=False; attempted=False
             try:
+                if self.core.paused() or (permit is not None and permit.is_set()):return {"code":"ENTRIES_PAUSED"}
                 a=self._check(m)
                 if expected is None or tuple(expected)!=identity(m,a):return {"code":"ACCOUNT_CHANGED"}
                 if not m.symbol_select(p.symbol,True):return {"code":"SYMBOL_UNAVAILABLE"}
@@ -160,11 +161,14 @@ class DemoGateway:
                 with self.core._lock:
                     self._check(m)
                     profile,rev=self.core.profile(p.symbol)
-                    if not profile.enabled or self.core.snapshot()["paused"] or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
+                    if not profile.enabled or self.core.paused() or (permit is not None and permit.is_set()) or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
                     intents,_,_=audit(self.store,(a.login,a.server))
                     if p.id in intents:return {"code":"PROPOSAL_ALREADY_ATTEMPTED","id":p.id}
                     self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"account_currency":a.currency,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"carry_budget_usd_per_lot":carry,"slip_points":slip_points,"review_valid_until":review.valid_until})
+                    # Journal was committed, but if pause arrived before sending record a definitive local cancellation.
+                    if self.core.paused() or (permit is not None and permit.is_set()):
+                        self.store.event("demo_result",{"code":"BROKER_REJECTED","id":p.id,"account":[a.login,a.server],"order":0,"deal":0,"reason":"LOCAL_PAUSE_BEFORE_SEND"});return {"code":"ENTRIES_PAUSED"}
                     attempted=True; self.uncertain=True
                     result=m.order_send(req)
                     if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}

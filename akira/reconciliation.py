@@ -68,3 +68,27 @@ def cancel_owned(gateway,ticket,expected):
             if ok:gateway.uncertain=False
             return {"code":"CANCELLED" if ok else "CANCEL_RECONCILE","ticket":ticket,"retcode":res.retcode}
         finally:m.shutdown()
+
+def cancel_all_owned(gateway,expected):
+    """Only pending orders that have a matching accepted journal entry.
+    Stop at uncertainty and recheck each ticket/account through cancel_owned.
+    """
+    if not gateway.core.paused():raise RuntimeError("Activa primero la pausa de emergencia")
+    m=gateway._api()
+    with _LOCK:
+        if not m.initialize(timeout=4000):raise RuntimeError("MT5 desconectado")
+        try:
+            a=gateway._check(m)
+            if tuple(expected)!=(*gateway.armed,gateway.armed_mode):raise RuntimeError("Cuenta cambió")
+            orders=m.orders_get()
+            if orders is None:raise RuntimeError("No se pudo consultar pendientes")
+            intents,results,_=audit(gateway.store,(a.login,a.server))
+            accepted={v["order"]:intents[k] for k,v in results.items() if v.get("code")=="DEMO_BROKER_ACCEPTED" and v.get("order")}
+            tickets=[o.ticket for o in orders if o.magic==MAGIC and o.ticket in accepted and accepted[o.ticket]["symbol"]==o.symbol and accepted[o.ticket]["request"].get("comment")==o.comment]
+        finally:m.shutdown()
+    out=[]
+    for ticket in tickets:
+        if not gateway.core.paused() or gateway.uncertain:break
+        result=cancel_owned(gateway,ticket,expected);out.append(result)
+        if result["code"] not in ("CANCELLED","PENDING_NOT_FOUND"):break
+    return out or [{"code":"NO_OWNED_PENDING"}]

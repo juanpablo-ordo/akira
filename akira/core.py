@@ -1,7 +1,7 @@
 """New deterministic core. No broker side effects."""
 from dataclasses import dataclass, field
 from math import isfinite, floor
-from threading import RLock
+from threading import RLock,Event
 from typing import Callable
 from uuid import uuid4
 
@@ -121,7 +121,7 @@ class Core:
         if not finite(self._daily) or self._daily<=0:raise ValueError("Límite diario inválido")
         self._reserved = {}
         self._cooldown = {}
-        self._paused = False
+        self._pause_event = Event()
         self._lock = RLock()
     def profile(self, symbol):
         with self._lock:
@@ -144,8 +144,9 @@ class Core:
             self._global=value
             for symbol in self._revision:self._revision[symbol]+=1
     def pause(self, paused=True):
-        with self._lock:
-            self._paused = bool(paused)
+        if paused:self._pause_event.set()
+        else:self._pause_event.clear()
+    def paused(self):return self._pause_event.is_set()
     def record_loss(self, symbol, ticket, closed_at):
         if not finite(closed_at) or closed_at <= 0:
             raise ValueError("Fecha inválida")
@@ -162,7 +163,7 @@ class Core:
         """Simulation only. loss/gain must include estimated costs in account USD."""
         with self._lock:
             profile, rev = self.profile(p.symbol)
-            if self._paused or not profile.enabled:
+            if self.paused() or not profile.enabled:
                 return {"code": "DISABLED"}
             if not finite(now) or p.revision != rev or now >= p.expires:
                 return {"code": "STALE"}
@@ -240,7 +241,7 @@ class Core:
         with self._lock:
             return {"profiles": {s: vars(p).copy() for s,p in self._profiles.items()},
                     "revisions": dict(self._revision), "reserved": sum(x[1] for x in self._reserved.values()),
-                    "global_limit": self._global, "daily_limit": self._daily, "paused": self._paused}
+                    "global_limit": self._global, "daily_limit": self._daily, "paused": self.paused()}
 
 def protective_stop(p, profile, last_stop, executable_price, atr, money_per_price, costs_usd,
                     closed_confirmation):
