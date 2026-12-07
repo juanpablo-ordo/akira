@@ -191,7 +191,7 @@ class Core:
             if profile.risk_pct>0:account_cap=min(account_cap,equity*profile.risk_pct/100)
             budget = max(0, min(account_cap,profile.risk_usd, self._global-external_risk-reserved,self._daily-daily_loss-external_risk-reserved,equity))
             budget=min(budget,max(0,equity*profile.capital_pct/100-symbol_exposure))
-            if profile.max_positions>1:budget=min(budget,max(0,profile.risk_usd-symbol_exposure))
+            if profile.max_positions>1:budget=min(budget,profile.risk_usd/profile.max_positions,max(0,profile.risk_usd-symbol_exposure))
             if p.kind=="RUNNER":budget=min(budget,profile.risk_usd*profile.runner_budget_pct/100)
             if profile.symbol_daily_loss>0:budget=max(0,min(budget,profile.symbol_daily_loss-symbol_loss-symbol_exposure))
             if profile.symbol_exposure_cap>0:budget=max(0,min(budget,profile.symbol_exposure_cap-symbol_exposure))
