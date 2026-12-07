@@ -62,21 +62,22 @@ def context_for(report,symbol,frame,p,quality):
     model=(report or {}).get("predictors",{}).get(symbol+"|"+frame,{})
     x=features(p,quality);prob=predict(model,x)
     return {"status":model.get("status","NO_SAMPLE"),"n":model.get("n",0),"estimated_positive_net_probability":prob,"brier":model.get("brier"),"baseline_brier":model.get("baseline_brier"),"note":"Out-of-sample research estimate; not a guarantee or a live causal proof"}
+def adaptive_score(c,report,symbol,frame,enabled):
+    if not enabled:return c.score
+    q=context_for(report,symbol,frame,c.proposal,c.evidence)
+    p=q["estimated_positive_net_probability"]
+    # Only bounded ordering within already qualified candidates. No geometry or size changes.
+    observed=0.
+    for g in (report or {}).get("groups",[]):
+        if tuple(g["group"][:3])!=(symbol,frame,c.proposal.kind) or not g.get("sample_sufficient"):continue
+        # Use a lower-bound performance adjustment only when both chronological slices agree.
+        tr=g["train"].get("mean_interval_approx");te=g["holdout"].get("mean_interval_approx")
+        if tr and te and min(tr[0],te[0])>0:observed=max(observed,min(3.,min(tr[0],te[0])*3))
+        elif tr and te and max(tr[1],te[1])<0:observed=min(observed,-min(3.,-max(tr[1],te[1])*3))
+    return c.score+observed+(0 if p is None else max(-5,min(5,(p-.5)*10)))
+
 def adaptive_order(choices,report,symbol,frame,enabled):
-    if not enabled:return choices
-    def key(c):
-        q=context_for(report,symbol,frame,c.proposal,c.evidence)
-        p=q["estimated_positive_net_probability"]
-        # Only bounded ordering within already qualified candidates. No geometry or size changes.
-        observed=0.
-        for g in (report or {}).get("groups",[]):
-            if tuple(g["group"][:3])!=(symbol,frame,c.proposal.kind) or not g.get("sample_sufficient"):continue
-            # Use a lower-bound performance adjustment only when both chronological slices agree.
-            tr=g["train"].get("mean_interval_approx");te=g["holdout"].get("mean_interval_approx")
-            if tr and te and min(tr[0],te[0])>0:observed=max(observed,min(3.,min(tr[0],te[0])*3))
-            elif tr and te and max(tr[1],te[1])<0:observed=min(observed,-min(3.,-max(tr[1],te[1])*3))
-        return c.score+observed+(0 if p is None else max(-5,min(5,(p-.5)*10)))
-    return sorted(choices,key=key,reverse=True)
+    return sorted(choices,key=lambda c:adaptive_score(c,report,symbol,frame,enabled),reverse=True) if enabled else choices
 def risk_factor(profile,quality):
     if not profile.volatility_guard:return 1.
     ratio=quality.get("local",{}).get("atr_ratio")

@@ -7,7 +7,7 @@ from .decision import ranked
 from .analytics import extra
 from .review import request_review,ReviewRejected
 from .trade_learning import experience_for
-from .adaptive import adaptive_order,context_for
+from .adaptive import adaptive_score,context_for
 from .research_hub import event_guard
 
 class Autopilot:
@@ -21,81 +21,98 @@ class Autopilot:
     def stop(self):
         with self.lock:self.permit.set();self.enabled=False;self.epoch+=1
     def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False):
-        with self.lock:permit=self.permit
+        with self.lock:permit=self.permit;epoch=self.epoch
         authorization=getattr(self.gateway,"authorization",None)
-        if permit.is_set():return []
-        if only_symbol in SYMBOLS:
-            p,_=self.core.profile(only_symbol);out=[]
-            for f in (p.frame,*p.extra_frames):
-                if permit.is_set():break
-                rows=self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,f,permit,authorization);out.extend(rows)
-                if any(r.get('code')=='BROKER_ACCEPTED' for r in rows) or self.gateway.uncertain:break
-            return out
-        return self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,None,permit,authorization)
-    def _step(self,snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,frame,permit,authorization):
-        with self.lock:
-            if not self.enabled or permit is not self.permit or permit.is_set():return []
-            epoch=self.epoch
-        if self.core.snapshot()["paused"]:return [{"code":"PAUSED"}]
+        def active():
+            return self.enabled and self.epoch==epoch and permit is self.permit and not permit.is_set() and not self.core.paused()
+        if not active():return []
         if not self.gateway.armed or self.gateway.uncertain:
             self.stop();return [{"code":"DISARMED_OR_UNCERTAIN"}]
-        if not snapshot or time.time()-snapshot.get("time",0)>30:
-            return [{"code":"STALE_SNAPSHOT"}]
+        if not snapshot or not 0<=time.time()-snapshot.get("time",0)<=30:return [{"code":"STALE_SNAPSHOT"}]
         expected=tuple(snapshot.get("account_id",[]))
-        if not self.gateway.armed or expected!=(*self.gateway.armed,self.gateway.armed_mode):
+        if expected!=(*self.gateway.armed,self.gateway.armed_mode):
             self.stop();return [{"code":"ACCOUNT_CHANGED"}]
-        # Reconciliation and protection are a separate worker, even without a model.
-        occupied={s:sum(x["symbol"]==s for x in snapshot.get("orders",[])+snapshot.get("positions",[])) for s in SYMBOLS}
         out=[]
         for symbol in ((only_symbol,) if only_symbol in SYMBOLS else SYMBOLS):
-            p,rev=self.core.profile(symbol);data=snapshot.get("symbols",{}).get(symbol,{})
-            if frame:
-                if frame not in (p.frame,*p.extra_frames):continue
-                p=replace(p,frame=frame);data=data_for(data,frame)
-            seen_key=(symbol,p.frame)
-            if not p.enabled or occupied[symbol]>=p.max_positions or data.get("frame")!=p.frame or not data.get("bars"):continue
-            try:
-                now=time.time();bars=data["bars"];ind=extra(bars,p.frame,now)
-                if now-data.get("tick_time",0)>10:
-                    out.append({"symbol":symbol,"frame":p.frame,"code":"QUOTE_STALE_OR_SESSION_CLOSED"});continue
-                key=(symbol,rev,ind["closed_at"])
-                external=(research or {}).get(symbol,{})
-                guard=event_guard(symbol,external,now)
-                if guard:out.append({"symbol":symbol,**guard});continue
-                with self.lock:
-                    if not self.enabled or self.epoch!=epoch:return out
-                    previous=self.seen.get(seen_key)
-                    if previous and previous[0]==key:
-                        if previous[3] or now<previous[2]:continue
-                        attempt=previous[1]+1
-                    else:attempt=1
-                    self.seen[seen_key]=(key,attempt,now,True)
-                choices,diagnostic=ranked(symbol,p,rev,data,now)
-                if not choices:
-                    out.append({"symbol":symbol,**diagnostic});continue
-                # Prefer continuation with executable geometry; never inflate TP or lower risk checks.
-                choices=adaptive_order(choices,experience,symbol,p.frame,p.adaptive_rank)
-                for choice in choices[:3]:
-                    proposal=replace(choice.proposal,frame=p.frame)
-                    history=experience_for(experience,symbol,p.frame,proposal.kind,p.strategy)
-                    if experience_filter and history.get("consistent_negative"):
-                        out.append({"symbol":symbol,"code":"NEGATIVE_EXPERIENCE_FILTER","kind":proposal.kind,"history":history});continue
-                    evidence={"mt5_closed_bars":ind,"experience":history,"calibration":context_for(experience,symbol,p.frame,proposal,choice.evidence),"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
-                    try:review=self.reviewer(proposal,model,evidence)
-                    except ReviewRejected as exc:
-                        out.append({"symbol":symbol,"code":"AI_DECLINED","kind":proposal.kind,"detail":str(exc)});continue
-                    except Exception as exc:
-                        with self.lock:
-                            if self.epoch==epoch and attempt<2:self.seen[seen_key]=(key,attempt,time.time()+30,False)
-                        out.append({"symbol":symbol,"code":"AI_UNCONFIRMED","attempt":attempt,"retry_allowed":attempt<2,"detail":str(exc)[:180]});break
-                    # Never hold the controller lock across broker I/O. The captured cancellation event is checked at the gateway.
+            if not active() or self.gateway.uncertain:return out
+            p,rev=self.core.profile(symbol)
+            occupied=sum(x["symbol"]==symbol for x in snapshot.get("orders",[])+snapshot.get("positions",[]))
+            if not p.enabled or occupied>=p.max_positions:continue
+            now=time.time()
+            if now-snapshot["time"]>30:break
+            external=(research or {}).get(symbol,{})
+            guard=event_guard(symbol,external,now)
+            if guard:out.append({"symbol":symbol,**guard});continue
+            candidates=[]
+            for frame in (p.frame,*p.extra_frames):
+                data=data_for(snapshot.get("symbols",{}).get(symbol,{}),frame)
+                if data.get("frame")!=frame or not data.get("bars"):
+                    out.append({"symbol":symbol,"frame":frame,"code":"NO_BARS"});continue
+                if not now-10<=data.get("tick_time",0)<=now+2:
+                    out.append({"symbol":symbol,"frame":frame,"code":"QUOTE_STALE_OR_SESSION_CLOSED"});continue
+                try:
+                    profile=replace(p,frame=frame)
+                    ind=extra(data["bars"],frame,now)
+                    key=(rev,ind["closed_at"])
                     with self.lock:
-                        if not self.enabled or self.epoch!=epoch or self.core.paused() or permit.is_set():return out
-                    kwargs={"expected":expected,"permit":permit}
-                    if authorization is not None:kwargs["authorization"]=authorization
+                        if not active():return out
+                        record=self.seen.get((symbol,frame))
+                        if record is None or record["key"]!=key:
+                            record={"key":key,"attempts":{},"accepted":False}
+                            self.seen[(symbol,frame)]=record
+                        if record["accepted"]:continue
+                    choices,diagnostic=ranked(symbol,profile,rev,data,now)
+                    if not choices:out.append({"symbol":symbol,"frame":frame,**diagnostic});continue
+                    for choice in choices:
+                        proposal=replace(choice.proposal,frame=frame)
+                        ident=(proposal.kind,proposal.side,round(proposal.entry,8),round(proposal.stop,8),round(proposal.target,8))
+                        with self.lock:
+                            previous=record["attempts"].get(ident)
+                            if previous and (previous[2] or now<previous[1]):continue
+                        history=experience_for(experience,symbol,frame,proposal.kind,p.strategy)
+                        if experience_filter and history.get("consistent_negative"):
+                            out.append({"symbol":symbol,"frame":frame,"code":"NEGATIVE_EXPERIENCE_FILTER","kind":proposal.kind});continue
+                        score=adaptive_score(choice,experience,symbol,frame,p.adaptive_rank)
+                        evidence={"mt5_closed_bars":ind,"experience":history,"calibration":context_for(experience,symbol,frame,proposal,choice.evidence),"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
+                        candidates.append((score,choice.evidence["rr_after_spread"],proposal,evidence,ident,record))
+                except Exception as exc:out.append({"symbol":symbol,"frame":frame,"code":"AUTO_ERROR","detail":str(exc)[:180]})
+            # Compare every enabled horizon before consuming any neural review or sending an order.
+            candidates.sort(key=lambda x:(x[0],x[1]),reverse=True)
+            if candidates:
+                out.append({"symbol":symbol,"code":"MULTI_FRAME_RANKED","candidates":[{"frame":v[2].frame,"kind":v[2].kind,"side":v[2].side,"entry":v[2].entry,"stop":v[2].stop,"target":v[2].target,"score":round(v[0],2)} for v in candidates],"note":"Heuristic scores, not probabilities"})
+            reviewed=0
+            for score,rr,proposal,evidence,ident,record in candidates:
+                if not active() or self.gateway.uncertain:return out
+                if reviewed>=3 or time.time()-snapshot["time"]>30:break
+                if self.core.profile(symbol)[1]!=rev:break
+                with self.lock:
+                    if not active():return out
+                    previous=record["attempts"].get(ident)
+                    if previous and (previous[2] or time.time()<previous[1]):continue
+                    # Bound review attempts per horizon/candle, including newly generated geometries.
+                    if sum(v[0] for v in record["attempts"].values())>=6:continue
+                    attempt=(previous[0] if previous else 0)+1
+                    record["attempts"][ident]=(attempt,time.time(),True)
+                reviewed+=1
+                try:review=self.reviewer(proposal,model,evidence)
+                except ReviewRejected as exc:
+                    out.append({"symbol":symbol,"frame":proposal.frame,"code":"AI_DECLINED","kind":proposal.kind,"detail":str(exc)});continue
+                except Exception as exc:
+                    with self.lock:
+                        if self.epoch==epoch and attempt<2:record["attempts"][ident]=(attempt,time.time()+30,False)
+                    out.append({"symbol":symbol,"frame":proposal.frame,"code":"AI_UNCONFIRMED","attempt":attempt,"retry_allowed":attempt<2,"detail":str(exc)[:180]});break
+                if not active():return out
+                if self.core.profile(symbol)[1]!=rev:break
+                kwargs={"expected":expected,"permit":permit}
+                if authorization is not None:kwargs["authorization"]=authorization
+                try:
                     result=self.gateway.execute(proposal,review,evidence,commission,slip,**kwargs)
-                    out.append({"symbol":symbol,**result});self.store.event("auto_demo",out[-1])
-                    if result["code"]=="BROKER_ACCEPTED" or self.gateway.uncertain:return out
-            except Exception as e:
-                out.append({"symbol":symbol,"code":"AUTO_ERROR","detail":str(e)[:180]})
+                    row={"symbol":symbol,"frame":proposal.frame,**result}
+                    out.append(row);self.store.event("auto_demo",row)
+                    if result["code"]=="BROKER_ACCEPTED":
+                        with self.lock:record["accepted"]=True
+                        break
+                    if self.gateway.uncertain:return out
+                except Exception as exc:
+                    out.append({"symbol":symbol,"frame":proposal.frame,"code":"AUTO_ERROR","detail":str(exc)[:180]});break
         return out
