@@ -89,3 +89,12 @@ class GatewayIntegration(unittest.TestCase):
         self.b.a.trade_mode=0;self.b.a.currency="EUR"
         with self.assertRaises(RuntimeError):self.gateway.arm(self.expected)
         self.assertEqual(len(self.b.sent),0)
+
+    def test_reauthorization_invalidates_queued_review(self):
+        old=self.gateway.authorization
+        self.gateway.arm(self.expected)
+        _,rev=self.core.profile('BTCUSDm')
+        p=Proposal('BTCUSDm',rev,1,100,90,130,time.time()+300,kind='LIMIT',frame='M30')
+        r=Review(p.id,p.symbol,rev,'approve',time.time()+180,('bar',))
+        self.assertEqual(self.gateway.execute(p,r,{'bar':True},0,1,expected=self.expected,authorization=old)['code'],'AUTHORIZATION_CHANGED')
+        self.assertEqual(self.b.sent,[])

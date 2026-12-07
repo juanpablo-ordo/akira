@@ -12,6 +12,7 @@ def maintain(gateway):
         try:
             a=gateway._check(m,protect=True)
             if gateway.uncertain:
+                gateway.invalidate_entries()
                 state=reconcile(m,gateway.store,(a.login,a.server),MAGIC)
                 if state["code"]!="RECONCILED":return [state]
                 # Keep entries blocked until explicit authorization; no race with a queued review.

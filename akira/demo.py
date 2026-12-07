@@ -2,6 +2,7 @@
 Unknown outcomes require reconciliation. Legacy journal names retained for compatibility.
 """
 import time, math
+from threading import Event
 from dataclasses import replace
 from .core import Proposal, Review, Core, protective_stop
 from .broker import _LOCK
@@ -24,6 +25,7 @@ class DemoGateway:
     def __init__(self, core, store, api=None):
         self.core=core; self.store=store; self.api=api
         self.armed=None; self.armed_mode=None; self.armed_currency=None; self.uncertain=False
+        self.authorization=Event();self.authorization.set()
         # Restart never automatically re-arms.
     def _api(self):
         if self.api is not None:return self.api
@@ -33,7 +35,10 @@ class DemoGateway:
         a=m.account_info()
         identity(m,a)
         return a
+    def invalidate_entries(self):
+        self.authorization.set()
     def arm(self,expected=None,real_confirmed=False,expected_currency="USD"):
+        self.invalidate_entries()
         m=self._api()
         with _LOCK:
             if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
@@ -47,18 +52,22 @@ class DemoGateway:
                 state=reconcile(m,self.store,account,MAGIC)
                 self.armed=account;self.armed_mode=actual[2];self.armed_currency=a.currency
                 self.uncertain=state["code"]!="RECONCILED"
+                if not self.uncertain:self.authorization=Event()
                 return {"status":"PROTECTION_ONLY" if self.uncertain else "ACCOUNT_ARMED","mode":self.armed_mode,"server":a.server,"currency":a.currency,"fx":vars(fx),**state}
             finally:m.shutdown()
     def disarm(self):
+        self.invalidate_entries()
         # Serialize permission changes against any in-flight broker send.
-        with _LOCK:self.armed=None;self.armed_mode=None
+        with _LOCK:self.armed=None;self.armed_mode=None;self.armed_currency=None
     def _check(self,m,protect=False):
         a=self._account(m)
         if not self.armed or (*self.armed,self.armed_mode)!=identity(m,a) or (self.armed_currency or "USD")!=a.currency:
-            self.armed=None;self.armed_mode=None;raise RuntimeError("Cuenta MT5 cambió o no está autorizada")
+            self.invalidate_entries();self.armed=None;self.armed_mode=None;raise RuntimeError("Cuenta MT5 cambió o no está autorizada")
         if self.uncertain and not protect:raise RuntimeError("Envío anterior incierto")
         return a
-    def execute(self,p,review,evidence,commission_per_lot,slip_points,expected=None,permit=None):
+    def execute(self,p,review,evidence,commission_per_lot,slip_points,expected=None,permit=None,authorization=None):
+        authorization=self.authorization if authorization is None else authorization
+        def revoked():return authorization is not self.authorization or authorization.is_set()
         m=self._api()
         if not all(type(x) in (int,float) and math.isfinite(x) and x>=0 for x in (commission_per_lot,slip_points)):
             raise ValueError("Costes inválidos")
@@ -66,6 +75,7 @@ class DemoGateway:
             if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
             reserved=False; attempted=False
             try:
+                if revoked():return {"code":"AUTHORIZATION_CHANGED"}
                 if self.core.paused() or (permit is not None and permit.is_set()):return {"code":"ENTRIES_PAUSED"}
                 a=self._check(m)
                 if expected is None or tuple(expected)!=identity(m,a):return {"code":"ACCOUNT_CHANGED"}
@@ -161,22 +171,27 @@ class DemoGateway:
                 with self.core._lock:
                     self._check(m)
                     profile,rev=self.core.profile(p.symbol)
+                    if revoked():return {"code":"AUTHORIZATION_CHANGED"}
                     if not profile.enabled or self.core.paused() or (permit is not None and permit.is_set()) or rev!=p.revision or time.time()>=min(p.expires,review.valid_until):
                         return {"code":"STALE_AUTHORIZATION"}
                     intents,_,_=audit(self.store,(a.login,a.server))
                     if p.id in intents:return {"code":"PROPOSAL_ALREADY_ATTEMPTED","id":p.id}
                     self.store.event("demo_intent",{"risk":risk,"id":p.id,"symbol":p.symbol,"request":req,"account":[a.login,a.server],"account_mode":self.armed_mode,"account_currency":a.currency,"frame":p.frame or profile.frame,"kind":p.kind,"features":features(p,quality),"profile":vars(profile),"commission_per_lot":commission_per_lot,"carry_budget_usd_per_lot":carry,"slip_points":slip_points,"review_valid_until":review.valid_until})
                     # Journal was committed, but if pause arrived before sending record a definitive local cancellation.
-                    if self.core.paused() or (permit is not None and permit.is_set()):
+                    if revoked() or self.core.paused() or (permit is not None and permit.is_set()):
                         self.store.event("demo_result",{"code":"BROKER_REJECTED","id":p.id,"account":[a.login,a.server],"order":0,"deal":0,"reason":"LOCAL_PAUSE_BEFORE_SEND"});return {"code":"ENTRIES_PAUSED"}
                     attempted=True; self.uncertain=True
-                    result=m.order_send(req)
-                    if result is None:return {"code":"UNKNOWN_NO_RETRY","id":p.id}
+                    try:result=m.order_send(req)
+                    except Exception:
+                        self.invalidate_entries();raise
+                    if result is None:
+                        self.invalidate_entries();return {"code":"UNKNOWN_NO_RETRY","id":p.id}
                     outcome=classify(m,result)
                     row={"code":{"ACCEPTED":"DEMO_BROKER_ACCEPTED","REJECTED":"BROKER_REJECTED","UNKNOWN":"DEMO_BROKER_RESULT_RECONCILE"}[outcome],
                          "id":p.id,"account":[a.login,a.server],"account_mode":self.armed_mode,"retcode":result.retcode,"order":int(result.order),"deal":int(result.deal),"risk":risk}
                     self.store.event("demo_result",row)
                     if outcome in ("ACCEPTED","REJECTED"):self.uncertain=False
+                    else:self.invalidate_entries()
                     return {**row,"code":{"ACCEPTED":"BROKER_ACCEPTED","REJECTED":"BROKER_REJECTED","UNKNOWN":"BROKER_RESULT_RECONCILE"}[outcome]}
 
             finally:

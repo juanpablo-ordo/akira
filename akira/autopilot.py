@@ -22,16 +22,17 @@ class Autopilot:
         with self.lock:self.permit.set();self.enabled=False;self.epoch+=1
     def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False):
         with self.lock:permit=self.permit
+        authorization=getattr(self.gateway,"authorization",None)
         if permit.is_set():return []
         if only_symbol in SYMBOLS:
             p,_=self.core.profile(only_symbol);out=[]
             for f in (p.frame,*p.extra_frames):
                 if permit.is_set():break
-                rows=self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,f,permit);out.extend(rows)
+                rows=self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,f,permit,authorization);out.extend(rows)
                 if any(r.get('code')=='BROKER_ACCEPTED' for r in rows) or self.gateway.uncertain:break
             return out
-        return self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,None,permit)
-    def _step(self,snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,frame,permit):
+        return self._step(snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,None,permit,authorization)
+    def _step(self,snapshot,model,commission,slip,research,only_symbol,experience,experience_filter,frame,permit,authorization):
         with self.lock:
             if not self.enabled or permit is not self.permit or permit.is_set():return []
             epoch=self.epoch
@@ -90,7 +91,9 @@ class Autopilot:
                     # Never hold the controller lock across broker I/O. The captured cancellation event is checked at the gateway.
                     with self.lock:
                         if not self.enabled or self.epoch!=epoch or self.core.paused() or permit.is_set():return out
-                    result=self.gateway.execute(proposal,review,evidence,commission,slip,expected=expected,permit=permit)
+                    kwargs={"expected":expected,"permit":permit}
+                    if authorization is not None:kwargs["authorization"]=authorization
+                    result=self.gateway.execute(proposal,review,evidence,commission,slip,**kwargs)
                     out.append({"symbol":symbol,**result});self.store.event("auto_demo",out[-1])
                     if result["code"]=="BROKER_ACCEPTED" or self.gateway.uncertain:return out
             except Exception as e:

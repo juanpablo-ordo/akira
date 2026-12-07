@@ -412,7 +412,7 @@ class Window(QMainWindow):
             if self.snapshot.get("account_id")!=value.get("account_id"):self.demo_proposals=[];self.demo_choice.clear();self.financial=None;self.fin_text.clear();self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
             self.snapshot=value;self.render();self.render_account();
             if self.demo.armed and (tuple(value.get("account_id",[]))!=(*self.demo.armed,self.demo.armed_mode) or value.get("currency")!=self.demo.armed_currency):
-                self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
+                self.demo.invalidate_entries();self.auto_switch.setChecked(False);self.pause.setChecked(True);self.submit("demo-disarm",self.demo.disarm,lambda _:None)
             self.status.setText("MT5 leído · "+time.strftime("%H:%M:%S"))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
             if self.demo.armed:self.submit("protection",lambda:manage(self.demo,value,commission)+maintain(self.demo),self.auto_result)
@@ -508,12 +508,12 @@ class Window(QMainWindow):
         if kind=="REAL":msg+=" DINERO REAL: existe riesgo de pérdida. Se aplican topes adicionales de capital. ¿Autorizar esta cuenta?"
         else:msg+=" ¿Autorizar operaciones con fondos virtuales?"
         if QMessageBox.question(self,"Autorizar "+kind,msg)!=QMessageBox.StandardButton.Yes:return
-        self.auto_switch.setChecked(False)
+        self.auto_switch.setChecked(False);self.demo.invalidate_entries()
         def done(r):
             self.demo_text.appendPlainText(dump(r));self.render_account()
         self.submit("demo-arm",lambda:self.demo.arm(tuple(account),real_confirmed=kind=="REAL",expected_currency=currency),done)
     def disarm_demo(self):
-        self.pause.setChecked(True);self.auto_switch.setChecked(False);self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Cuenta desautorizada"))
+        self.demo.invalidate_entries();self.pause.setChecked(True);self.auto_switch.setChecked(False);self.submit("demo-disarm",self.demo.disarm,lambda _:self.demo_text.appendPlainText("Cuenta desautorizada"))
     def send_demo(self):
         i=self.demo_choice.currentIndex()
         if self.auto_switch.isChecked():self.demo_text.appendPlainText("Desactiva el piloto para envío manual.");return
@@ -532,11 +532,11 @@ class Window(QMainWindow):
         profile,_=self.core.profile(p.symbol);evidence["calibration"]=context_for(self.current_experience(),p.symbol,p.frame or profile.frame,p,evidence["quality"]);evidence["experience"]=experience_for(self.current_experience(),p.symbol,p.frame or profile.frame,p.kind,profile.strategy)
         model=self.model.text();commission=self.demo_commission.value();slip=self.demo_slip.value()
         if QMessageBox.question(self,"Enviar a "+self.demo.armed_mode,dump(vars(p))+"\\nComisión estimada: "+str(commission)+" USD/lote. ¿Solicitar revisión IA y enviar a la cuenta autorizada si se cumplen controles?")!=QMessageBox.StandardButton.Yes:return
-        permit=self.core.entry_token()
+        permit=self.core.entry_token();authorization=self.demo.authorization
         if self.core.paused() or permit.is_set():self.demo_text.appendPlainText("Entradas pausadas; no se solicita revisión.");return
         def run():
             review=request_review(p,model,evidence)
-            return self.demo.execute(p,review,evidence,commission,slip,expected=expected,permit=permit)
+            return self.demo.execute(p,review,evidence,commission,slip,expected=expected,permit=permit,authorization=authorization)
         self.submit("demo-order",run,lambda r:self.auto_result([r]))
     def render_logs(self):
         rows=self.store.history(200);self.log_text.setPlainText(dump(redact(rows) if self.privacy.isChecked() else rows))
