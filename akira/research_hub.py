@@ -196,6 +196,7 @@ class ResearchHub:
                 row=copy.deepcopy(self.rows.get(name,{"assets":assets,"status":"PENDING","ttl":ttl}))
                 data=row.get("data");observed=data.get("observed") if isinstance(data,dict) else row.get("fetched")
                 age=None if observed is None else now-observed
+                row["fetching"]=name in self.pending
                 row["age_seconds"]=round(age) if age is not None else None
                 if row["status"]=="OK" and (age is None or not -120<=age<=ttl):row["status"]="STALE"
                 out[name]=row

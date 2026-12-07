@@ -1,5 +1,6 @@
 """Continuous account-authorized controller. No model approval fabricated."""
 import time, threading
+from uuid import uuid4
 from .core import SYMBOLS
 from dataclasses import replace
 from .multi_frame import data_for
@@ -20,7 +21,12 @@ class Autopilot:
             self.permit.set();self.permit=threading.Event();self.epoch+=1;self.enabled=True;self.seen.clear()
     def stop(self):
         with self.lock:self.permit.set();self.enabled=False;self.epoch+=1
-    def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False):
+    def step(self,snapshot,model,commission,slip,research=None,only_symbol=None,experience=None,experience_filter=False,trace=None):
+        cycle=uuid4().hex[:10]
+        def emit(stage,**data):
+            if trace is not None:
+                try:trace({"cycle":cycle,"stage":stage,"time":time.time(),**data})
+                except Exception:pass  # Observability must never change execution.
         with self.lock:permit=self.permit;epoch=self.epoch
         authorization=getattr(self.gateway,"authorization",None)
         def active():
@@ -36,20 +42,25 @@ class Autopilot:
         for symbol in ((only_symbol,) if only_symbol in SYMBOLS else SYMBOLS):
             if not active() or self.gateway.uncertain:return out
             p,rev=self.core.profile(symbol)
+            emit("CYCLE_START",symbol=symbol,frames=[p.frame,*p.extra_frames])
             occupied=sum(x["symbol"]==symbol for x in snapshot.get("orders",[])+snapshot.get("positions",[]))
-            if not p.enabled or occupied>=p.max_positions:continue
+            if not p.enabled or occupied>=p.max_positions:
+                emit("SKIP",symbol=symbol,code="SYMBOL_DISABLED" if not p.enabled else "POTENTIAL_POSITION_CAP");continue
             now=time.time()
             if now-snapshot["time"]>30:break
             external=(research or {}).get(symbol,{})
+            emit("RESEARCH_USED",symbol=symbol,sources=list(external))
             guard=event_guard(symbol,external,now)
-            if guard:out.append({"symbol":symbol,**guard});continue
+            if guard:
+                emit("SKIP",symbol=symbol,code=guard.get("code","EVENT_GUARD"));out.append({"symbol":symbol,**guard});continue
             candidates=[]
             for frame in (p.frame,*p.extra_frames):
+                emit("FRAME_START",symbol=symbol,frame=frame)
                 data=data_for(snapshot.get("symbols",{}).get(symbol,{}),frame)
                 if data.get("frame")!=frame or not data.get("bars"):
-                    out.append({"symbol":symbol,"frame":frame,"code":"NO_BARS"});continue
+                    emit("FRAME_RESULT",symbol=symbol,frame=frame,code="NO_BARS");out.append({"symbol":symbol,"frame":frame,"code":"NO_BARS"});continue
                 if not now-10<=data.get("tick_time",0)<=now+2:
-                    out.append({"symbol":symbol,"frame":frame,"code":"QUOTE_STALE_OR_SESSION_CLOSED"});continue
+                    emit("FRAME_RESULT",symbol=symbol,frame=frame,code="QUOTE_STALE_OR_SESSION_CLOSED");out.append({"symbol":symbol,"frame":frame,"code":"QUOTE_STALE_OR_SESSION_CLOSED"});continue
                 try:
                     profile=replace(p,frame=frame)
                     ind=extra(data["bars"],frame,now)
@@ -60,8 +71,10 @@ class Autopilot:
                         if record is None or record["key"]!=key:
                             record={"key":key,"attempts":{},"accepted":False}
                             self.seen[(symbol,frame)]=record
-                        if record["accepted"]:continue
+                        if record["accepted"]:
+                            emit("FRAME_RESULT",symbol=symbol,frame=frame,code="ALREADY_ACCEPTED_THIS_CANDLE");continue
                     choices,diagnostic=ranked(symbol,profile,rev,data,now)
+                    emit("FRAME_RESULT",symbol=symbol,frame=frame,code=diagnostic.get("code","RANKED"),count=len(choices))
                     if not choices:out.append({"symbol":symbol,"frame":frame,**diagnostic});continue
                     for choice in choices:
                         proposal=replace(choice.proposal,frame=frame)
@@ -75,9 +88,11 @@ class Autopilot:
                         score=adaptive_score(choice,experience,symbol,frame,p.adaptive_rank)
                         evidence={"mt5_closed_bars":ind,"experience":history,"calibration":context_for(experience,symbol,frame,proposal,choice.evidence),"quality":choice.evidence,"external_research":external,"mt5_quote":{"bid":data["bid"],"ask":data["ask"],"time":data["tick_time"]}}
                         candidates.append((score,choice.evidence["rr_after_spread"],proposal,evidence,ident,record))
-                except Exception as exc:out.append({"symbol":symbol,"frame":frame,"code":"AUTO_ERROR","detail":str(exc)[:180]})
+                except Exception as exc:
+                    emit("FRAME_RESULT",symbol=symbol,frame=frame,code="AUTO_ERROR");out.append({"symbol":symbol,"frame":frame,"code":"AUTO_ERROR","detail":str(exc)[:180]})
             # Compare every enabled horizon before consuming any neural review or sending an order.
             candidates.sort(key=lambda x:(x[0],x[1]),reverse=True)
+            emit("RANKED",symbol=symbol,count=len(candidates),candidates=[{"frame":v[2].frame,"kind":v[2].kind,"side":v[2].side,"entry":v[2].entry,"stop":v[2].stop,"target":v[2].target,"score":round(v[0],2)} for v in candidates[:6]])
             if candidates:
                 out.append({"symbol":symbol,"code":"MULTI_FRAME_RANKED","candidates":[{"frame":v[2].frame,"kind":v[2].kind,"side":v[2].side,"entry":v[2].entry,"stop":v[2].stop,"target":v[2].target,"score":round(v[0],2)} for v in candidates],"note":"Heuristic scores, not probabilities"})
             reviewed=0
@@ -94,19 +109,25 @@ class Autopilot:
                     attempt=(previous[0] if previous else 0)+1
                     record["attempts"][ident]=(attempt,time.time(),True)
                 reviewed+=1
+                emit("AI_REVIEW",symbol=symbol,frame=proposal.frame,kind=proposal.kind,side=proposal.side,entry=proposal.entry,stop=proposal.stop,target=proposal.target)
                 try:review=self.reviewer(proposal,model,evidence)
                 except ReviewRejected as exc:
+                    emit("AI_RESULT",symbol=symbol,frame=proposal.frame,code="AI_DECLINED")
                     out.append({"symbol":symbol,"frame":proposal.frame,"code":"AI_DECLINED","kind":proposal.kind,"detail":str(exc)});continue
                 except Exception as exc:
                     with self.lock:
                         if self.epoch==epoch and attempt<2:record["attempts"][ident]=(attempt,time.time()+30,False)
+                    emit("AI_RESULT",symbol=symbol,frame=proposal.frame,code="AI_UNCONFIRMED")
                     out.append({"symbol":symbol,"frame":proposal.frame,"code":"AI_UNCONFIRMED","attempt":attempt,"retry_allowed":attempt<2,"detail":str(exc)[:180]});break
+                emit("AI_RESULT",symbol=symbol,frame=proposal.frame,code="AI_REVIEW_RETURNED")
                 if not active():return out
                 if self.core.profile(symbol)[1]!=rev:break
                 kwargs={"expected":expected,"permit":permit}
                 if authorization is not None:kwargs["authorization"]=authorization
                 try:
+                    emit("GATEWAY_CHECK",symbol=symbol,frame=proposal.frame)
                     result=self.gateway.execute(proposal,review,evidence,commission,slip,**kwargs)
+                    emit("GATEWAY_RESULT",symbol=symbol,frame=proposal.frame,code=result.get("code","UNKNOWN"))
                     row={"symbol":symbol,"frame":proposal.frame,**result}
                     out.append(row);self.store.event("auto_demo",row)
                     if result["code"]=="BROKER_ACCEPTED":
@@ -114,5 +135,7 @@ class Autopilot:
                         break
                     if self.gateway.uncertain:return out
                 except Exception as exc:
+                    emit("GATEWAY_RESULT",symbol=symbol,frame=proposal.frame,code="AUTO_ERROR")
                     out.append({"symbol":symbol,"frame":proposal.frame,"code":"AUTO_ERROR","detail":str(exc)[:180]});break
+            emit("CYCLE_END",symbol=symbol)
         return out

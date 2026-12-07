@@ -29,9 +29,9 @@ class Priority(unittest.TestCase):
         score={"M30":60,"H1":90,"H4":75}[p.frame]
         proposal=Proposal(symbol,rev,1,100,90,130,now+600,kind="LIMIT")
         return [Decision(proposal,score,(),{"rr_after_spread":2.9})],{"code":"RANKED"}
-    def step(self):
+    def step(self,trace=None):
         with patch("akira.autopilot.extra",return_value={"closed_at":100}),patch("akira.autopilot.ranked",side_effect=self.ranked),patch("akira.autopilot.event_guard",return_value=None):
-            return self.auto.step(self.snapshot,"mock",0,1,only_symbol="BTCUSDm")
+            return self.auto.step(self.snapshot,"mock",0,1,only_symbol="BTCUSDm",trace=trace)
     def test_all_frames_ranked_first(self):
         rows=self.step()
         self.assertEqual(self.sent,["H1"])
@@ -51,3 +51,18 @@ class Priority(unittest.TestCase):
             self.auto.stop();return self.review(p,*args)
         self.auto.reviewer=review;self.step()
         self.assertEqual(self.sent,[])
+
+    def test_trace_ranked_before_review_and_send(self):
+        events=[]
+        def review(p,*args):
+            self.assertEqual(events[-1]["stage"],"AI_REVIEW")
+            self.assertTrue(any(e["stage"]=="RANKED" for e in events))
+            return self.review(p,*args)
+        self.auto.reviewer=review
+        self.step(events.append)
+        self.assertEqual(self.sent,["H1"])
+        self.assertEqual([e["stage"] for e in events if e["stage"] in ("AI_REVIEW","GATEWAY_CHECK","GATEWAY_RESULT")],["AI_REVIEW","GATEWAY_CHECK","GATEWAY_RESULT"])
+    def test_trace_failure_not_a_trade_failure(self):
+        def broken(_):raise RuntimeError("UI disconnected")
+        self.step(broken)
+        self.assertEqual(self.sent,["H1"])

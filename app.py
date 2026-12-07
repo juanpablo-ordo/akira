@@ -30,6 +30,7 @@ from akira.model_benchmark import compare as compare_models
 from akira.review import request_review
 from akira.strategies import proposals,CATALOG
 from akira.autopilot import Autopilot
+from akira.activity import preview as market_preview,format_event
 from akira.protection import manage
 from akira.liquidity_map import realized_grid
 from akira.learning_lab import walk_forward,rolling_study
@@ -152,6 +153,7 @@ class Window(QMainWindow):
     call_turn=Signal(str,str,str)
     speech_partial=Signal(str)
     audio_level=Signal(float)
+    market_activity=Signal(object)
     def __init__(self,root):
         super().__init__();self.store=Store(root);self.core,self.options=self.store.load()
         try:load_credentials(root)
@@ -180,6 +182,9 @@ class Window(QMainWindow):
         b=QPushButton("Correlaciones macro");b.clicked.connect(self.correlations);r.addWidget(b)
         self.chart=Chart();self.detached_chart=None;self.detached_window=None;l.addWidget(self.chart);b=QPushButton("Abrir gráfico en otro monitor");b.clicked.connect(self.detach_market);l.addWidget(b);self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.currentTextChanged.connect(self.render);l.addWidget(self.chart_mode);l.addWidget(QLabel("Precio: EMA21/50, SMA20, Bollinger, VWAP, soporte y resistencia; osciladores seleccionables."));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Cuenta detectada por MT5. La cuenta REAL requiere consentimiento específico y límites adicionales."))
+        l.addWidget(QLabel("Actividad en directo · eventos reales del motor, no pensamiento simulado"))
+        self.activity_text=QPlainTextEdit();self.activity_text.setReadOnly(True);self.activity_text.document().setMaximumBlockCount(600);self.activity_text.setMaximumHeight(200);l.addWidget(self.activity_text);self.activity_sources={};self.market_activity.connect(self.show_activity)
+        b=QPushButton("Vista previa BTC + oro (no envía órdenes)");b.clicked.connect(self.preview_markets);l.addWidget(b)
         self.demo_text=QPlainTextEdit();self.demo_text.setReadOnly(True);l.addWidget(self.demo_text)
         self.demo_choice=QComboBox();l.addWidget(self.demo_choice)
         self.idea_detail=QPlainTextEdit();self.idea_detail.setReadOnly(True);self.idea_detail.setMaximumHeight(180);l.addWidget(self.idea_detail);self.demo_choice.currentIndexChanged.connect(self.show_idea)
@@ -409,8 +414,24 @@ class Window(QMainWindow):
         def done(data):
             if session==self.conversations.id:self.attachment=data;self.attachment_label.setText(data["name"]+" · "+data["note"])
         self.submit("attachment",run,done)
+    def show_activity(self,row):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        stamp=datetime.fromtimestamp(row.get("time",time.time()),ZoneInfo(self.time_zone.currentText())).strftime("%H:%M:%S")
+        self.activity_text.appendPlainText(stamp+" · "+format_event(row))
+    def preview_markets(self):
+        if "market-preview" in self.jobs:return
+        snap=self.snapshot;profiles={s:self.core.profile(s) for s in SYMBOLS}
+        self.activity_text.appendPlainText("Vista previa de ambos activos: solo lectura, no se envían órdenes.")
+        def done(rows):
+            self.demo_text.setPlainText(dump(rows));self.activity_text.appendPlainText("Vista previa finalizada. Resultados en Operaciones; ninguna orden enviada por esta prueba.")
+        self.submit("market-preview",lambda:market_preview(snap,profiles),done)
     def refresh_research(self):
         self.research.tick()
+        for source,row in self.research.snapshot().items():
+            marker=(row.get("status"),row.get("fetching"),row.get("fetched"))
+            if marker!=self.activity_sources.get(source):
+                self.activity_sources[source]=marker;self.show_activity({"stage":"SOURCE","source":source,"status":marker[0],"fetching":marker[1]})
         if self.tabs.tabText(self.tabs.currentIndex())=="Investigación":self.render_research()
     def render_research(self):
         s=self.research_symbol.currentText();rows=self.research.snapshot(s)
@@ -525,7 +546,7 @@ class Window(QMainWindow):
                 exp=self.current_experience();use_filter=self.experience_filter.isChecked()
                 research={s:self.research_evidence(s) for s in SYMBOLS}
                 for symbol in SYMBOLS:
-                    self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s,experience=exp,experience_filter=use_filter),self.auto_result)
+                    self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s,experience=exp,experience_filter=use_filter,trace=self.market_activity.emit),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def render_account(self):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
