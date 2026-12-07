@@ -62,6 +62,21 @@ def ranked(symbol,profile,revision,data,now):
         if min(entry,stop,target)>0 and side*(entry-stop)>atr*.3 and side*(target-entry)>0:
             p=Proposal(symbol,revision,side,entry,stop,target,now+FRAMES[profile.frame],"LIMIT" if profile.pending_only or profile.strategy=="PENDINGS" else "RUNNER")
             if p.rr>=profile.min_rr:choices.append(p)
+    # Symmetric impulse continuation, target must be an observed higher-frame level.
+    side=local["direction"]
+    if side and local["regime"]=="trend" and side*local["impulse_atr"]>=.8 and (local["volume_ratio"] or 0)>=1.25 and (not required or htf[required]["direction"]==side):
+        pivot=max(b.h for b in bars[-16:-1]) if side==1 else min(b.l for b in bars[-16:-1])
+        if side*(bars[-1].c-pivot)>atr*.15:
+            entry=bars[-1].c;stop=(min(b.l for b in bars[-5:]) if side==1 else max(b.h for b in bars[-5:]))-side*atr*.15
+            levels=[b.h if side==1 else b.l for f,seq in data.get("higher",{}).items() if f in FRAMES and FRAMES[f]>FRAMES[profile.frame] for b in seq[-60:] if b.opened+FRAMES[f]<=now]
+            levels=[v for v in levels if side*(v-entry)>0]
+            if levels and min(entry,stop)>0 and side*(entry-stop)>atr*.3:
+                target=min(levels) if side==1 else max(levels)
+                kind="LIMIT" if profile.pending_only or profile.strategy=="PENDINGS" else "RUNNER"
+                if kind=="LIMIT":entry=pivot
+                if side*(entry-stop)>atr*.3 and side*(target-entry)>0:
+                    proposal=Proposal(symbol,revision,side,entry,stop,target,now+FRAMES[profile.frame],kind)
+                    if proposal.rr>=profile.min_rr:choices.append(proposal)
     scored=[]; rejected=[]
     for p in choices:
         if not permitted(profile,p.kind):continue

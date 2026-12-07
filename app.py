@@ -251,7 +251,7 @@ class Window(QMainWindow):
             form=QFormLayout();l.addLayout(form);p,_=self.core.profile(s)
             enabled=QCheckBox(s);enabled.setChecked(p.enabled);self.profile_switches[s]=enabled;form.addRow(enabled)
             fields={}
-            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6),("capital_pct","Tope % patrimonio por activo",.01,100),("streak_pause_hours","Horas de pausa por racha",1,72)):
+            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6),("capital_pct","Tope % patrimonio por activo",.01,100),("lock_profit_r","Ganancia neta mínima para SL (R)",0,2),("streak_pause_hours","Horas de pausa por racha",1,72)):
                 w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
             strategy=QComboBox();strategy.addItems(["ADAPTIVE","PENDINGS","RUNNER"]);strategy.setCurrentText(p.strategy);form.addRow("Estrategia",strategy)
             lot_mode=QComboBox();lot_mode.addItems(["automatic","fixed"]);lot_mode.setCurrentText(p.lot_mode);form.addRow("Modo lote",lot_mode)
@@ -578,7 +578,7 @@ class Window(QMainWindow):
         def done(hw):
             plan=select_model(hw,present)
             self.hardware_text.setPlainText(dump({"hardware":hw,"plan":plan}))
-            self.cpu_threads.setValue(plan["threads"]);self.context_size.setCurrentText(str(plan["context"]));self.gpu_layers.setValue(plan["layers"])
+            self.cpu_threads.setValue(plan["threads"]);self.context_size.setCurrentText(str(plan["context"]));self.gpu_layers.setValue(plan["layers"]);self.parallel_slots.setCurrentText(str(plan["slots"]))
             self.save()
             if self.demo.armed:return
             if plan["model"]=="gemma":self.start_gemma()

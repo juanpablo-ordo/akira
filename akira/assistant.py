@@ -1,5 +1,5 @@
 """Explicit, opt-in local endpoint; no model bundled in this candidate."""
-import json, urllib.request, urllib.error, threading, time, re
+import json, urllib.request, urllib.error, threading, time, re, socket
 from collections import deque
 from contextlib import contextmanager
 from urllib.parse import urlparse
@@ -14,10 +14,16 @@ _CAPACITY=1
 _OWN_KEY=None
 _WAITERS=[]
 _SEQ=0
+_EPOCH=0
+class InferenceError(RuntimeError):
+    def __init__(self,code,message):
+        self.code=code;super().__init__(message)
+def runtime_state():
+    with _QUEUE:return {"active":_ACTIVE,"waiting":len(_WAITERS),"capacity":_CAPACITY,"epoch":_EPOCH}
 def configure_runtime(capacity=1,key=None):
-    global _CAPACITY,_OWN_KEY
+    global _CAPACITY,_OWN_KEY,_EPOCH
     with _QUEUE:
-        _CAPACITY=2 if capacity==2 else 1;_OWN_KEY=key;_QUEUE.notify_all()
+        _CAPACITY=2 if capacity==2 else 1;_OWN_KEY=key;_EPOCH+=1;_QUEUE.notify_all()
 def diagnostics():
     with _STATS_LOCK:return list(_STATS)
 def clear_diagnostics():
@@ -28,7 +34,7 @@ def slot(priority=False):
     global _ACTIVE,_SEQ
     deadline=time.monotonic()+(45 if priority else 25)
     with _QUEUE:
-        if len(_WAITERS)>=6:raise RuntimeError("Cola de IA llena")
+        if len(_WAITERS)>=6:raise InferenceError("QUEUE_FULL","Cola de IA llena")
         _SEQ+=1;item=(0 if priority else 1,_SEQ,time.monotonic());_WAITERS.append(item)
         try:
             while True:
@@ -36,7 +42,7 @@ def slot(priority=False):
                 head=min(_WAITERS,key=lambda x:(0 if now-x[2]>15 else x[0],x[1]))
                 if _ACTIVE<_CAPACITY and head==item:
                     _WAITERS.remove(item);_ACTIVE+=1;_QUEUE.notify_all();break
-                if now>=deadline:raise RuntimeError("IA ocupada; espera acotada")
+                if now>=deadline:raise InferenceError("QUEUE_TIMEOUT","IA ocupada; espera de cola agotada")
                 _QUEUE.wait(min(1,deadline-now))
         except BaseException:
             if item in _WAITERS:_WAITERS.remove(item)
@@ -113,24 +119,37 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
         body["chat_template_kwargs"]={"enable_thinking":False}
     data=json.dumps(body,ensure_ascii=False).encode("utf-8")
     headers={"Content-Type":"application/json"}
-    key=api_key if api_key is not None else _OWN_KEY if u.port==8080 else None
-    if key:headers["Authorization"]="Bearer "+key
-    req=urllib.request.Request(endpoint,data=data,headers=headers)
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-    started=time.monotonic();status="ERROR"
+    started=time.monotonic();status="ERROR";request_started=None;epoch=runtime_state()["epoch"]
+    own=api_key is None and u.port==8080
     try:
         with slot(json_mode):
-            with opener.open(req,timeout=75) as r:raw=r.read(1_000_001)
-            if len(raw)>1_000_000:raise ValueError("Respuesta demasiado grande")
-            result=json.loads(raw)
-            choice=result["choices"][0]
-            if json_mode and choice.get("finish_reason")=="length":raise RuntimeError("Revisión truncada; no se autoriza orden")
-            answer=choice["message"]["content"]
-            if not isinstance(answer,str) or not answer.strip():raise RuntimeError("Respuesta de IA vacía")
-            if json_mode:
-                try:answer=json.dumps(parse_json_object(answer),ensure_ascii=False,allow_nan=False)
-                except (ValueError,TypeError) as exc:raise RuntimeError("IA_JSON_INVALID: "+str(exc)) from exc
+            if own and runtime_state()["epoch"]!=epoch:raise InferenceError("MODEL_CHANGED","El cerebro cambió durante la espera; vuelve a solicitar análisis")
+            key=api_key if api_key is not None else _OWN_KEY if own else None
+            if key:headers["Authorization"]="Bearer "+key
+            req=urllib.request.Request(endpoint,data=data,headers=headers)
+            request_started=time.monotonic()
+            try:
+                with opener.open(req,timeout=75) as r:raw=r.read(1_000_001)
+            except urllib.error.HTTPError as e:raise InferenceError("HTTP_"+str(e.code),"Servidor IA respondió HTTP "+str(e.code)) from e
+            except (TimeoutError,socket.timeout) as e:raise InferenceError("GENERATION_TIMEOUT","No hubo respuesta del modelo dentro del plazo de generación") from e
+            except urllib.error.URLError as e:
+                if isinstance(e.reason,(TimeoutError,socket.timeout)):raise InferenceError("GENERATION_TIMEOUT","Tiempo de generación agotado") from e
+                raise InferenceError("MODEL_DISCONNECTED","Servidor IA local no disponible") from e
+            if own and runtime_state()["epoch"]!=epoch:raise InferenceError("MODEL_CHANGED","Respuesta de una instancia anterior descartada")
+            if len(raw)>1_000_000:raise InferenceError("INVALID_RESPONSE","Respuesta demasiado grande")
+            try:
+                result=json.loads(raw);choice=result["choices"][0]
+                if json_mode and choice.get("finish_reason")=="length":raise InferenceError("TRUNCATED_REVIEW","Revisión truncada; no se autoriza orden")
+                answer=choice["message"]["content"]
+                if not isinstance(answer,str) or not answer.strip():raise InferenceError("EMPTY_RESPONSE","Respuesta IA vacía")
+                if json_mode:answer=json.dumps(parse_json_object(answer),ensure_ascii=False,allow_nan=False)
+            except InferenceError:raise
+            except (ValueError,TypeError,KeyError,IndexError) as e:raise InferenceError("INVALID_RESPONSE","IA_JSON_INVALID: "+str(e)[:120]) from e
             status="GENERATION_OK"
+    except InferenceError as e:
+        status=e.code;raise
     finally:
-        with _STATS_LOCK:_STATS.append({"mode":"review" if json_mode else "chat","seconds":round(time.monotonic()-started,2),"status":status,"stamp":time.time()})
+        end=time.monotonic()
+        with _STATS_LOCK:_STATS.append({"mode":"review" if json_mode else "chat","seconds":round(end-started,2),"queue_seconds":round((request_started or end)-started,2),"generation_seconds":round(end-request_started,2) if request_started else None,"status":status,"stamp":time.time(),"epoch":epoch})
     return answer

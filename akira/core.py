@@ -48,6 +48,7 @@ class Profile:
     pending_runner: bool = False
     capital_pct: float = 100.0
     broker_swap: bool = False
+    lock_profit_r: float = 0.0
 
     def __post_init__(self):
         for v,lo,hi in ((self.max_positions,1,4),(self.max_pending,0,4),(self.streak_limit,0,20),(self.min_hold_bars,1,8)):
@@ -59,7 +60,7 @@ class Profile:
             raise ValueError("Booleanos inválidos")
         for val, lo, hi in ((self.risk_usd, 0.01, 1e6), (self.min_rr, 1, 10),
                             (self.breakeven_r, 0.1, 10), (self.trail_r, 0.1, 15),
-                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6),(self.runner_budget_pct,1,100),(self.min_net_goal,0,1e6),(self.streak_pause_hours,1,72),(self.capital_pct,0.01,100)):
+                            (self.trail_atr, 0.1, 10), (self.offset_usd, 0, 1e6),(self.partial_pct,0,75),(self.partial_at_r,1,10),(self.extend_atr,0,1.5),(self.carry_usd_per_lot_day,0,100000),(self.carry_budget_days,0,30),(self.symbol_daily_loss,0,1e6),(self.symbol_exposure_cap,0,1e6),(self.runner_budget_pct,1,100),(self.min_net_goal,0,1e6),(self.streak_pause_hours,1,72),(self.capital_pct,0.01,100),(self.lock_profit_r,0,2)):
             if not finite(val) or not lo <= val <= hi:
                 raise ValueError("Parámetro fuera de rango")
         if self.strategy not in ("ADAPTIVE","PENDINGS","RUNNER") or self.lot_mode not in ("automatic","fixed"):raise ValueError("Estrategia o modo de lote inválido")
@@ -251,7 +252,8 @@ def protective_stop(p, profile, last_stop, executable_price, atr, money_per_pric
     r = p.side*(executable_price-p.entry)/abs(p.entry-p.stop)
     if r < profile.breakeven_r:
         return None
-    candidate = p.entry+p.side*(profile.offset_usd+costs_usd)/money_per_price
+    minimum_net=max(profile.offset_usd,profile.lock_profit_r*abs(p.entry-p.stop)*money_per_price)
+    candidate = p.entry+p.side*(minimum_net+costs_usd)/money_per_price
     if r >= profile.trail_r:
         trail = executable_price-p.side*profile.trail_atr*atr
         if p.side*(trail-candidate) > 0:

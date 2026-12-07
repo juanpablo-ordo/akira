@@ -30,7 +30,7 @@ def select_model(hardware,gemma_present):
     choice="gemma" if strong else "qwen"
     layers=hardware["suggested_gpu_layers"]
     if strong:layers=0 if free<2200 else 8 if free<4500 else 20 if free<6500 else 32
-    return {"model":choice,"threads":hardware["suggested_threads"],"context":4096 if strong else hardware["suggested_context"],"layers":layers,"reason":"Estimated available memory; manual override remains available"}
+    return {"model":choice,"threads":hardware["suggested_threads"],"context":2048 if gpu and gpu.get("total_mib",0)<=4096 else 4096 if strong else hardware["suggested_context"],"slots":1 if gpu and gpu.get("total_mib",0)<=4096 else 1,"layers":layers,"reason":"Estimated available memory; manual override remains available"}
 
 def telemetry():
     result=detect()
