@@ -30,7 +30,7 @@ def diagnostics():
 def clear_diagnostics():
     with _STATS_LOCK:_STATS.clear()
 @contextmanager
-def slot(priority=False):
+def slot(priority=False,cancel=None,expected_epoch=None):
     """Bounded FIFO within class, with aging so chat cannot starve."""
     global _ACTIVE,_SEQ
     deadline=time.monotonic()+(45 if priority else 25)
@@ -39,12 +39,14 @@ def slot(priority=False):
         _SEQ+=1;item=(0 if priority else 1,_SEQ,time.monotonic());_WAITERS.append(item)
         try:
             while True:
+                if cancel is not None and cancel():raise InferenceError("STREAM_CANCELLED","Solicitud cancelada antes de generar")
+                if expected_epoch is not None and _EPOCH!=expected_epoch:raise InferenceError("MODEL_CHANGED","El modelo cambió durante la espera")
                 now=time.monotonic()
                 head=min(_WAITERS,key=lambda x:(0 if now-x[2]>15 else x[0],x[1]))
                 if _ACTIVE<_CAPACITY and head==item:
                     _WAITERS.remove(item);_ACTIVE+=1;_QUEUE.notify_all();break
                 if now>=deadline:raise InferenceError("QUEUE_TIMEOUT","IA ocupada; espera de cola agotada")
-                _QUEUE.wait(min(1,deadline-now))
+                _QUEUE.wait(min(.1 if cancel is not None else 1,deadline-now))
         except BaseException:
             if item in _WAITERS:_WAITERS.remove(item)
             _QUEUE.notify_all();raise
@@ -133,7 +135,7 @@ def local_chat(question,context,model,history=(),endpoint=None,json_mode=False,a
     own=api_key is None and (default_endpoint or u.port==_OWN_PORT)
     if default_endpoint and own:epoch=epoch_at_selection
     try:
-        with slot(json_mode):
+        with slot(json_mode,cancel,epoch if own else None):
             if own and runtime_state()["epoch"]!=epoch:raise InferenceError("MODEL_CHANGED","El cerebro cambió durante la espera; vuelve a solicitar análisis")
             key=api_key if api_key is not None else _OWN_KEY if own else None
             if key:headers["Authorization"]="Bearer "+key
@@ -150,6 +152,7 @@ def local_chat(question,context,model,history=(),endpoint=None,json_mode=False,a
                 if isinstance(e.reason,(TimeoutError,socket.timeout)):raise InferenceError("GENERATION_TIMEOUT","Tiempo de generación agotado") from e
                 raise InferenceError("MODEL_DISCONNECTED","Servidor IA local no disponible") from e
             if own and runtime_state()["epoch"]!=epoch:raise InferenceError("MODEL_CHANGED","Respuesta de una instancia anterior descartada")
+            if cancel is not None and cancel():raise InferenceError("STREAM_CANCELLED","Respuesta cancelada")
             if len(raw)>1_000_000:raise InferenceError("INVALID_RESPONSE","Respuesta demasiado grande")
             try:
                 result=json.loads(raw);choice=result["choices"][0]
@@ -172,6 +175,7 @@ def read_sse(response,on_delta,cancel=lambda:False):
     while time.monotonic()<deadline:
         if cancel():raise InferenceError("STREAM_CANCELLED","Generación interrumpida")
         line=response.readline(65537)
+        if cancel():raise InferenceError("STREAM_CANCELLED","Generación interrumpida")
         if not line:break
         size+=len(line)
         if len(line)>65536 or size>1_000_000:raise InferenceError("INVALID_RESPONSE","Streaming demasiado grande")
@@ -180,9 +184,14 @@ def read_sse(response,on_delta,cancel=lambda:False):
         if payload==b"[DONE]":ended=True;break
         try:
             data=json.loads(payload)
-            if data.get("error"):raise ValueError("error")
+            if not isinstance(data,dict) or data.get("error"):raise ValueError("error")
             choices=data.get("choices",[])
             if not choices:continue
+            if not isinstance(choices,list) or not isinstance(choices[0],dict):raise ValueError("choices")
+            reason=choices[0].get("finish_reason")
+            if reason not in (None,"stop"):
+                raise InferenceError("TRUNCATED_STREAM","El modelo no completó su respuesta: "+str(reason)[:40])
+            if not isinstance(choices[0].get("delta",{}),dict):raise ValueError("delta")
             delta=choices[0].get("delta",{}).get("content")
             if delta is None:continue
             if not isinstance(delta,str):raise ValueError("delta")
@@ -190,3 +199,4 @@ def read_sse(response,on_delta,cancel=lambda:False):
         chunks.append(delta);on_delta(delta)
     if not ended or not "".join(chunks).strip():raise InferenceError("TRUNCATED_STREAM","Flujo incompleto")
     return "".join(chunks)
+

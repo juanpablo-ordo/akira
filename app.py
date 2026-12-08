@@ -20,7 +20,7 @@ from akira.assistant import local_chat,diagnostics as inference_diagnostics
 from akira.attachments import extract as extract_attachment
 from akira.voice import Voice
 from akira.report import excel,financial_excel
-from akira.performance import report as financial_report,filter_report
+from akira.performance import report as financial_report,filter_report,daily_report
 from akira.credentials import load as load_credentials,set_value as save_credential,KEYS
 from akira.trade_learning import learn,experience_for
 from akira.adaptive import context_for
@@ -57,6 +57,8 @@ from akira.personal_tools import Agenda,Home,intent as personal_intent,endpoint 
 from collections import deque
 from akira.credentials import get as credential
 from akira.studio_palette import normalize,palette,PRESETS
+from akira.responsive import ResponsiveGrid
+from akira.studio_icons import icon as navigation_icon
 from akira.desktop_tools import open_application,pin_hash,verify_pin,redact,startup,APP_NAMES
 from akira.document_reader import passages
 from akira.hardware import detect as detect_hardware,select_model,telemetry
@@ -187,10 +189,10 @@ class Window(QMainWindow):
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
         a=QWidget();l=QVBoxLayout(a);l.setContentsMargins(3,3,3,3);l.setSpacing(8)
-        r=QHBoxLayout();l.addLayout(r);self.home_metrics={};self.day_net_text="—"
+        r=ResponsiveGrid();l.addWidget(r);self.home_metrics={};self.day_net_text="—"
         self.hide_amounts=QCheckBox("Ocultar importes de Inicio y Cuenta");self.hide_amounts.setChecked(self.options.get("hide_amounts",False));self.hide_amounts.toggled.connect(self.toggle_amounts)
-        for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("day_net","P/L del día UTC"),("limit","Riesgo reservado / límite"),("cycle","Ciclo de análisis")):
-            w,value=metric(label);r.addWidget(w,1);self.home_metrics[key]=value
+        for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("day_net","P/L del día"),("limit","Riesgo reservado / límite"),("cycle","Ciclo de análisis")):
+            w,value=metric(label);r.addWidget(w);self.home_metrics[key]=value
         l.addWidget(self.hide_amounts)
         r=QHBoxLayout();l.addLayout(r,3);brain_card,brain_box=card("AKIRA  ·  AI TRADING ENGINE");r.addWidget(brain_card,5)
         self.home_brain=Brain(self.gestures);self.home_brain.setMinimumHeight(280);brain_box.addWidget(self.home_brain,1);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);brain_box.addWidget(self.home_summary)
@@ -633,13 +635,15 @@ class Window(QMainWindow):
         else:self.log_text.clear()
     def update_daily(self,expected):
         if len(expected)!=3:return
+        zone=self.time_zone.currentText()
         def done(data):
-            if tuple(self.snapshot.get("account_id",[]))!=expected:return
-            from datetime import datetime,timezone
-            day=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
-            net=sum(x["net"] for x in data["rows"] if x["time"]>=day)
-            self.day_net_text=f"{net:+,.2f} {data['currency']}";self.home_metrics["day_net"].setText("••••" if self.hide_amounts.isChecked() else self.day_net_text);self.day_scope=expected
-        self.submit("daily-summary",lambda:financial_report(1,expected),done)
+            if tuple(self.snapshot.get("account_id",[]))!=expected or self.time_zone.currentText()!=zone:return
+            net=data["summary"]["net"]
+            self.day_net_text=f"{net:+,.2f} {data['currency']}"
+            self.day_zone=zone;self.day_scope=expected
+            self.home_metrics["day_net"].setText("••••" if self.hide_amounts.isChecked() else self.day_net_text)
+            self.home_metrics["day_net"].setToolTip("Día "+data["local_date"]+" · "+zone+" · desde "+data["from_utc"])
+        self.submit("daily-summary",lambda:daily_report(expected,zone),done)
     def navigate(self,name):
         for i in range(self.tabs.count()):
             if self.tabs.tabText(i)==name:self.tabs.setCurrentIndex(i);return
@@ -683,8 +687,9 @@ class Window(QMainWindow):
             self.theme_choice.blockSignals(True);self.theme_choice.setCurrentText(pref["theme"]);self.theme_choice.blockSignals(False)
         c=palette(pref);fps=int(self.fps.currentText())
         for b in (self.brain,self.home_brain,self.appearance.preview):
-            b.set_fps(fps);b.configure(pref["autonomous"],pref["learn"],pref["motion"]/100,pref["speed"]/100,pref["glow"]/100,c["accent"],c["secondary"])
+            b.set_shape(pref["avatar_shape"]);b.set_fps(fps);b.configure(pref["autonomous"],pref["learn"],pref["motion"]/100,pref["speed"]/100,pref["glow"]/100,c["accent"],c["secondary"])
         self.studio_surface.apply(pref);self.setStyleSheet(studio_style(pref))
+        for i,button in enumerate(self.nav_buttons):button.setIcon(navigation_icon(self.tabs.tabText(i),c["accent"]))
         for chart in [self.chart,*self.home_charts.values(),self.detached_chart]:
             if chart is not None:chart.set_palette(c)
         if save:self.save()
@@ -799,7 +804,7 @@ class Window(QMainWindow):
             from datetime import datetime
             from zoneinfo import ZoneInfo
             self.status.setText("MT5 leído · "+datetime.now(ZoneInfo(self.time_zone.currentText())).strftime("%H:%M:%S %Z"))
-            if time.time()-self.day_checked>=60 or self.day_scope!=tuple(value.get("account_id",[])):
+            if time.time()-self.day_checked>=60 or self.day_scope!=tuple(value.get("account_id",[])) or getattr(self,"day_zone",None)!=self.time_zone.currentText():
                 self.day_checked=time.time();self.update_daily(tuple(value.get("account_id",[])))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
             if time.time()-self.experience_requested>=1800 and len(value.get("account_id",[]))==3 and value.get("currency")=="USD":
@@ -1445,6 +1450,19 @@ def main():
                 if "--capture-ui" in sys.argv:
                     target=Path(sys.argv[sys.argv.index("--capture-ui")+1]);target.mkdir(parents=True,exist_ok=True);assert w.grab().save(str(target/f"{i+1:02d}.png"))
             w.hide_amounts.setChecked(True);assert w.home_metrics["balance"].text()=="••••";w.hide_amounts.setChecked(False);w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
+            for shape in ("Samoyedo","Cerebro"):
+                w.appearance.avatar_shape.setCurrentText(shape);app.processEvents()
+                assert w.home_brain.avatar_shape==shape and w.brain.avatar_shape==shape
+                assert not w.home_brain.grab().isNull()
+            w.tabs.setCurrentIndex(0)
+            for width in (900,1024,1440):
+                w.resize(width,900);app.processEvents();app.processEvents()
+                grid=w.home_metrics["balance"].parentWidget().parentWidget()
+                # Each metric label belongs to its card, then to the responsive grid.
+                assert isinstance(grid,ResponsiveGrid) and 1<=grid.columns<=6
+                for cell in grid.cells:assert cell.geometry().width()>0
+                if "--capture-ui" in sys.argv:
+                    assert w.grab().save(str(target/f"inicio-{width}.png"))
             w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
@@ -1466,3 +1484,4 @@ def main():
         return app.exec()
     finally:lock.unlock()
 if __name__=="__main__":sys.exit(main())
+

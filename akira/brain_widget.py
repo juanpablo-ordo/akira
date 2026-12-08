@@ -4,24 +4,16 @@ from PySide6.QtCore import Qt,QTimer,QPointF,QRectF
 from PySide6.QtGui import QColor,QPainter,QPen,QBrush,QPainterPath,QRadialGradient,QLinearGradient
 from PySide6.QtWidgets import QWidget
 from .gestures import Motion
+from .avatar_geometry import geometry
 class Brain(QWidget):
     def __init__(self,library=None):
         super().__init__();self.motion=Motion(library);self.level=0.;self.state="En espera";self.setMinimumHeight(220)
         self.colors={"En espera":"#23ddf4","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88","Analizando":"#23ddf4","Confirmado":"#44e5b5","Descartado":"#ffc45a"}
         self.accent="#23ddf4";self.secondary="#ed58cc";self.glow=.65;self.timer=QTimer(self);self.timer.setInterval(33);self.timer.timeout.connect(self.advance)
-        rng=random.Random(42);self.nodes=[]
-        # Procedural samoyed: ears, fluffy cheeks, chest and muzzle; no image or GIF.
-        outline=[(-.97,-.04),(-.91,-.26),(-.79,-.43),(-.83,-.91),(-.69,-1.04),(-.35,-.66),(0,-.75),(.35,-.66),(.69,-1.04),(.83,-.91),(.79,-.43),(.91,-.26),(.97,-.04),(.83,.19),(.92,.35),(.66,.32),(.73,.51),(.47,.47),(.35,.70),(0,.91),(-.35,.70),(-.47,.47),(-.73,.51),(-.66,.32),(-.92,.35),(-.83,.19)]
-        self.outline_count=len(outline)
-        for i,(x,y) in enumerate(outline):self.nodes.append((x,y,rng.uniform(-.2,.2),i*.45))
-        for cx,cy,rx,ry,n in ((0,-.11,.72,.49,43),(-.62,-.67,.15,.22,9),(.62,-.67,.15,.22,9),(0,.49,.46,.25,18)):
-            for i in range(n):
-                a=rng.random()*math.tau;r=math.sqrt(rng.random())
-                self.nodes.append((cx+rx*r*math.cos(a),cy+ry*r*math.sin(a),rng.uniform(-.7,.7),a))
-        self.edges=[(i,(i+1)%self.outline_count) for i in range(self.outline_count)]
-        for i,a in enumerate(self.nodes):
-            near=sorted((sum((a[k]-b[k])**2 for k in range(3)),j) for j,b in enumerate(self.nodes) if j!=i)[:3]
-            self.edges.extend((i,j) for _,j in near if i<j)
+        self.avatar_shape="Cerebro";self.nodes,self.edges,self.outline_count=geometry(self.avatar_shape)
+    def set_shape(self,shape):
+        if shape==self.avatar_shape:return
+        self.nodes,self.edges,self.outline_count=geometry(shape);self.avatar_shape=shape;self.update()
     def set_fps(self,fps):self.timer.setInterval(max(16,round(1000/max(5,min(60,int(fps))))))
     def set_level(self,value):self.level=max(0.,min(1.,float(value)));self.update()
     def configure(self,autonomous,learn,intensity,speed,glow,accent,secondary):
@@ -82,9 +74,11 @@ class Brain(QWidget):
             else:path.cubicTo(QPointF((x-.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,.045*scale))
             line(path,max(2,scale*.04),primary)
         nose=QPainterPath(QPointF(-.09*scale,.145*scale));nose.quadTo(QPointF(0,.09*scale),QPointF(.09*scale,.145*scale));nose.quadTo(QPointF(.04*scale,.23*scale),QPointF(0,.23*scale));nose.quadTo(QPointF(-.04*scale,.23*scale),QPointF(-.09*scale,.145*scale));nose.closeSubpath()
-        p.setPen(QPen(primary,max(1.5,scale*.013)));p.setBrush(QBrush(QColor('#0a1728')));p.drawPath(nose)
+        if self.avatar_shape=="Samoyedo":
+            p.setPen(QPen(primary,max(1.5,scale*.013)));p.setBrush(QBrush(QColor('#0a1728')));p.drawPath(nose)
         mouth=QPainterPath(QPointF(-.115*scale,.29*scale))
         openness=max(v["mouth"]*.11,self.level*.21 if self.state=="Hablando" else 0.)
         mouth.quadTo(QPointF(0,(.29+.17*v["smile"]+openness)*scale),QPointF(.115*scale,.29*scale))
         line(mouth,max(1.8,scale*.035),primary)
         p.resetTransform();p.setPen(primary);p.drawText(QRectF(0,h-26,w,24),Qt.AlignmentFlag.AlignCenter,self.state)
+

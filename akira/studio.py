@@ -1,12 +1,14 @@
 """Studio shell, installed textures, appearance controls and read-only dashboard cards."""
 from pathlib import Path
 import time,math
-from PySide6.QtCore import Qt,QTimer,QRectF,QUrl
+from PySide6.QtCore import Qt,QTimer,QRectF,QUrl,QSize
 from PySide6.QtGui import QColor,QPainter,QPixmap,QFont,QLinearGradient,QFontDatabase,QIcon,QImageReader,QMovie
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QButtonGroup,QComboBox,QCheckBox,QSpinBox,QColorDialog,QFontComboBox,QFormLayout,QPlainTextEdit,QScrollArea,QMessageBox,QInputDialog,QSizePolicy,QGridLayout,QStyle,QLineEdit,QDoubleSpinBox,QTabWidget,QFileDialog)
 from .studio_palette import PRESETS,TEXTURES,normalize,palette,ORIGINAL
 from .gestures import CONTEXTS
+from .avatar_geometry import SHAPES
+from .studio_icons import icon as navigation_icon
 from .background_media import import_media,resolve_media
 ASSETS=Path(__file__).resolve().parent/'assets'
 def install_brand(app):
@@ -165,7 +167,8 @@ class Appearance(QWidget):
         b=QPushButton("Restaurar original");b.clicked.connect(self.reset);formbox.addWidget(b)
         right,box=card("02 · Cerebro procedural");row.addWidget(right,2)
         self.preview=__import__("akira.brain_widget",fromlist=["Brain"]).Brain(window.gestures);box.addWidget(self.preview,1)
-        f=QFormLayout();box.addLayout(f);self.state=QComboBox();self.state.addItems(list(CONTEXTS));f.addRow("Vista previa de expresión",self.state)
+        f=QFormLayout();box.addLayout(f);self.avatar_shape=QComboBox();self.avatar_shape.addItems(SHAPES);f.addRow("Forma del avatar",self.avatar_shape)
+        self.state=QComboBox();self.state.addItems(list(CONTEXTS));f.addRow("Vista previa de expresión",self.state)
         self.auto=QCheckBox("Gestos autónomos por contexto");f.addRow(self.auto);self.learn=QCheckBox("Crear y guardar nuevas variaciones");f.addRow(self.learn)
         self.motion=QSpinBox();self.motion.setRange(0,100);self.motion.setSuffix("%");f.addRow("Intensidad",self.motion)
         self.speed=QSpinBox();self.speed.setRange(50,180);self.speed.setSuffix("%");f.addRow("Velocidad",self.speed)
@@ -180,12 +183,12 @@ class Appearance(QWidget):
         self.load_controls();self.refresh_library()
         self.theme.currentTextChanged.connect(self.change_theme);self.state.currentTextChanged.connect(self.preview.set_state)
         self.fps.currentTextChanged.connect(lambda s:window.fps.setCurrentText(s));window.fps.currentTextChanged.connect(self.fps.setCurrentText)
-        for widget in (self.texture,self.font,self.font_size,self.glow,self.background,self.auto,self.learn,self.motion,self.speed,self.density,self.media_enabled,self.fit,self.media_opacity):
+        for widget in (self.avatar_shape,self.texture,self.font,self.font_size,self.glow,self.background,self.auto,self.learn,self.motion,self.speed,self.density,self.media_enabled,self.fit,self.media_opacity):
             signal=widget.currentFontChanged if widget is self.font else widget.currentTextChanged if isinstance(widget,QComboBox) else widget.toggled if isinstance(widget,QCheckBox) else widget.valueChanged
             signal.connect(self.changed)
     def load_controls(self):
         self.lock=True;v=self.value
-        self.theme.setCurrentText(v["theme"]);self.texture.setCurrentText(v["texture"]);self.font.setCurrentFont(QFont(v["font"]));self.font_size.setValue(v["font_size"]);self.glow.setValue(v["glow"]);self.background.setChecked(v["animated_background"]);self.auto.setChecked(v["autonomous"]);self.learn.setChecked(v["learn"]);self.motion.setValue(v["motion"]);self.speed.setValue(v["speed"]);self.density.setCurrentText(v["density"]);self.media_enabled.setChecked(v["background_enabled"]);self.fit.setCurrentText(v["background_fit"]);self.media_opacity.setValue(v["background_opacity"]);self.media_label.setText("Fondo importado · "+v["background_file"][-12:] if v["background_file"] else "Original");self.update_colors();self.lock=False
+        self.avatar_shape.setCurrentText(v["avatar_shape"]);self.theme.setCurrentText(v["theme"]);self.texture.setCurrentText(v["texture"]);self.font.setCurrentFont(QFont(v["font"]));self.font_size.setValue(v["font_size"]);self.glow.setValue(v["glow"]);self.background.setChecked(v["animated_background"]);self.auto.setChecked(v["autonomous"]);self.learn.setChecked(v["learn"]);self.motion.setValue(v["motion"]);self.speed.setValue(v["speed"]);self.density.setCurrentText(v["density"]);self.media_enabled.setChecked(v["background_enabled"]);self.fit.setCurrentText(v["background_fit"]);self.media_opacity.setValue(v["background_opacity"]);self.media_label.setText("Fondo importado · "+v["background_file"][-12:] if v["background_file"] else "Original");self.update_colors();self.lock=False
     def update_colors(self):
         for k,b in self.color_buttons.items():
             c=palette(self.value)[k];b.setText(c);b.setStyleSheet("border:2px solid "+c+";")
@@ -204,7 +207,7 @@ class Appearance(QWidget):
         self.value["theme"]=name;self.value["colors"]={};self.changed()
     def changed(self,*args):
         if self.lock:return
-        self.value=normalize({**self.value,"theme":self.theme.currentText(),"texture":self.texture.currentText(),"font":self.font.currentFont().family(),"font_size":self.font_size.value(),"glow":self.glow.value(),"animated_background":self.background.isChecked(),"autonomous":self.auto.isChecked(),"learn":self.learn.isChecked(),"motion":self.motion.value(),"speed":self.speed.value(),"density":self.density.currentText(),"background_enabled":self.media_enabled.isChecked(),"background_fit":self.fit.currentText(),"background_opacity":self.media_opacity.value()})
+        self.value=normalize({**self.value,"avatar_shape":self.avatar_shape.currentText(),"theme":self.theme.currentText(),"texture":self.texture.currentText(),"font":self.font.currentFont().family(),"font_size":self.font_size.value(),"glow":self.glow.value(),"animated_background":self.background.isChecked(),"autonomous":self.auto.isChecked(),"learn":self.learn.isChecked(),"motion":self.motion.value(),"speed":self.speed.value(),"density":self.density.currentText(),"background_enabled":self.media_enabled.isChecked(),"background_fit":self.fit.currentText(),"background_opacity":self.media_opacity.value()})
         self.update_colors();self.window.options["studio"]=self.value;self.window.apply_appearance()
         if self.window.studio_surface.media_error:self.media_label.setText(self.window.studio_surface.media_error)
     def reset(self):self.value=normalize({});self.load_controls();self.changed()
@@ -239,9 +242,9 @@ def install_shell(window,base,layout,title):
     window.page_title=QLabel();window.page_title.setObjectName("studioPage");brand.addWidget(window.page_title,1);window.account_label.setProperty("statusChip",True);brand.addWidget(window.account_label)
     body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setMinimumWidth(200);rail.setMaximumWidth(245);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]
-    icons={"Inicio":"⌂","Mercado":"▥","Operaciones":"⇄","Cuenta MT5":"▤","Fuentes y liquidez":"≋","Investigación":"◎","Chat":"▣","IA y voz":"◉","Ajustes":"⚙","Informes":"▧","Rendimiento":"↗","Registros":"≡","Sistema y privacidad":"◇","Apariencia":"✦"}
+
     for i in range(window.tabs.count()):
-        label=window.tabs.tabText(i);b=QPushButton(icons.get(label,"•")+"   "+label);b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
+        label=window.tabs.tabText(i);b=QPushButton(label);b.setIcon(navigation_icon(label,palette(window.options.get("studio",{}))["accent"]));b.setIconSize(QSize(21,21));b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
     group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();nav.addWidget(QLabel("REAL / DEMO\nAutorización por cuenta"));nav.addWidget(window.connection_badge);nav.addWidget(window.internet_badge);body.addWidget(window.tabs,1)
     def selected(i):
         if i<0:return
@@ -272,3 +275,4 @@ def compact_fields(layout):
         if isinstance(a,QLabel) and isinstance(b,(QComboBox,QLineEdit,QDoubleSpinBox,QSpinBox,QFontComboBox)):pairs.append((a,b))
     for a,b in pairs:
         at=layout.indexOf(a);layout.removeWidget(a);layout.removeWidget(b);row=QHBoxLayout();a.setWordWrap(True);row.addWidget(a,2);row.addWidget(b,3);layout.insertLayout(at,row)
+

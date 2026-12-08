@@ -1,6 +1,6 @@
 """Download pinned upstream model/runtime artifacts during Windows build."""
 from pathlib import Path
-import hashlib, urllib.request, zipfile, shutil
+import hashlib, urllib.request, zipfile, shutil, tempfile, os
 ROOT=Path("dist/AKIRA/components")
 GGUF="qwen2.5-1.5b-instruct-q4_k_m.gguf"
 REPO="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
@@ -14,15 +14,36 @@ ASSETS={
 "vulkan":("llama-b10896-bin-win-vulkan-x64.zip","0ca7f1ae2edd1d4a822789f70148a167a02de393005a8f034a76c799592de92d"),
 }
 def get(url,path,sha,max_size):
+    path=Path(path)
     path.parent.mkdir(parents=True,exist_ok=True)
+    def verified(candidate):
+        if not candidate.is_file() or candidate.stat().st_size>max_size:return False
+        with candidate.open("rb") as stream:return hashlib.file_digest(stream,"sha256").hexdigest()==sha
+    if verified(path):return "verified-local"
+    cache_root=os.environ.get("AKIRA_COMPONENT_CACHE")
+    cached=Path(cache_root)/sha if cache_root else None
+    if cached is not None and verified(cached):
+        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as out:staged=Path(out.name)
+        try:shutil.copyfile(cached,staged);os.replace(staged,path)
+        finally:staged.unlink(missing_ok=True)
+        return "verified-cache"
     h=hashlib.sha256();n=0
-    with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"AKIRA-build"}),timeout=120) as r,path.open("wb") as f:
-        while b:=r.read(1024*1024):
-            n+=len(b)
-            if n>max_size:raise RuntimeError("Artifact too large")
-            h.update(b);f.write(b)
-    if h.hexdigest()!=sha:
-        path.unlink(missing_ok=True);raise RuntimeError("Digest mismatch: "+str(path))
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as out:staged=Path(out.name)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"AKIRA-build"}),timeout=120) as r,staged.open("wb") as f:
+            while b:=r.read(1024*1024):
+                n+=len(b)
+                if n>max_size:raise RuntimeError("Artifact too large")
+                h.update(b);f.write(b)
+        if h.hexdigest()!=sha:raise RuntimeError("Digest mismatch: "+str(path))
+        os.replace(staged,path)
+    finally:staged.unlink(missing_ok=True)
+    if cached is not None:
+        cached.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=cached.parent,delete=False) as out:staged=Path(out.name)
+        try:shutil.copyfile(path,staged);os.replace(staged,cached)
+        finally:staged.unlink(missing_ok=True)
+    return "downloaded"
 def unpack(z,d):
     d.mkdir(parents=True,exist_ok=True)
     with zipfile.ZipFile(z) as f:
@@ -56,3 +77,4 @@ def main():
     # Preserve original notices; source links for independently distributed components.
     (ROOT/"THIRD_PARTY.txt").write_text("Qwen2.5-1.5B-Instruct-GGUF: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF\nllama.cpp b10896 MIT: https://github.com/ggml-org/llama.cpp/tree/b10896\nGemma 4 E2B IT: Google DeepMind, Apache-2.0; quantized by Unsloth; pinned GGUF SHA256 740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8. See https://huggingface.co/google/gemma-4-E2B-it and https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF.\\nSHA256 from Hugging Face file metadata and GitHub attestation 46612806.\n",encoding="utf-8")
 if __name__=="__main__":main()
+
