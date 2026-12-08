@@ -914,6 +914,7 @@ class Window(QMainWindow):
             ind=extra(bars,data.get("frame",p.frame),now)
             choices,diagnostic=([],{"code":"PAUSED"}) if self.core.snapshot()["paused"] else multi_ranked(s,p,rev,self.snapshot.get("symbols",{}).get(s,{}),now)
             prop=choices[0].proposal if choices else None
+            if hasattr(self,'reference_controller'):self.reference_controller.market(data,ind,diagnostic)
             self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"calidad_heuristica":[{"propuesta":vars(x.proposal),"puntuacion":x.score,"evidencia":x.evidence} for x in choices],"diagnostico":diagnostic,"estado":"Puntuación heurística, no probabilidad; sin aprobación ni envío"}))
         except Exception as e:self.analysis.setPlainText(str(e))
     def toggle_auto(self,enabled):
@@ -1499,7 +1500,11 @@ class Window(QMainWindow):
         if p:
             printer=QPrinter();printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat);printer.setOutputFileName(p)
             doc=QTextDocument();doc.setHtml("<h1>AKIRA "+VERSION+" · diagnóstico</h1><p>Evaluación, no resultados financieros reales.</p><pre>"+html.escape(dump(redact(self.store.history()) if self.privacy.isChecked() else self.store.history()))+"</pre>");doc.print_(printer)
+    def showEvent(self,e):
+        super().showEvent(e)
+        if hasattr(self,'reference_controller'):self.reference_controller.timer.start()
     def closeEvent(self,e):
+        self.reference_controller.timer.stop()
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.end_call();self.stop_voice();self.tray.show();self.hide();e.ignore()
         else:
@@ -1573,6 +1578,11 @@ def main():
                 for cell in grid.cells:assert cell.geometry().width()>0
                 if "--capture-ui" in sys.argv:
                     assert w.grab().save(str(target/f"inicio-{width}.png"))
+            if '--capture-ui' in sys.argv:
+                from tools.visual_fixture import apply as visual_fixture
+                w.reference_controller.timer.stop();visual_fixture(w)
+                for index,name in ((0,'fixture-inicio'),(1,'fixture-mercado'),(9,'fixture-informes'),(10,'fixture-rendimiento')):
+                    w.tabs.setCurrentIndex(index);w.page_subtitle.setText('VALIDACIÓN VISUAL · DATOS SIMULADOS · SIN CONEXIÓN NI ÓRDENES');app.processEvents();assert w.grab().save(str(target/(name+'.png')))
             w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"

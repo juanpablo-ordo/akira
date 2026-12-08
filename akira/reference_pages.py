@@ -102,6 +102,14 @@ class ReferenceController:
     def __init__(self,window):
         self.w=window;self.last_financial=None;self.timer=QTimer(window);self.timer.setInterval(1000);self.timer.timeout.connect(self.tick)
         self.account_values={};self.source_values={};self.report_values={};self.performance_values={};self.plots=[]
+    def market(self,data,ind,diagnostic):
+        if not hasattr(self,'market_detail'):return
+        def number(key):
+            v=ind.get(key);return f'{v:,.2f}' if isinstance(v,(float,int)) else '—'
+        a,b=ind.get('ema21'),ind.get('ema50')
+        bias='Alcista' if a is not None and b is not None and a>b else 'Bajista' if a is not None and b is not None and a<b else 'Sin dirección'
+        values={'trend':bias+' · '+data.get('frame',''),'rsi':number('rsi14'),'atr':number('atr14'),'volume':number('volume_ratio')+' ×','support':number('support20'),'resistance':number('resistance20'),'vwap':number('vwap20'),'adx':number('adx14_simple')}
+        for key,label in self.market_detail.items():label.setText(values.get(key,'—'))
     def tick(self):
         w=self.w;s=w.snapshot;hidden=w.hide_amounts.isChecked();now=time.time()
         if hasattr(self,'voice_status'):self.voice_status.setText(w.chat_status.text())
@@ -137,7 +145,9 @@ class ReferenceController:
                             if item.get('url'):entry+='\n'+item['url']
                             (calendar if 'calendar' in name.casefold() else news).append(name+' · '+entry)
                     elif isinstance(data,dict):macro.append(name+'\n'+'\n'.join(str(k)+': '+str(v) for k,v in data.items() if k!='grid'))
-                for widget,content,empty in ((self.headlines,news,'Sin titulares verificados. Actualiza fuentes.'),(self.calendar,calendar,'Sin calendario disponible.'),(self.macro,macro,'Sin observaciones macro disponibles.')):widget.setPlainText('\n\n'.join(content) or empty)
+                for widget,content,empty in ((self.headlines,news,'Sin titulares verificados. Actualiza fuentes.'),(self.calendar,calendar,'Sin calendario disponible.'),(self.macro,macro,'Sin observaciones macro disponibles.')):
+                    text='\n\n'.join(content) or empty
+                    if widget.toPlainText()!=text:widget.setPlainText(text)
         if w.financial is not self.last_financial or hidden!=getattr(self,'last_hidden',None):
             self.last_financial=w.financial;self.last_hidden=hidden;data=w.financial or {};summary=data.get('summary',{});currency=data.get('currency','')
             for group in (self.report_values,self.performance_values):
@@ -151,6 +161,14 @@ class ReferenceController:
 
 def install_pages(w):
     w._reference_original=[];c=ReferenceController(w);w.reference_controller=c
+    # Readable technical summary above the full diagnostic, using identical indicators.
+    context_card=w.analysis.parentWidget();context_box=context_card.layout();context_box.removeWidget(w.analysis);market_tabs=QTabWidget();context_box.addWidget(market_tabs,1)
+    summary=QWidget();box=QVBoxLayout(summary);c.market_detail={}
+    for name,entries in (('Análisis del mercado',[('trend','Medias EMA 21 / 50'),('rsi','RSI 14'),('atr','Volatilidad ATR 14'),('volume','Volumen relativo')]),('Confluencias',[('support','Soporte reciente'),('resistance','Resistencia reciente'),('vwap','VWAP 20'),('adx','Fuerza ADX')])):
+        panel,inner=card(name);box.addWidget(panel);form=QFormLayout();inner.addLayout(form)
+        for key,text in entries:
+            value=QLabel('Esperando datos');value.setWordWrap(True);form.addRow(text,value);c.market_detail[key]=value
+    box.addStretch();market_tabs.addTab(scroll_page(summary),'Resumen');market_tabs.addTab(w.analysis,'Detalle')
     # Positions and orders live in Operations. Account remains a connection dashboard.
     old_ops=w.tabs.widget(2);old_account=page_widget(w,3);account_buttons=actions_from(old_account)
     ops=QWidget();outer=QVBoxLayout(ops);tabs=QTabWidget();outer.addWidget(tabs,1)

@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from PySide6.QtCore import Qt,QSize,QTimer,QPointF
 from PySide6.QtGui import QPainter,QPen,QColor,QPainterPath
-from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy
+from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy,QGridLayout,QStyledItemDelegate,QStyleOptionViewItem
 from .studio_icons import icon
 
 
@@ -25,6 +25,28 @@ class VoiceWave(QWidget):
             x=self.width()*(i+1)/40;envelope=math.sin(math.pi*(i+1)/40)**2
             height=2+envelope*(3+level*34)*(0.4+0.6*abs(math.sin(i*1.8+self.brain.motion.phase*4)))
             p.drawLine(QPointF(x,24-height/2),QPointF(x,24+height/2))
+
+
+class MarketToolbar(QWidget):
+    def __init__(self,groups):
+        super().__init__();self.groups=groups;self.grid=QGridLayout(self);self.grid.setContentsMargins(0,0,0,0);self.grid.setSpacing(8);self.wide=None
+    def resizeEvent(self,event):
+        super().resizeEvent(event);wide=self.width()>=1020
+        if wide==self.wide:return
+        self.wide=wide
+        for group in self.groups:self.grid.removeWidget(group)
+        for i,group in enumerate(self.groups):
+            if wide:self.grid.addWidget(group,0,i)
+            elif i==2:self.grid.addWidget(group,1,0,1,3)
+            else:self.grid.addWidget(group,0,i if i<2 else 2)
+        for i,stretch in enumerate((2,4,6,1) if wide else (2,4,1,0)):self.grid.setColumnStretch(i,stretch)
+
+
+class ActivityDelegate(QStyledItemDelegate):
+    def paint(self,painter,option,index):
+        local=QStyleOptionViewItem(option);local.rect.adjust(13,0,0,0);super().paint(painter,local,index)
+        kind=index.siblingAtColumn(1).data();color={'Fuentes':'#30e6a8','Inteligencia':'#d87bff','Ejecución':'#ffd34f','Diagnóstico':'#fa7f88'}.get(kind,'#23ddf4')
+        painter.save();painter.setRenderHint(QPainter.RenderHint.Antialiasing);painter.setPen(Qt.PenStyle.NoPen);painter.setBrush(QColor(color));painter.drawEllipse(QPointF(option.rect.left()+6,option.rect.center().y()),3.5,3.5);painter.restore()
 
 
 def apply_reference_layout(window):
@@ -69,17 +91,26 @@ def apply_reference_layout(window):
     window.home_activity.horizontalHeader().hide()
     window.home_activity.verticalHeader().setDefaultSectionSize(28)
     window.home_activity.setColumnHidden(1,True)
-    # Move indicator selectors to their own row so they remain readable at 900 px.
-    # The chart card is in a horizontal layout; locate the toolbar through its page.
+    window.home_activity.setItemDelegateForColumn(0,ActivityDelegate(window.home_activity))
+    # Compact reference toolbar, with a second line only on narrower windows.
     page=window.tabs.widget(1).widget()
     toolbar=page.layout().itemAt(0).widget();tools=toolbar.layout();top=tools.itemAt(1).layout()
     modes={'Precio','RSI','MACD','ATR','ADX','Vol. rel.','Volumen'}
-    second=QHBoxLayout();second.addWidget(QLabel('Modo de gráfico'))
-    moved=[]
+    frame_buttons=[];mode_buttons=[];design=[]
     for i in range(top.count()):
         widget=top.itemAt(i).widget()
-        if isinstance(widget,QPushButton) and widget.text() in modes:moved.append(widget)
-    for widget in moved:
-        top.removeWidget(widget);second.addWidget(widget);widget.setProperty('chartMode',True)
-    second.addStretch();tools.addLayout(second)
+        if not isinstance(widget,QPushButton):continue
+        if widget.text() in modes:mode_buttons.append(widget);widget.setProperty('chartMode',True)
+        elif widget.text() in ('Perfil','M15','M30','H1','H4'):frame_buttons.append(widget)
+        else:design.append(widget)
+    groups=[]
+    for name,widgets in (('Instrumento',[window.symbol]),('Temporalidad',frame_buttons),('Modo de gráfico',mode_buttons),('Diseño',design)):
+        group=QWidget();box=QVBoxLayout(group);box.setContentsMargins(0,0,0,0);box.setSpacing(3);box.addWidget(QLabel(name));row=QHBoxLayout();row.setSpacing(3);box.addLayout(row)
+        for widget in widgets:
+            top.removeWidget(widget);row.addWidget(widget)
+            if isinstance(widget,QPushButton):widget.setStyleSheet('padding:4px 7px;')
+        groups.append(group)
+    heading=tools.itemAt(0).widget()
+    if heading:heading.hide()
+    tools.addWidget(MarketToolbar(groups))
 

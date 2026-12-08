@@ -31,6 +31,7 @@ def check(window_class,app):
             assert 'Fuentes consultadas:' in third or 'sin resultados verificables' in third,third
             result['internet_status']='CURRENT_HEADLINES' if 'Fuentes consultadas:' in third else 'DEGRADED_EXPLICIT'
             result['internet_reply']=third[-900:]
+            assert result['internet_status']=='CURRENT_HEADLINES','Live-source check failed: '+third
             assert not w.demo.armed and not w.auto.enabled and not w.snapshot
             result['status']='GUI_ASSISTANT_OK';result['seconds']=round(time.monotonic()-started,2)
             if '--check-report' in sys.argv:Path(sys.argv[sys.argv.index('--check-report')+1]).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')

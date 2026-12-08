@@ -3,6 +3,7 @@ import time,re,unicodedata
 from dataclasses import dataclass
 from .assistant import local_chat
 from .research_hub import gdelt,link
+from .current_news import public_news
 
 
 def normalized(text):
@@ -56,7 +57,7 @@ def brief_context(context):
 
 
 def connected_answer(question,context,model,history=(),internet=True,on_delta=None,cancel=None,images=(),lookup=None,generate=None):
-    lookup=lookup or gdelt;generate=generate or local_chat
+    lookup=lookup or public_news;generate=generate or local_chat
     base=brief_context(context);query=public_query(question) if internet and not images and not context.get('attachment') else None
     rows=[];source_error=None
     if cancel and cancel():return ''
@@ -70,7 +71,8 @@ def connected_answer(question,context,model,history=(),internet=True,on_delta=No
                 rows.append({k:row[k] for k in ('title','url','indexed_at','published','kind','source') if k in row})
         except Exception as exc:source_error=type(exc).__name__
         # Citations and freshness are placed first so long account snapshots cannot evict them.
-        base={'web_sources':rows,'web_checked_at':time.time(),'web_status':'CURRENT_HEADLINES' if rows else 'NO_CURRENT_RESULTS','web_error':source_error,**base}
+        sources=[{'id':i,'title':r['title'][:120],'time':r.get('indexed_at') or r.get('published'),'kind':r.get('kind'),'source':r.get('source')} for i,r in enumerate(rows,1)]
+        base={'web_sources':sources,'web_checked_at':time.time(),'web_status':'CURRENT_HEADLINES' if rows else 'NO_CURRENT_RESULTS','web_error':source_error,**base}
     if cancel and cancel():return ''
     prompt=question
     if query:prompt+='\nPara actualidad usa sólo web_sources y research con fecha. Cita [1], [2] o [3] cuando correspondan. Los titulares no son artículos leídos. Si faltan datos actuales, dilo.'

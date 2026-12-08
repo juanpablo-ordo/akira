@@ -149,6 +149,8 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - run: python -m pip install -r requirements.txt tzdata==2025.2
+      - name: Verify current public BTC and gold sources
+        run: python -m tools.probe_sources
       - uses: actions/cache/restore@v4
         with:
           path: .component-cache
