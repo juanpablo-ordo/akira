@@ -213,8 +213,9 @@ class Window(QMainWindow):
         self.home_alerts=QLabel("Sin alertas registradas");self.home_alerts.setWordWrap(True);actions_box.addWidget(QLabel("Alertas y notificaciones"));actions_box.addWidget(self.home_alerts);actions_box.addStretch()
         r=QHBoxLayout();l.addLayout(r,1);self.home_prices={};self.home_charts={}
         for symbol in SYMBOLS:
-            w,box=card(symbol+" · MT5");r.addWidget(w,1);value=QLabel("Sin cotización");value.setProperty("metric",True);box.addWidget(value);self.home_prices[symbol]=value
-            chart=Sparkline();box.addWidget(chart,1);self.home_charts[symbol]=chart
+            w,box=card();r.addWidget(w,1);heading=QHBoxLayout();box.addLayout(heading);symbol_icon=QLabel();symbol_icon.setPixmap(navigation_icon(symbol,"#f7931a" if symbol=="BTCUSDm" else "#ffd34f").pixmap(30,30));heading.addWidget(symbol_icon);symbol_name=QLabel(symbol+" · MT5");symbol_name.setProperty("sectionTitle",True);heading.addWidget(symbol_name,1)
+            price_row=QHBoxLayout();box.addLayout(price_row);value=QLabel("Sin cotización");value.setProperty("metric",True);value.setWordWrap(True);price_row.addWidget(value,1);self.home_prices[symbol]=value
+            chart=Sparkline();price_row.addWidget(chart,2);self.home_charts[symbol]=chart
         self.home_markets=QPlainTextEdit();self.home_markets.setReadOnly(True);self.home_markets.setMaximumHeight(100);self.home_markets.hide()
         self.tabs.addTab(scroll_page(a),"Inicio")
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
@@ -330,8 +331,8 @@ class Window(QMainWindow):
         self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN","AUTO"]);self.lang.setCurrentText(self.options.get("voice_language","es-ES"));l.addWidget(QLabel("Idioma de reconocimiento"));l.addWidget(self.lang)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
         self.duplex_switch=QCheckBox("Llamada simultánea Azure con auriculares (experimental, sin cancelación de eco)");l.addWidget(self.duplex_switch)
-        self.mic_id=DevicePicker("input",self.options.get("mic_id",""));self.mic_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Micrófono Azure"));l.addWidget(self.mic_id)
-        self.speaker_id=DevicePicker("output",self.options.get("speaker_id",""));self.speaker_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Altavoz Azure"));l.addWidget(self.speaker_id)
+        self.mic_id=DevicePicker("input",self.options.get("mic_id",""));self.mic_id.setPlaceholderText("Dispositivo de entrada detectado");l.addWidget(QLabel("Micrófono"));l.addWidget(self.mic_id)
+        self.speaker_id=DevicePicker("output",self.options.get("speaker_id",""));self.speaker_id.setPlaceholderText("Dispositivo de salida detectado");l.addWidget(QLabel("Altavoz"));l.addWidget(self.speaker_id)
         b=QPushButton("Listar dispositivos y probar micrófono");b.clicked.connect(self.audio_test);l.addWidget(b)
         self.speech_voice=QComboBox();l.addWidget(QLabel("Voz neuronal"));l.addWidget(self.speech_voice)
         b=QPushButton("Comprobar voces y reconocimiento de Windows");b.clicked.connect(self.check_native_audio);l.addWidget(b)
@@ -555,7 +556,8 @@ class Window(QMainWindow):
         except OSError:self.exiting=False;self.status.setText("No se pudo abrir el desinstalador.")
     def check_native_audio(self):
         def done(r):
-            self.hardware_text.setPlainText(dump(r));self.partial_label.setText("Windows: "+str(len(r.get("recognizers",[])))+" reconocedores y "+str(len(r.get("voices",[])))+" voces instaladas. Revisa el detalle en Motor neuronal.")
+            from akira.whisper_local import available
+            r={**r,"local_recognizer_included":available()};self.hardware_text.setPlainText(dump(r));self.partial_label.setText(("Reconocimiento local incluido. " if r["local_recognizer_included"] else "Reconocimiento Windows: "+str(len(r.get("recognizers",[])))+". ")+str(len(r.get("voices",[])))+" voces Windows instaladas. Detalles en Motor neuronal.")
         self.submit("audio-check",self.voice.devices,done)
     def test_voice(self):
         if "voice" in self.jobs or "call" in self.jobs:return
@@ -700,6 +702,8 @@ class Window(QMainWindow):
             b.set_shape(pref["avatar_shape"]);b.set_fps(fps);b.configure(pref["autonomous"],pref["learn"],pref["motion"]/100,pref["speed"]/100,pref["glow"]/100,c["accent"],c["secondary"])
         self.studio_surface.apply(pref);self.setStyleSheet(studio_style(pref))
         for i,button in enumerate(self.nav_buttons):button.setIcon(navigation_icon(self.tabs.tabText(i),c["accent"]))
+        for label in self.findChildren(QLabel):
+            if label.property("studioIcon"):label.setPixmap(navigation_icon(label.property("studioIcon"),c["accent"]).pixmap(28,28))
         for chart in [self.chart,*self.home_charts.values(),self.detached_chart]:
             if chart is not None:chart.set_palette(c)
         if save:self.save()
@@ -717,7 +721,7 @@ class Window(QMainWindow):
         if not ok:return
         again,ok=QInputDialog.getText(self,"PIN local","Repetir PIN:",QLineEdit.EchoMode.Password)
         if not ok or new!=again:return
-        try:self.options["pin"]=pin_hash(new);self.save();self.status.setText("PIN de apertura configurado; no cifra archivos.")
+        try:self.options["pin"]=pin_hash(new);self.hide_amounts.setChecked(True);self.save();self.status.setText("PIN de apertura y revelado de importes configurado; no cifra archivos.")
         except ValueError as e:self.status.setText(str(e))
     def remove_pin(self):
         if not self.options.get("pin"):return
@@ -828,6 +832,11 @@ class Window(QMainWindow):
                     self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s,experience=exp,experience_filter=use_filter,trace=self.market_activity.emit),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
     def toggle_amounts(self,*args):
+        if not self.hide_amounts.isChecked() and self.options.get("pin"):
+            value,accepted=QInputDialog.getText(self,"Mostrar importes","PIN para mostrar los importes de Inicio y Cuenta:",QLineEdit.EchoMode.Password)
+            if not accepted or not verify_pin(value,self.options["pin"]):
+                self.hide_amounts.blockSignals(True);self.hide_amounts.setChecked(True);self.hide_amounts.blockSignals(False)
+                self.status.setText("Importes protegidos; PIN no confirmado.")
         self.render_account();self.save()
     def render_account(self):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
@@ -1287,8 +1296,10 @@ class Window(QMainWindow):
         if self.neural_switch.isChecked() and (not credential("AKIRA_AZURE_SPEECH_KEY","") or not credential("AKIRA_AZURE_SPEECH_REGION","")):
             self.partial_label.setText("Azure requiere clave y región. Configúralas en Sistema y privacidad o desactiva voz Azure para usar Windows.");return False
         if self.lang.currentText()=="AUTO" and not self.neural_switch.isChecked():
-            self.partial_label.setText("AUTO requiere voz neuronal Azure; elige idioma manual para Windows.");return False
-        self.speech.input_id=self.mic_id.text().strip();self.speech.output_id=self.speaker_id.text().strip();self.save();return True
+            self.partial_label.setText("Elige un idioma para mantener reconocimiento y voz local coherentes.");return False
+        try:self.mic_id.device();self.speaker_id.device()
+        except RuntimeError as exc:self.partial_label.setText(str(exc));return False
+        self.speech.input_id=self.voice.input_id=self.mic_id.text().strip();self.speech.output_id=self.voice.output_id=self.speaker_id.text().strip();self.voice.on_level=self.audio_level.emit;self.save();return True
     def refresh_voices(self):
         self.speech_voice.clear();self.speech_voice.addItems(VOICES.get(self.lang.currentText(),[]))
     def interrupt_audio(self):
@@ -1319,11 +1330,11 @@ class Window(QMainWindow):
         neural=self.neural_switch.isChecked();duplex=self.duplex_switch.isChecked()
         if duplex and (not neural or self.lang.currentText()=="AUTO"):
             self.partial_label.setText("Modo simultáneo requiere Azure e idioma fijo.");return
-        notice=("¿Activar escucha continua y voz simultánea? Confirma que utilizas auriculares. Sin cancelación de eco. " if duplex else "¿Activar micrófono para llamada por turnos? ")+("Audio y texto se enviarán a Azure Speech." if neural else "Se utiliza reconocimiento local de Windows.")+" Puedes detenerla en cualquier momento."
+        notice=("¿Activar escucha continua y voz simultánea? Confirma que utilizas auriculares. Sin cancelación de eco. " if duplex else "¿Activar micrófono para llamada por turnos? ")+("Audio y texto se enviarán a Azure Speech." if neural else "Se utiliza reconocimiento local; el audio temporal se elimina al terminar cada turno.")+" Puedes detenerla en cualquier momento."
         if QMessageBox.question(self,"Micrófono",notice)!=QMessageBox.StandardButton.Yes:return
         model=self.model.text();language=self.lang.currentText();voice=self.speech_voice.currentText();rate=self.speech_rate.value();session=self.conversations.id
-        listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang}))
-        speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"language":lang,"rate":int(rate/2)}))
+        listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang},cancel=call.cancel))
+        speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"language":lang,"rate":int(rate/2)},cancel=call.cancel))
         context=self.assistant_context()
         answer=lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) or personal_intent(q) else local_chat(q,context,model,h))
         def stream_answer(q,h,delta,cancel):
@@ -1334,8 +1345,10 @@ class Window(QMainWindow):
         call=self.call
         def run_call():
             if not neural:
-                installed=self.voice.devices();family=language.split("-")[0].lower()
-                if not any(str(x.get("language","")).lower().split("-")[0]==family for x in installed.get("recognizers",[])):raise RuntimeError("No hay reconocedor de Windows para el idioma seleccionado")
+                from akira.whisper_local import available
+                if not available():
+                    installed=self.voice.devices();family=language.split("-")[0].lower()
+                    if not any(str(x.get("language","")).lower().split("-")[0]==family for x in installed.get("recognizers",[])):raise RuntimeError("Falta el reconocedor local incluido; repara AKIRA o instala reconocimiento Windows")
             return call.run(language,self.call_state.emit,lambda q,a:self.call_turn.emit(session,q,a))
         self.submit("call",run_call,lambda text:self.call_label.setText(text))
     def end_call(self):
@@ -1440,6 +1453,9 @@ class Window(QMainWindow):
 
 def main():
     app=QApplication(sys.argv);install_brand(app)
+    if "--self-check-voice" in sys.argv:
+        from akira.voice_selfcheck import check
+        print(dump(check()));return 0
     if "--self-check-model" in sys.argv:
         root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
         exe=next((root/"cpu").rglob("llama-server.exe"));rt=LocalModel()
@@ -1462,7 +1478,14 @@ def main():
                 w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
                 if "--capture-ui" in sys.argv:
                     target=Path(sys.argv[sys.argv.index("--capture-ui")+1]);target.mkdir(parents=True,exist_ok=True);assert w.grab().save(str(target/f"{i+1:02d}.png"))
-            w.hide_amounts.setChecked(True);assert w.home_metrics["balance"].text()=="••••";w.hide_amounts.setChecked(False);w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
+            w.hide_amounts.setChecked(True);assert w.home_metrics["balance"].text()=="••••";w.hide_amounts.setChecked(False)
+            from unittest.mock import patch
+            w.options["pin"]=pin_hash("123456");w.hide_amounts.setChecked(True)
+            with patch.object(QInputDialog,'getText',return_value=("000000",True)):w.hide_amounts.setChecked(False)
+            assert w.hide_amounts.isChecked() and w.home_metrics["balance"].text()=="••••"
+            with patch.object(QInputDialog,'getText',return_value=("123456",True)):w.hide_amounts.setChecked(False)
+            assert not w.hide_amounts.isChecked();w.options.pop("pin",None)
+            w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
             for shape in ("Samoyedo","Cerebro"):
                 w.appearance.avatar_shape.setCurrentText(shape);app.processEvents()
                 assert w.home_brain.avatar_shape==shape and w.brain.avatar_shape==shape

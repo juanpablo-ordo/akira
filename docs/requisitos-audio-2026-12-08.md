@@ -32,4 +32,8 @@ Se procesaron las tres grabaciones completas con transcripción local automátic
 
 ## Estado de aplicación
 
-Se cambia el nombre visible del instalador, se añade el acceso directo, se configura instalador de un solo EXE y se usa selección nominal de dispositivos Qt. El modelo activo pasa a solo lectura. Pendientes de pruebas del paquete, audio físico, revisión comparativa visual, controles compactos del chat, privacidad por campo, voz natural y aceptación integral.
+Se cambia el nombre visible del instalador, se añade el acceso directo, se configura instalador de un solo EXE y se usa selección nominal de dispositivos Qt. El modelo activo pasa a solo lectura. El chat usa controles compactos con iconos y X junto al adjunto. Fuente y renderizado de estos cambios aprobaron CI; Qwen/Gemma incluidos respondieron en generación real y el EXE pasó self-check.
+
+La ampliación siguiente incorpora Whisper local con modelo verificado, captura y reproducción Qt por endpoint, RMS, rechazo de silencio, cancelación y limpieza temporal. La ruta sintética TTS a reconocimiento aprobó localmente sin usar hardware. El PIN protege revelar importes y el self-check incluye aceptación/rechazo. Se añaden iconos de métricas, BTC y oro. Esta ampliación requiere la siguiente CI y empaquetado: no confundir código nuevo con prueba instalada.
+
+Pendientes de instalación del paquete, audio físico, revisión comparativa visual, privacidad integral de campos, voz natural y aceptación integral. La voz local de salida sigue usando voces Windows; Azure neuronal es opcional. No se garantiza acierto financiero.

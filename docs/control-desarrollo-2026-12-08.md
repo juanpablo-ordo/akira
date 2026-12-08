@@ -10,7 +10,7 @@ Base exacta: `8f7ea87ed26625565e3dbdde36c7589d269da63a`, rama `akira-0.5.2-clean
 - P/L del día según la zona horaria elegida, incluyendo días de 25 horas. Intervalos exactos y rechazo de informe si cambia la cuenta durante la lectura. No cambia la zona horaria de límites de riesgo.
 - Aprendizaje usa el terminal MT5 seleccionado, comprueba identidad tras leer datos y excluye deals con volumen cero, negativo o no finito y riesgo original booleano. Las métricas rechazan resultados no finitos.
 - Componentes descargados de forma atómica, verificados por SHA256 y reutilizados desde caché por contenido. Fallos de descarga no sustituyen bytes existentes.
-- CI diferencia validación de fuente y construcción del instalador. Push ejecuta pruebas e interfaz; empaquetado requiere workflow_dispatch con build_installer. Documentación sola no compila. Caché de pip y componentes; ejecuciones de push anteriores cancelables.
+- CI diferencia validación de fuente y construcción del instalador. Push ejecuta pruebas e interfaz; empaquetado requiere workflow_dispatch con build_installer o un commit explícito [build-candidate]. Documentación sola no compila. Caché de pip y componentes; ejecuciones de push anteriores cancelables.
 
 ## Pruebas
 
@@ -22,13 +22,28 @@ El primer intento Windows detectó un fallo de arranque heredado: el bucle de et
 
 ## Bloqueos y trabajo pendiente
 
-- La descarga autorizada del video 01-20-50 falló por DNS. Los tres MP4 están identificados, pero su audio y revisión completa siguen pendientes. La matriz anterior solo cubre fotogramas. Se necesita la transcripción o acceso audiovisual operativo para cerrar requisitos verbales.
+- Se recuperaron los tres MP4 completos y se transcribieron localmente en español. Los requisitos verbales se consolidan en requisitos-audio-2026-12-08.md; los pasajes ambiguos requieren cotejo visual. Las transcripciones completas permanecen privadas.
 - PySide6 6.8.3 no pudo instalarse en el entorno local; Qt se comprobó en CI Windows. Las capturas no pudieron inspeccionarse aquí; comparación visual humana pendiente.
-- Faltan pruebas físicas de micrófono, salida audible, idiomas, latencia y dispositivos. En el modo nativo Windows los IDs de audio seleccionados todavía no gobiernan System.Speech; ese punto sigue abierto.
-- No se han ejecutado inferencia con GGUF real, MT5 demo físico, pruebas fuera de muestra nuevas, instalador, actualización, reparación, desinstalación y rollback de 0.5.8.
+- Faltan pruebas físicas de micrófono, salida audible, idiomas, latencia y dispositivos. Se añade captura y reproducción Qt por endpoint, con reconocimiento Whisper local incluido en la configuración nueva, para eliminar la dependencia del reconocedor Windows. El enrutamiento está implementado pero no certificado con hardware.
+- Qwen y Gemma incluidos superaron generación real por CPU en Windows en el commit 3c90698918f1a31f26de5c7ccde19cfe3beae9c5, run 48066562539: dos slots de Qwen con respuesta ordinaria en 6.48 s y Gemma en 5.11 s. Son tiempos del servidor CI, no del PC del usuario. El ejecutable empaquetado pasó self-check. El instalador se detuvo por compilador Inno antiguo; no cuenta como instalación aprobada.
+- Siguen pendientes MT5 demo físico, nuevas pruebas fuera de muestra, instalación de 0.5.8, actualización, reparación, desinstalación y rollback. El commit exacto de cada evidencia debe conservarse.
 - La conversación natural completa, todos los controles históricos, la fidelidad visual y las integraciones externas continúan abiertos según la puerta de liberación. WhatsApp no está implementado; móvil está aplazado.
 - No se modificaron señales ni parámetros para declarar un mayor acierto. Se exige evaluar neto, drawdown y muestra junto al porcentaje de aciertos; nueve ganancias de 0.10 y una pérdida de 4.78 siguen siendo una pérdida neta.
 
 ## Siguiente puerta
 
-Validar fuente y renderizado en Windows, revisar audio de los videos, terminar la matriz requisito–código–prueba y cerrar P0. Solo entonces construir y comprobar una candidata integral. Conservar cada caso sin evidencia como pendiente.
+Terminar la matriz requisito-código-prueba, comprobar instalador único y componentes instalados, revisar comparación visual y cerrar audio y P0. Conservar cada caso sin evidencia como pendiente. La candidata de empaquetado sirve para comprobar distribución y no acredita aceptación integral.
+
+## Segunda validación de Windows
+
+El commit a688d34c201a98d948028e2f9995a4cb7903204b aprobó 150 pruebas, importación nativa NumPy/MT5 y renderizado de 15 páginas en el run 48065830424. Incorpora controles compactos del chat, modelo activo de solo lectura, detección nominal de dispositivos y acceso directo AKIRA. La selección Qt prueba el micrófono elegido, pero no corrige por sí sola el enrutamiento nativo de System.Speech.
+
+La primera comprobación de versión usaba FileVersion del lanzador y rechazaba incorrectamente el compilador instalado. Se sustituye por compiler-probe.iss, una compilación sin salida que comprueba VER del motor con la función oficial EncodeVer. El servidor confirmó Inno reciente y el probe aprobó. Chocolatey 6.7.1 queda como alternativa si falta Inno. Se guarda la caché verificada antes de construir Inno para reutilizar modelos si falla un paso posterior. El instalador rechaza archivos BIN y exige el único AKIRA-0.5.8-Setup.exe. Su resultado permanece pendiente hasta finalizar la ejecución.
+
+## Audio local y privacidad
+
+Se añade Whisper small Q5_1 y runtime CPU b5907 con URL de revisión fija, SHA256, licencias y avisos. Captura mono PCM de 16 kHz acotada a 14 s, rechazo de silencio y clics breves, RMS y parada cooperativa. WAV, texto y diagnóstico temporales se eliminan al terminar el turno. El modelo se ejecuta en un proceso propio, con límite de 60 s y sin subir audio. Voz Windows puede generar WAV y reproducirlo por el altavoz seleccionado; Azure sigue siendo opt-in. La voz local de salida sigue dependiendo de las voces Windows instaladas: no se presenta como voz neuronal equivalente a ChatGPT.
+
+La prueba local produjo una frase sintética mediante System.Speech y la transcribió correctamente con Whisper, sin micrófono ni salida audible. Hay 159 pruebas offline aprobadas; silencio, clics, fin de turno, cancelación y fallo de decoder tienen regresiones. Se exige repetir la prueba sintética desde el instalador. Captura física, audición, idiomas y latencia siguen abiertos.
+
+El PIN también protege el revelado de importes de Inicio y Cuenta, y configurar uno activa su máscara. El self-check Qt incluye PIN incorrecto y correcto; pendiente de la siguiente CI. No cifra la base de datos ni cubre todos los textos o exportaciones. Se añaden iconos vectoriales de métricas, BTC y oro y disposición precio/gráfico junto a junto, con datos observados.

@@ -54,6 +54,7 @@ jobs:
         with:
           path: .component-cache
           key: ${{ runner.os }}-akira-components-${{ hashFiles('tools/fetch_components.py') }}
+          restore-keys: ${{ runner.os }}-akira-components-
       - name: Prepare single EXE compiler
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
@@ -74,7 +75,10 @@ jobs:
         run: python tools/fetch_components.py
       - name: Actual CPU generation smoke Qwen and Gemma
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
-        run: python -m tools.smoke_models
+        run: |
+          python -m tools.smoke_models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from akira.voice_selfcheck import check; print(check())"
       - uses: actions/cache/save@v4
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         with:
@@ -119,6 +123,8 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Installed self-check failed' }
           $p=Start-Process -FilePath (Join-Path $target 'AKIRA.exe') -ArgumentList '--self-check-model' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Installed Gemma conversation failed' }
+          $p=Start-Process -FilePath (Join-Path $target 'AKIRA.exe') -ArgumentList '--self-check-voice' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Installed local speech test failed' }
           Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))

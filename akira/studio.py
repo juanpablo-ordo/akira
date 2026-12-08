@@ -96,7 +96,7 @@ def card(title=""):
         label=QLabel(title);label.setProperty("sectionTitle",True);l.addWidget(label)
     return w,l
 def metric(title):
-    w,l=card();caption=QLabel(title);caption.setProperty("muted",True);value=QLabel("—");value.setProperty("metric",True);l.addWidget(caption);l.addWidget(value);return w,value
+    w,l=card();row=QHBoxLayout();l.addLayout(row);symbol=QLabel();symbol.setProperty("studioIcon",title);symbol.setPixmap(navigation_icon(title,ORIGINAL["accent"]).pixmap(28,28));row.addWidget(symbol);text=QVBoxLayout();row.addLayout(text,1);caption=QLabel(title);caption.setProperty("muted",True);caption.setWordWrap(True);value=QLabel("-");value.setProperty("metric",True);text.addWidget(caption);text.addWidget(value);return w,value
 def scroll_page(widget):
     s=QScrollArea();s.setWidgetResizable(True);s.setFrameShape(QFrame.Shape.NoFrame);s.setWidget(widget);return s
 def style(pref):

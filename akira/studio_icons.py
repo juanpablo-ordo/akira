@@ -5,6 +5,14 @@ from PySide6.QtGui import QPixmap,QIcon,QPainter,QColor
 from PySide6.QtSvg import QSvgRenderer
 
 PATHS={
+    "Balance":'<path d="M3 6h17v15H3ZM3 6V3h14v3M15 11h6v5h-6Z"/><circle cx="17" cy="13.5" r=".6"/>',
+    "Patrimonio":'<path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
+    "Flotante":'<path d="m2 20 6-10 5 5L22 3m-6 0h6v6"/>',
+    "P/L del día":'<rect x="3" y="5" width="18" height="17" rx="2"/><path d="M7 2v6M17 2v6M3 11h18M7 15h3M14 15h3M7 18h3"/>',
+    "Riesgo reservado / límite":'<path d="m12 2 9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6ZM12 6v12M9 15l3 3 3-3"/>',
+    "Ciclo de análisis":'<path d="M20 7A9 9 0 0 0 4 5L2 9m0-6v6h6M4 17a9 9 0 0 0 16 2l2-4m0 6v-6h-6"/>',
+    "BTCUSDm":'<circle cx="12" cy="12" r="10"/><path d="M9 5v14m3-14v14M7 7h7c5 0 5 5 0 5H8m6 0c6 0 6 5 0 5H7"/>',
+    "XAUUSDm":'<path d="m8 3-2 6h12l-2-6ZM3 13l-2 7h10l-2-7Zm12 0-2 7h10l-2-7Z"/>',
     "Enviar":'<path d="m2 3 20 9-20 9 4-9ZM6 12h16"/>',
     "Adjuntar":'<path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/>',
     "Cerrar":'<path d="m5 5 14 14M5 19 19 5"/>',
