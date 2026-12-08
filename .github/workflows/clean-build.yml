@@ -50,21 +50,21 @@ jobs:
           path: ui-validation/
           if-no-files-found: error
       - uses: actions/cache@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         with:
           path: .component-cache
           key: ${{ runner.os }}-akira-components-${{ hashFiles('tools/fetch_components.py') }}
       - name: Package candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --collect-all MetaTrader5 --collect-all numpy --icon akira/assets/akira.ico --add-data 'akira/assets;akira/assets' --name AKIRA app.py
       - name: Include pinned CPU/Vulkan runtimes and Qwen/Gemma models
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         run: python tools/fetch_components.py
       - name: Actual CPU generation smoke Qwen and Gemma
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         run: python -m tools.smoke_models
       - name: Include official public update trust if configured
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
         env:
           TRUST_JSON: ${{ vars.AKIRA_RELEASE_TRUST_JSON }}
@@ -74,23 +74,26 @@ jobs:
             [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist\AKIRA\release_trust.json'), $env:TRUST_JSON, [Text.UTF8Encoding]::new($false))
           }
       - name: Smoke test binary
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM='offscreen'
           $p=Start-Process -FilePath .\dist\AKIRA\AKIRA.exe -ArgumentList '--self-check' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Binary self-check failed: $($p.ExitCode)" }
       - name: Build independent preview installer
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
         run: |
           $iscc="${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup --version=6.7.4 -y --no-progress }
           if (!(Test-Path $iscc)) { throw 'Inno Setup missing' }
+          if ([version](Get-Item $iscc).VersionInfo.FileVersion -lt [version]'6.5.2') { throw 'Single EXE requires Inno Setup 6.5.2 or later' }
           & $iscc installer\akira.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Get-ChildItem output -Filter '*.bin') { throw 'Single EXE contract violated' }
+          if (!(Test-Path output/AKIRA-0.5.8-Setup.exe)) { throw 'Single installer missing' }
       - name: Install and test candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM='offscreen'
@@ -103,7 +106,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Installed Gemma conversation failed' }
           Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         with:
           name: AKIRA-0.5.8-ENGINEERING-PREVIEW-NOT-STABLE
           path: output/
