@@ -44,6 +44,7 @@ from akira.call import Call
 from akira.duplex_call import DuplexCall
 from akira.chart_series import series
 from akira.chart_labels import axis_label
+from akira.audio_devices import DevicePicker
 from akira.decision import ranked
 from akira.multi_frame import multi_ranked,data_for
 from akira.research_replay import stress
@@ -73,6 +74,11 @@ from akira.report_compare import snapshot as report_snapshot,compare as compare_
 from akira.desktop_packages import install_wheel
 from akira.article_text import read as read_article
 from akira.upgrade import backup as local_backup
+
+def chat_action(window,name,fn,key):
+    button=QPushButton();button.setIcon(navigation_icon(key,palette(window.options.get("studio",{}))["accent"]))
+    button.setToolTip(name);button.setAccessibleName(name);button.setFixedSize(42,38);button.clicked.connect(fn)
+    return button
 
 def dump(x):return readable(x)
 def section(layout,title,description=""):
@@ -182,7 +188,7 @@ class Window(QMainWindow):
         try:load_credentials(root)
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
         self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.agenda=Agenda(root);self.activity_rows=deque(maxlen=400);self.notice_rows=deque(maxlen=40);self.agenda_notified=set();self.day_scope=None;self.day_checked=0;self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
-        self.setWindowTitle("AKIRA "+VERSION+" | Studio Cleanroom");self.setWindowIcon(QApplication.instance().windowIcon());self.resize(1440,900);self.setMinimumSize(900,620);self.gestures=GestureLibrary(root)
+        self.setWindowTitle("AKIRA");self.setWindowIcon(QApplication.instance().windowIcon());self.resize(1440,900);self.setMinimumSize(900,620);self.gestures=GestureLibrary(root)
         base=Surface();self.studio_surface=base;base.set_media_root(self.store.root);self.setCentralWidget(base);layout=QVBoxLayout(base);layout.setContentsMargins(9,8,9,8);layout.setSpacing(7)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
         layout.addWidget(title);layout.addWidget(QLabel("MT5 • Detección automática DEMO / REAL · autorización por cuenta"))
@@ -290,18 +296,20 @@ class Window(QMainWindow):
         self.chat_status=QLabel("Preparando el motor local…");self.chat_status.setWordWrap(True);l.addWidget(self.chat_status)
         self.chat=ChatView();self.chat.setMinimumHeight(260);l.addWidget(self.chat,1)
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
-        self.attachment_label=QLabel("Sin adjunto");l.addWidget(self.attachment_label)
+        self.attachment_label=QLabel("Sin adjunto");attachment_row=QHBoxLayout();l.addLayout(attachment_row);attachment_row.addWidget(self.attachment_label,1)
+        self.attachment_remove=chat_action(self,"Quitar adjunto",self.clear_attachment,"Cerrar");self.attachment_remove.hide();attachment_row.addWidget(self.attachment_remove)
         r=QHBoxLayout();l.addLayout(r)
-        for name,fn in (("Adjuntar documento",self.attach_document),("Adjuntar imagen / video",self.attach_media),("Quitar adjunto",self.clear_attachment)):
-            b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
+        for name,fn in (("Adjuntar documento",self.attach_document),("Adjuntar imagen / video",self.attach_media)):
+            r.addWidget(chat_action(self,name,fn,"Adjuntar"))
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Escribe un mensaje para AKIRA…");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
         r=QHBoxLayout();l.addLayout(r)
-        for name,fn in (("Enviar",self.ask),("Llamar",lambda:self.navigate("IA y voz")),("Dictar",self.listen),("Escuchar respuesta",self.speak),("Detener voz",self.stop_voice)):
-            b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
+        for name,fn,key in (("Enviar",self.ask,"Enviar"),("Llamar",lambda:self.navigate("IA y voz"),"Llamar"),("Dictar",self.listen,"IA y voz"),("Escuchar respuesta",self.speak,"Reproducir"),("Detener voz",self.stop_voice,"Detener")):
+            r.addWidget(chat_action(self,name,fn,key))
+        r.addStretch()
         self.tabs.addTab(a,"Chat")
         a=QWidget();voice_root=QVBoxLayout(a);voice_tabs=QTabWidget();voice_root.addWidget(voice_tabs)
         model_page=QWidget();l=QVBoxLayout(model_page);l=section(l,"Motor neuronal","Gemma y Qwen están incluidos en el instalador. AUTO elige según la memoria disponible.")
-        self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Identificador del modelo local");l.addWidget(QLabel("Modelo activo"));l.addWidget(self.model)
+        self.model=QLineEdit(self.options.get("model",""));self.model.setReadOnly(True);self.model.setPlaceholderText("Identificador del modelo local");l.addWidget(QLabel("Modelo activo"));l.addWidget(self.model)
         b=QPushButton("Iniciar modelo visual GGUF + proyector");b.clicked.connect(self.launch_vision);l.addWidget(b)
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
@@ -322,8 +330,8 @@ class Window(QMainWindow):
         self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN","AUTO"]);self.lang.setCurrentText(self.options.get("voice_language","es-ES"));l.addWidget(QLabel("Idioma de reconocimiento"));l.addWidget(self.lang)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
         self.duplex_switch=QCheckBox("Llamada simultánea Azure con auriculares (experimental, sin cancelación de eco)");l.addWidget(self.duplex_switch)
-        self.mic_id=QLineEdit(self.options.get("mic_id",""));self.mic_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Micrófono Azure"));l.addWidget(self.mic_id)
-        self.speaker_id=QLineEdit(self.options.get("speaker_id",""));self.speaker_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Altavoz Azure"));l.addWidget(self.speaker_id)
+        self.mic_id=DevicePicker("input",self.options.get("mic_id",""));self.mic_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Micrófono Azure"));l.addWidget(self.mic_id)
+        self.speaker_id=DevicePicker("output",self.options.get("speaker_id",""));self.speaker_id.setPlaceholderText("ID de dispositivo Windows (vacío = predeterminado)");l.addWidget(QLabel("Altavoz Azure"));l.addWidget(self.speaker_id)
         b=QPushButton("Listar dispositivos y probar micrófono");b.clicked.connect(self.audio_test);l.addWidget(b)
         self.speech_voice=QComboBox();l.addWidget(QLabel("Voz neuronal"));l.addWidget(self.speech_voice)
         b=QPushButton("Comprobar voces y reconocimiento de Windows");b.clicked.connect(self.check_native_audio);l.addWidget(b)
@@ -754,6 +762,7 @@ class Window(QMainWindow):
             pool=self.protect_pool if key=="protection" else self.trade_pool if key in ("MT5","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
+        self.attachment_remove.setVisible(self.attachment is not None)
         for key,(f,done) in list(self.jobs.items()):
             if f.done():
                 del self.jobs[key]
@@ -1256,11 +1265,11 @@ class Window(QMainWindow):
         from PySide6.QtMultimedia import QMediaDevices,QAudioSource,QAudioFormat
         from array import array
         import math
-        inputs=QMediaDevices.audioInputs();outputs=QMediaDevices.audioOutputs()
+        self.mic_id.refresh();self.speaker_id.refresh();inputs=QMediaDevices.audioInputs();outputs=QMediaDevices.audioOutputs()
         self.hardware_text.setPlainText(dump({"inputs":[{"name":d.description(),"id":bytes(d.id()).decode("utf-8",errors="replace")} for d in inputs],"outputs":[{"name":d.description(),"id":bytes(d.id()).decode("utf-8",errors="replace")} for d in outputs]}))
         if QMessageBox.question(self,"Prueba local de micrófono","¿Medir el nivel de audio durante 3 segundos sin guardarlo ni enviarlo a Internet?")!=QMessageBox.StandardButton.Yes:return
         if getattr(self,"mic_test",None):return
-        dev=QMediaDevices.defaultAudioInput();fmt=QAudioFormat();fmt.setSampleRate(16000);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        dev=self.mic_id.device();fmt=QAudioFormat();fmt.setSampleRate(16000);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
         if dev.isNull() or not dev.isFormatSupported(fmt):self.partial_label.setText("Formato de prueba no disponible en micrófono predeterminado");return
         source=QAudioSource(dev,fmt,self);stream=source.start();self.mic_test=source;levels=[]
         if stream is None:self.mic_test=None;source.deleteLater();return
@@ -1488,4 +1497,5 @@ def main():
         return app.exec()
     finally:lock.unlock()
 if __name__=="__main__":sys.exit(main())
+
 

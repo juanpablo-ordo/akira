@@ -1,18 +1,17 @@
 [Setup]
 AppId=AKIRA.CleanRoom.Preview
-AppName=AKIRA 0.5.8 Studio Engineering Preview
+AppName=AKIRA
 AppVersion=0.5.8
 DefaultDirName={localappdata}\AKIRA-CleanRoom-Preview
-DefaultGroupName=AKIRA CleanRoom Preview
+DefaultGroupName=AKIRA
 PrivilegesRequired=lowest
 OutputDir=..\output
-OutputBaseFilename=AKIRA-0.5.8-ENGINEERING-PREVIEW
+OutputBaseFilename=AKIRA-0.5.8-Setup
 Compression=lzma2
 SolidCompression=yes
-DiskSpanning=yes
-DiskSliceSize=1900000000
-SlicesPerDisk=3
-UninstallDisplayName=AKIRA Studio Cleanroom
+DiskSpanning=no
+WizardStyle=modern
+UninstallDisplayName=AKIRA
 SetupIconFile=..\akira\assets\akira.ico
 UninstallDisplayIcon={app}\AKIRA.exe
 Uninstallable=yes
@@ -21,9 +20,10 @@ RestartApplications=no
 [Files]
 Source: "..\dist\AKIRA\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
-Name: "{group}\AKIRA Preview"; Filename: "{app}\AKIRA.exe"
+Name: "{group}\AKIRA"; Filename: "{app}\AKIRA.exe"
 
 Name: "{group}\Desinstalar AKIRA"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\AKIRA"; Filename: "{app}\AKIRA.exe"
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "AKIRA-Cleanroom"; Flags: uninsdeletevalue
 [Code]

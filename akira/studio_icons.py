@@ -5,6 +5,12 @@ from PySide6.QtGui import QPixmap,QIcon,QPainter,QColor
 from PySide6.QtSvg import QSvgRenderer
 
 PATHS={
+    "Enviar":'<path d="m2 3 20 9-20 9 4-9ZM6 12h16"/>',
+    "Adjuntar":'<path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/>',
+    "Cerrar":'<path d="m5 5 14 14M5 19 19 5"/>',
+    "Reproducir":'<path d="m7 3 14 9-14 9Z"/>',
+    "Detener":'<rect x="5" y="5" width="14" height="14" rx="1"/>',
+    "Llamar":'<path d="M4 3h4l2 5-3 2c2 4 3 5 7 7l2-3 5 2v4c-8 3-20-9-17-17Z"/>',
     "Inicio":'<path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/>',
     "Mercado":'<path d="M4 21V12m5 9V4m5 17V9m5 12V2"/>',
     "Operaciones":'<path d="m3 17 6-7 5 4 7-10m-6 0h6v6"/>',
