@@ -16,12 +16,14 @@ Base exacta: `8f7ea87ed26625565e3dbdde36c7589d269da63a`, rama `akira-0.5.2-clean
 
 La base pasó 125 casos unittest localmente. La revisión completa pasó 146 casos en 0.916 s y compileall de akira, app.py, tests y tools. Añade regresiones de cola y streaming, rig procedural, calendario y cambio de cuenta, integridad de aprendizaje, reflujo y caché. La suite usa adaptadores ficticios; no opera dinero real.
 
-El self-check Qt añade selección de ambos avatares y capturas de Inicio a 900, 1024 y 1440 px. Estos controles requieren ejecutarse con PySide6 y las fuentes originales; el código del control no equivale a una prueba aprobada.
+El commit 3b5119d570e6e66569305f1fb4c2355770619c18 pasó la validación Windows 48031202813: 146 tests, importación nativa de NumPy/MT5 y self-check Qt con las 15 páginas, ambos avatares e Inicio a 900, 1024 y 1440 px. Las capturas están en el artefacto AKIRA-0.5.8-UI-VALIDATION, ID 16155025294. El render automatizado no certifica fidelidad visual ni audio físico.
+
+El primer intento Windows detectó un fallo de arranque heredado: el bucle de etiquetas de estrategia sobrescribía title y entregaba un string a install_shell. Se conservó la referencia del QLabel en brand_title; la ejecución siguiente aprobó. El empaquetado se omitió mientras continúa abierto el cumplimiento integral.
 
 ## Bloqueos y trabajo pendiente
 
 - La descarga autorizada del video 01-20-50 falló por DNS. Los tres MP4 están identificados, pero su audio y revisión completa siguen pendientes. La matriz anterior solo cubre fotogramas. Se necesita la transcripción o acceso audiovisual operativo para cerrar requisitos verbales.
-- PySide6 6.8.3 no pudo instalarse en este entorno; la validación Qt se traslada al CI. No se han comprobado visualmente los cambios gráficos locales.
+- PySide6 6.8.3 no pudo instalarse en el entorno local; Qt se comprobó en CI Windows. Las capturas no pudieron inspeccionarse aquí; comparación visual humana pendiente.
 - Faltan pruebas físicas de micrófono, salida audible, idiomas, latencia y dispositivos. En el modo nativo Windows los IDs de audio seleccionados todavía no gobiernan System.Speech; ese punto sigue abierto.
 - No se han ejecutado inferencia con GGUF real, MT5 demo físico, pruebas fuera de muestra nuevas, instalador, actualización, reparación, desinstalación y rollback de 0.5.8.
 - La conversación natural completa, todos los controles históricos, la fidelidad visual y las integraciones externas continúan abiertos según la puerta de liberación. WhatsApp no está implementado; móvil está aplazado.

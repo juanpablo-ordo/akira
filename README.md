@@ -1,16 +1,29 @@
-# AKIRA 0.5.2 — reconstrucción limpia, edición de evaluación
-No copia código o recursos de la aplicación anterior; historia Git conservada. No es una versión completa ni un robot para dinero real.
-Incluye UI Qt nueva, lectura MT5, indicadores, gráficos de velas, perfiles independientes, núcleo de riesgo simulado, replay causal básico, profundidad pública y eventos de liquidación de Bybit, noticias Fed, chat con servidor local configurado por el usuario, voz nativa Windows, reportes, bandeja y verificación criptográfica de manifiesto.
-El instalador de evaluación no incluye modelo neuronal ni credenciales de actualización. No envía ni modifica operaciones. No acredita ganancias o equivalencia con 0.5.1. Ver docs/acceptance.md.
+# AKIRA 0.5.8 en desarrollo
+
+Aplicación Windows de análisis y ejecución BTCUSDm y XAUUSDm con interfaz Studio. Esta revisión continúa como **engineering preview**, con requisitos y pruebas pendientes en [control de desarrollo](docs/control-desarrollo-2026-12-08.md) y [puerta de liberación](docs/release-gate.md).
+
+La conexión a MT5 distingue demo y real. Las solicitudes monetarias requieren autorización local y atraviesan validaciones de cuenta, riesgo, propuesta y bróker. La aplicación puede enviar y gestionar operaciones cuando se autoriza; conectarse o iniciar una prueba de interfaz no concede esa autorización.
+
+Incluye perfiles por símbolo, estrategias y runners por temporalidad, supervisión de protección, investigación, chat local, voz, informes y personalización procedural. La presencia de una función en código no acredita su validación física ni el cumplimiento integral de las grabaciones.
+
+## Ejecutar desde fuente
+
+Usar Python 3.12 en Windows y un entorno virtual propio. Instalar `requirements.txt` y ejecutar `python app.py`. Para conversación se necesita un servidor y GGUF compatible configurados en IA y voz, o los componentes incluidos en un instalador construido mediante el workflow.
+
+La voz nativa depende de los idiomas y reconocedores de Windows. La voz Azure es opcional y requiere configuración explícita. La selección de dispositivos nativos, audio físico e interrupciones siguen pendientes de aceptación.
+
 ## Pruebas
-Python 3.12: python -m unittest discover -s tests -v. Instalar requirements.txt y ejecutar python app.py. CI compila y prueba el instalador Windows, no publica stable.
-## Fuentes
-https://bybit-exchange.github.io/docs/v5/market/orderbook
-https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation
-https://www.mql5.com/en/docs/python_metatrader5/mt5copyratesfrompos_py
 
-### Actualizaciones de Cleanroom
-Los instaladores antiguos no son compatibles para ejecución automática. El manifiesto firmado debe contener product=AKIRA.CleanRoom.Preview, versión posterior, tamaño, SHA256, origen autorizado y certificado Authenticode de confianza. El usuario debe confirmar el cierre y la instalación; se respalda la configuración local y se exige cuenta MT5 sin exposición. No se publica stable desde este workflow de evaluación.
+`python -m unittest discover -s tests -v` ejecuta regresiones offline, incluyendo adaptadores ficticios de bróker. `python -m compileall -q akira app.py tests tools` comprueba sintaxis.
 
-### Paquete de IA completo
-El nuevo workflow incluye los GGUF Qwen y Gemma 4 E2B, con hashes fijados. El instalador se divide en EXE y archivos BIN: extrae todos los archivos del ZIP en la misma carpeta y ejecuta el EXE. No separar los BIN. Selector AUTO elige según memoria disponible; GEMMA/QWEN manuales disponibles. Este cambio de empaquetado aún no está conectado al actualizador firmado de archivo único.
+Con dependencias y fuentes instaladas, `python app.py --self-check --capture-ui ui-validation` comprueba construcción de las páginas y captura la interfaz. No comprueba micrófono, calidad audible, operaciones reales ni rentabilidad.
+
+## Construcción y actualización
+
+Push valida fuente e interfaz. Para construir una candidata Windows se ejecuta manualmente `AKIRA clean-room candidate Windows` con `build_installer=true`; conserva la misma revisión para los controles de fuente, EXE e instalación. Los componentes se reutilizan mediante caché y se verifican por SHA256 antes de incluirse.
+
+El paquete usa EXE y archivos BIN por su tamaño. Deben permanecer juntos. El sistema de actualización exige manifiesto compatible, origen y confianza criptográfica configurados; publicación estable firmada y rollback integral siguen abiertos.
+
+## Resultados
+
+Los bocetos contienen datos simulados. Los indicadores históricos, porcentajes de acierto y pruebas offline no certifican ganancias. Los cambios de estrategias requieren evaluación fuera de muestra y demo con costes y drawdown documentados antes de su promoción.
