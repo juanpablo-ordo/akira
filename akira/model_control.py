@@ -37,7 +37,7 @@ class LocalModel:
         self.proc=subprocess.Popen(self.args+["--api-key",self.key],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                                   creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         self.started=time.monotonic();self.failures=0;self.last_error=None;self.ready=False
-        if self.publish:clear_diagnostics();configure_runtime(self.slots,self.key,self.port)
+        if self.publish:clear_diagnostics();configure_runtime(self.slots,self.key,self.port,int(self.args[self.args.index('-c')+1])//self.slots)
         p=self.proc
         threading.Thread(target=self._read_log,args=(p,),daemon=True).start()
     def _read_log(self,p):
@@ -113,3 +113,4 @@ class LocalModel:
                 except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(timeout=4)
             self.proc=None
             if self.publish:configure_runtime()
+

@@ -39,6 +39,8 @@ def readable(obj,max_lines=650):
     return "\n".join(lines)
 def friendly_error(task,error):
     s=str(error).casefold()
+    if task=='chat' and getattr(error,'code','') in ('CONTEXT_TOO_SMALL','CONTEXT_CHECK_FAILED','QUEUE_FULL','QUEUE_TIMEOUT','MODEL_CHANGED','GENERATION_TIMEOUT','EMPTY_RESPONSE'):
+        return str(error)
     if task=="MT5":
         if any(x in s for x in ("numpy","multiarray","dll load")):return "No se pudo cargar el conector MT5. Reinstala el paquete corregido; revisa Registros."
         if "sin cuenta" in s:return "Abre MetaTrader 5 e inicia sesión en una cuenta real o demo. AKIRA volverá a intentar conectarse."
@@ -51,3 +53,4 @@ def friendly_error(task,error):
         return "No se pudo completar la llamada. Prueba los dispositivos y consulta Registros."
     if task in ("chat","runtime-start","runtime-repair","model-selection"):return "El modelo local no está listo o no respondió. Comprueba IA y voz; puedes reparar el motor."
     return "No se pudo completar la solicitud. Consulta Registros para ver el motivo técnico."
+

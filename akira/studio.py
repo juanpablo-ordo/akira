@@ -106,13 +106,19 @@ def style(pref):
     return f"""
     QMainWindow {{background:{c['bg']};}}
     QWidget {{color:{c['text']};font-family:"{font}","Segoe UI";font-size:{a['font_size']}px;}}
+    QFrame#titleBar {{border-bottom:1px solid {c['accent']};background:transparent;}}
+    QFrame#navigationRail {{border:1px solid {c['line']};border-radius:14px;}}
+    QPushButton[windowControl="true"] {{border:0;background:transparent;padding:2px;min-height:27px;}}
+    QPushButton[windowControl="true"]:hover {{background:{c['card']};}}
+    QPushButton[settingsTile="true"] {{text-align:left;border:0;background:transparent;font-size:{a['font_size']+5}px;font-weight:700;}}
     QLabel {{background:transparent;}}
     QFrame[studioCard="true"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {c['panel']},stop:1 {c['bg']});border:1px solid {c['line']};border-radius:10px;}}
     QLabel[sectionTitle="true"] {{color:{c['accent']};font-size:{a['font_size']+2}px;font-weight:700;padding-bottom:3px;}}
     QLabel[muted="true"] {{color:{c['muted']};}}
     QLabel[metric="true"] {{font-size:{a['font_size']+7}px;font-weight:700;}}
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
-    QLabel#studioPage {{font-size:{a['font_size']+5}px;font-weight:700;}}
+    QLabel#studioPage {{font-size:{a['font_size']+4}px;font-weight:700;font-style:italic;}}
+    QLabel#studioSubtitle {{font-size:{max(12,a['font_size']-1)}px;color:{c['muted']};}}
     QLabel#heroName {{font-size:46px;font-weight:700;color:{c['text']};}}
     QLabel#heroCaption {{font-size:13px;color:{c['muted']};}}
     QFrame[hero="true"] {{border:0;background:transparent;}}
@@ -122,7 +128,7 @@ def style(pref):
     QPushButton:hover {{background:{c['card']};border-color:{c['accent']};}}
     QPushButton:pressed,QPushButton:checked {{background:{c['card']};color:{c['accent']};border:2px solid {c['accent']};}}
     QPushButton:disabled {{color:{c['muted']};border-color:{c['muted']};}}
-    QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:7px 12px;min-height:19px;}}
+    QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:5px 9px;min-height:20px;}}
     QPushButton[nav="true"]:checked {{border:1px solid {c['accent']};border-left:4px solid {c['accent']};background:{c['card']};color:{c['accent']};font-weight:700;}}
     QLabel[statusChip="true"] {{border:1px solid {c['line']};border-radius:6px;padding:5px 9px;background:{c['panel']};}}
     QTextBrowser[conversation="true"],QPlainTextEdit[conversation="true"] {{font-family:"Segoe UI";font-size:{a['font_size']}px;}}
@@ -241,29 +247,35 @@ class Appearance(QWidget):
 def install_shell(window,base,layout,title):
     # Keep every existing tab widget and its signal connections. Navigation becomes vertical.
     title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION)
-    layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(46,46));brand.addWidget(logo);identity=QVBoxLayout();identity.setSpacing(0);identity.addWidget(title);edition=QLabel("STUDIO · CLEANROOM EDITION");edition.setProperty("muted",True);identity.addWidget(edition);brand.addLayout(identity);brand.addSpacing(18);layout.insertLayout(0,brand)
+    layout.removeWidget(title);title_bar=QFrame();title_bar.setObjectName('titleBar');brand=QHBoxLayout(title_bar);brand.setContentsMargins(8,2,8,7);brand.setSpacing(12);logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(46,46));brand.addWidget(logo);identity=QVBoxLayout();identity.setSpacing(0);identity.addWidget(title);edition=QLabel("STUDIO · CLEANROOM EDITION");edition.setProperty("muted",True);identity.addWidget(edition);brand.addLayout(identity);brand.addSpacing(18);layout.insertWidget(0,title_bar)
     for i in range(layout.count()):
         widget=layout.itemAt(i).widget()
-        if isinstance(widget,QLabel) and widget.text().startswith("MT5 · Detección automática"):widget.hide()
+        if isinstance(widget,QLabel) and widget.text().startswith('MT5') and 'Detección automática' in widget.text():widget.hide()
     window.tabs.tabBar().hide();layout.removeWidget(window.tabs)
     # Move the original header and live status widgets into compact rows.
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
-    window.page_title=QLabel();window.page_title.setObjectName("studioPage");brand.addWidget(window.page_title,1);window.account_label.setProperty("statusChip",True);brand.addWidget(window.account_label)
+    heading=QVBoxLayout();heading.setSpacing(0);window.page_title=QLabel();window.page_title.setObjectName("studioPage");heading.addWidget(window.page_title);window.page_subtitle=QLabel();window.page_subtitle.setObjectName('studioSubtitle');heading.addWidget(window.page_subtitle);brand.addLayout(heading,1);window.account_label.setProperty("statusChip",True);window.account_label.setMaximumWidth(250);window.account_label.setWordWrap(True);brand.addWidget(window.account_label)
     window.header_alerts=QPushButton();window.header_alerts.setIcon(navigation_icon("Notificaciones",palette(window.options.get("studio",{}))["accent"]));window.header_alerts.setIconSize(QSize(22,22));window.header_alerts.setToolTip("Notificaciones de esta sesión");window.header_alerts.setAccessibleName("Notificaciones");window.header_alerts.clicked.connect(window.show_notifications);brand.addWidget(window.header_alerts)
-    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card();rail.setMinimumWidth(188);rail.setMaximumWidth(210);body.addWidget(rail)
+    body=QHBoxLayout();body.setSpacing(10);layout.addLayout(body,1);rail,nav=card();rail.setObjectName('navigationRail');rail.setMinimumWidth(184);rail.setMaximumWidth(202);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]
 
     for i in range(window.tabs.count()):
         label=window.tabs.tabText(i);b=QPushButton(label);b.setIcon(navigation_icon(label,palette(window.options.get("studio",{}))["accent"]));b.setIconSize(QSize(21,21));b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
-    group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();nav.addWidget(QLabel("REAL / DEMO\nAutorización por cuenta"));nav.addWidget(window.connection_badge);nav.addWidget(window.internet_badge);body.addWidget(window.tabs,1)
+        if i in (6,14):b.hide()
+    group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();window.hide_amounts.setText('Cuenta privada');nav.addWidget(window.hide_amounts);body.addWidget(window.tabs,1)
     def selected(i):
         if i<0:return
         page=window.tabs.tabText(i);detail={"Inicio":"Panel principal","Mercado":"Análisis técnico y de contexto","Operaciones":"Gestión y ejecución","Cuenta MT5":"Conexión y cuentas","Fuentes y liquidez":"Proveedores y calidad de mercado","Investigación":"Noticias y análisis avanzado","IA y voz":"Asistente inteligente","Ajustes":"Configuración","Informes":"Reportes y actividad","Rendimiento":"Métricas y evolución","Registros":"Eventos y auditoría","Sistema y privacidad":"Seguridad y datos","Apariencia":"Personalización"}.get(page,"")
-        window.nav_buttons[i].setChecked(True);window.page_title.setText(f"{i+1:02d} · {page.upper()}"+(" / "+detail if detail else ""));window.page_title.setWordWrap(True)
+        public=[0,1,2,3,4,5,7,8,9,10,11,12,13];parent=7 if i==6 else 8 if i==14 else i
+        window.nav_buttons[parent].setChecked(True);number=public.index(parent)+1 if parent in public else 0
+        window.page_title.setText(f"{number:02d} · {page.upper()}"+(" / "+detail if detail else ""));window.page_title.setWordWrap(True)
+        window.page_subtitle.setText({'Inicio':'Inteligencia de Trading · BTC / ORO · REAL / DEMO','Mercado':'Gráficos · Indicadores · Estructura · Liquidez · Correlaciones','IA y voz':'Cerebro AKIRA · Voz · Conversación natural'}.get(page,'AKIRA · '+detail))
     window.tabs.currentChanged.connect(selected);selected(window.tabs.currentIndex())
-    footer,foot=card();line=QHBoxLayout();foot.addLayout(line);line.addWidget(QLabel("ESTADO DEL SISTEMA"));line.addWidget(window.status,2);window.model_badge=QLabel("IA: iniciando");window.model_badge.setProperty("statusChip",True);line.addWidget(window.model_badge);layout.addWidget(footer)
+    footer,foot=card();foot.setContentsMargins(10,4,10,4);line=QHBoxLayout();line.setSpacing(15);foot.addLayout(line);line.addWidget(QLabel("Estado del sistema"));window.status.setMaximumHeight(40);line.addWidget(window.status,2);line.addWidget(window.connection_badge,1);window.model_badge=QLabel("IA: iniciando");line.addWidget(window.model_badge,1);line.addWidget(window.internet_badge,1);layout.addWidget(footer)
     from .diagram_layout import apply_reference_layout
     apply_reference_layout(window)
+    from .reference_pages import install_pages
+    install_pages(window)
 
 def compact_actions(layout,columns=3):
     """Reflow adjacent buttons, preserving the original widgets and connections."""

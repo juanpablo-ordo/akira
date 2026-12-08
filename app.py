@@ -65,6 +65,7 @@ from akira.desktop_tools import open_application,pin_hash,verify_pin,redact,star
 from akira.document_reader import passages
 from akira.hardware import detect as detect_hardware,select_model,telemetry
 from akira.web_research import search as web_search,evidence as web_evidence
+from akira.connected_assistant import PendingMessage,connected_answer
 from akira.model_catalog import download_gemma,NAME as GEMMA_NAME
 from akira.commands import parse as parse_command
 from akira.knowledge import recall
@@ -184,6 +185,10 @@ class Window(QMainWindow):
         except ValueError:self.options.pop("mt5_terminal",None)
         if not self.options.get("studio_054_migrated"):
             pref=normalize(self.options.get("studio",{}));pref["font"]="Rajdhani";pref["font_size"]=16;self.options["studio"]=pref;self.options["studio_054_migrated"]=True
+        if not self.options.get('reference_052_migrated'):
+            self.options['studio_before_reference']=self.options.get('studio',{})
+            pref=normalize(self.options.get('studio',{}));pref.update(theme='Aqua Neon',texture='Ninguna',font_size=15)
+            self.options['studio']=pref;self.options['reference_052_migrated']=True
         self.model_ready=False;self.mt5_connected=False;self.connection_badge=QLabel("MT5: esperando conexión");self.connection_badge.setWordWrap(True);self.internet_badge=QLabel("Internet: verificando");self.internet_badge.setWordWrap(True)
         try:load_credentials(root)
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
@@ -296,7 +301,9 @@ class Window(QMainWindow):
         self.recall_switch=QCheckBox("Recuperar chats relevantes");self.recall_switch.setChecked(self.options.get("recall",False));library.addWidget(self.recall_switch)
         self.personality=QComboBox();self.personality.addItems(["PROFESIONAL","AMIGABLE","CONCISO","HUMOR"]);self.personality.setCurrentText(self.options.get("personality","PROFESIONAL"));library.addWidget(QLabel("Personalidad"));library.addWidget(self.personality);library.addStretch()
         right,l=card("Chat con AKIRA");root_chat.addWidget(right,4)
-        self.chat_status=QLabel("Preparando el motor local…");self.chat_status.setWordWrap(True);l.addWidget(self.chat_status)
+        self.chat_status=QLabel("Preparando AKIRA. Puedes escribir mientras carga.");self.chat_status.setWordWrap(True);l.addWidget(self.chat_status)
+        self.pending_chat=None;self.call_context={};self.call_internet=True;self.call_context_time=0
+        self.internet_assistant=QCheckBox("Consultar fuentes actuales de Internet");self.internet_assistant.setChecked(self.options.get("assistant_internet",True));self.internet_assistant.setToolTip("Consulta temas públicos de BTC, oro y macroeconomía. No envía tus datos de cuenta.");l.addWidget(self.internet_assistant)
         self.chat=ChatView();self.chat.setMinimumHeight(260);l.addWidget(self.chat,1)
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
         self.attachment_label=QLabel("Sin adjunto");attachment_row=QHBoxLayout();l.addLayout(attachment_row);attachment_row.addWidget(self.attachment_label,1)
@@ -327,7 +334,7 @@ class Window(QMainWindow):
         self.context_size=QComboBox();self.context_size.addItems(["1024","2048","3072","4096","8192"]);self.context_size.setCurrentText(str(self.options.get("context_size",2048)));l.addWidget(QLabel("Contexto del modelo (tokens)"));l.addWidget(self.context_size)
         self.cpu_threads=QDoubleSpinBox();self.cpu_threads.setDecimals(0);self.cpu_threads.setRange(1,32);self.cpu_threads.setValue(int(self.options.get("cpu_threads",min(4,os.cpu_count() or 2))));l.addWidget(QLabel("Hilos CPU"));l.addWidget(self.cpu_threads)
         self.hardware_text=QPlainTextEdit();self.hardware_text.setReadOnly(True);self.hardware_text.setMaximumHeight(160);l.addWidget(self.hardware_text)
-        for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Comprobar respuesta del modelo",self.probe_model),("Reparar archivo Gemma incluido",self.fetch_gemma),("Iniciar Gemma incluido",self.start_gemma),("Motivo y registro del modelo",self.model_log)):
+        for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.start_preferred),("Reparar cerebro IA",self.repair_runtime),("Comprobar respuesta del modelo",self.probe_model),("Reparar archivo Gemma incluido",self.fetch_gemma),("Iniciar Gemma incluido",self.start_gemma),("Motivo y registro del modelo",self.model_log)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         compact_fields(l);compact_actions(l,3);l.addStretch();voice_tabs.addTab(scroll_page(model_page),"Motor neuronal")
         audio_page=QWidget();audio_outer=QHBoxLayout(audio_page);l=section(audio_outer,"01 · Voz y dispositivos","Windows funciona sin servicios externos; Azure necesita credenciales. Comprueba el idioma y prueba el micrófono.")
@@ -458,6 +465,7 @@ class Window(QMainWindow):
         self.health_timer=QTimer(self);self.health_timer.setInterval(3000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.model_health));self.health_timer.start()
         self.research_timer=QTimer(self);self.research_timer.setInterval(3000);self.research_timer.timeout.connect(self.refresh_research);self.research_timer.start()
         self.apply_appearance(save=False)
+        self.internet_assistant.toggled.connect(lambda _:self.save())
         self.internet_timer=QTimer(self);self.internet_timer.setInterval(30000);self.internet_timer.timeout.connect(self.check_internet);self.internet_timer.start()
     def detach_market(self):
         if self.detached_window is None:
@@ -715,6 +723,8 @@ class Window(QMainWindow):
             if label.property("studioIcon"):label.setPixmap(navigation_icon(label.property("studioIcon"),c["accent"]).pixmap(28,28))
         for chart in [self.chart,*self.home_charts.values(),self.detached_chart]:
             if chart is not None:chart.set_palette(c)
+        if hasattr(self,'reference_controller'):
+            for plot in self.reference_controller.plots:plot.set_palette(c)
         if save:self.save()
 
     def configure_provider(self):
@@ -769,6 +779,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
+        self.options['assistant_internet']=self.internet_assistant.isChecked()
         if not self.neural_switch.isChecked():self.options['native_voice']=self.speech_voice.currentData() or ''
         self.options={**self.options,"hide_amounts":self.hide_amounts.isChecked(),"voice_language":self.lang.currentText(),"mic_id":self.mic_id.text(),"speaker_id":self.speaker_id.text(),"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"recall":self.recall_switch.isChecked(),"region":self.region.text()[:80],"timezone":self.time_zone.currentText(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
@@ -776,6 +787,11 @@ class Window(QMainWindow):
             pool=self.protect_pool if key=="protection" else self.trade_pool if key in ("MT5","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
+        if self.pending_chat:
+            if not self.pending_chat.valid(self.prompt.text().strip(),self.conversations.id,self.attachment):self.pending_chat=None
+            elif self.model_ready and 'chat' not in self.jobs:self.pending_chat=None;self.ask()
+        if 'call' in self.jobs and time.monotonic()-self.call_context_time>1:
+            self.call_context=self.assistant_context();self.call_internet=self.internet_assistant.isChecked();self.call_context_time=time.monotonic()
         self.attachment_remove.setVisible(self.attachment is not None)
         for key,(f,done) in list(self.jobs.items()):
             if f.done():
@@ -1162,6 +1178,7 @@ class Window(QMainWindow):
         for ident,row in sorted(self.conversations.trash.items(),key=lambda x:x[1]["stamp"],reverse=True):
             self.chat_library.addItem("Papelera: "+row["title"],ident)
     def redraw_chat(self):
+        self.pending_chat=None;self.prompt.clear()
         self.history=list(self.conversations.turns);self.chat.clear()
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
         self.refresh_chat_library();self.clear_attachment()
@@ -1194,7 +1211,10 @@ class Window(QMainWindow):
         if hasattr(self,"attachment_label"):self.attachment_label.setText("Sin adjunto")
     def assistant_context(self):
         snapshot=self.snapshot
-        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":(redact({k:v for k,v in snapshot.items() if k!="symbols"}) if self.privacy.isChecked() else {k:v for k,v in snapshot.items() if k!="symbols"}),"research":{s:self.research_evidence(s) for s in SYMBOLS}}
+        market={}
+        for symbol,data in snapshot.get('symbols',{}).items():
+            market[symbol]={k:data[k] for k in ('bid','ask','frame','tick_time','error') if k in data}
+        return {"personality":self.personality.currentText(),"memory":self.conversations.memory,"mode":self.snapshot.get("account_mode","DISCONNECTED"),"risk":self.core.snapshot(),"account":(redact({k:v for k,v in snapshot.items() if k!="symbols"}) if self.privacy.isChecked() else {k:v for k,v in snapshot.items() if k!="symbols"}),"research":{s:self.research_evidence(s) for s in SYMBOLS},"market":market}
     def command(self,q):
         intent=parse_command(q)
         if intent is None:return False
@@ -1239,14 +1259,18 @@ class Window(QMainWindow):
     def require_model(self,label):
         if self.model_ready and self.runtime.ready and self.runtime.proc is not None and self.runtime.proc.poll() is None:return True
         if "runtime-start" in self.jobs or "model-selection" in self.jobs or self.runtime.proc is not None:
-            label.setText("El modelo está cargando o recuperándose. El mensaje se conserva; vuelve a intentarlo cuando diga Disponible.")
+            label.setText("AKIRA está cargando. El mensaje se enviará cuando esté lista.")
             return False
         label.setText("Iniciando modelo incluido. Espera el estado Disponible.")
         self.start_preferred();return False
     def ask(self):
         q=self.prompt.text().strip()
         if not q or "chat" in self.jobs:return
-        if not parse_command(q) and not personal_intent(q) and not self.require_model(self.chat_status):return
+        if not parse_command(q) and not personal_intent(q) and not self.require_model(self.chat_status):
+            self.pending_chat=PendingMessage.create(q,self.conversations.id,self.attachment);return
+        self.pending_chat=None
+        if self.attachment and 'images' in self.attachment and not self.runtime.vision:
+            self.chat_status.setText("Este adjunto necesita un modelo visual. Actívalo en IA y voz; tu mensaje se conserva.");return
         self.chat_status.setText("Solicitud enviada a AKIRA…")
         self.last_chat_input=q;self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
         if self.personal_command(q):return
@@ -1267,10 +1291,10 @@ class Window(QMainWindow):
             else:context={"attachment":{"name":self.attachment["name"],"passages":passages(self.attachment["text"],q),"note":"Fragmentos seleccionados, no documento completo"},"personality":self.personality.currentText()}
         elif self.recall_switch.isChecked():
             context={"recall":recall(q,self.history,self.conversations.archives),**context}
-        old=list(self.history);model=self.model.text();session=self.conversations.id;self.save()
+        old=list(self.history);model=self.model.text();session=self.conversations.id;internet=self.internet_assistant.isChecked();self.save()
         def done(a):
             if self.conversations.append(session,q,a):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+a);self.chat_status.setText("Listo para conversar")
-        self.submit("chat",lambda:local_chat(q,context,model,old,images=images),done)
+        self.submit("chat",lambda:connected_answer(q,context,model,old,internet=internet,images=images),done)
     def ask_web(self,query,original):
         if not query:return
         if QMessageBox.question(self,"Búsqueda web","¿Enviar esta consulta a Wikipedia y al índice GDELT? No se envía información de cuenta automáticamente.")!=QMessageBox.StandardButton.Yes:return
@@ -1363,12 +1387,12 @@ class Window(QMainWindow):
         local_voice=self.speech_voice.currentData() or ""
         listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang},cancel=call.cancel))
         speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"language":lang,"voice":local_voice,"rate":int(rate/2)},cancel=call.cancel))
-        context=self.assistant_context()
-        answer=lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) or personal_intent(q) else local_chat(q,context,model,h))
+        self.call_context=self.assistant_context();self.call_internet=self.internet_assistant.isChecked();self.call_context_time=time.monotonic()
+        answer=lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) or personal_intent(q) else connected_answer(q,self.call_context,model,h,internet=self.call_internet,cancel=call.cancel.is_set))
         def stream_answer(q,h,delta,cancel):
             if parse_command(q) or personal_intent(q):
                 a=answer(q,h);delta(a);return a
-            return local_chat(q,context,model,h,on_delta=delta,cancel=cancel)
+            return connected_answer(q,self.call_context,model,h,internet=self.call_internet,on_delta=delta,cancel=cancel)
         self.call=DuplexCall(self.speech,answer,voice,rate,self.speech_partial.emit,stream_answer,self.audio_level.emit) if duplex else Call(listen,answer,speak,self.stop_voice)
         call=self.call
         def run_call():
@@ -1501,7 +1525,7 @@ def main():
         import MetaTrader5 as mt5
         assert np.array([1,2]).sum()==3 and hasattr(mt5,"initialize")
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==15;assert w.tabs.tabText(6)=="Chat";assert w.preload.isChecked();assert w.studio_surface.tile is not None;assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
+            w=Window(d);assert w.tabs.count()==15;assert w.tabs.tabText(6)=="Chat";assert w.preload.isChecked();assert w.studio_surface.pref['texture']=='Ninguna';assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
             for i in range(w.tabs.count()):
                 w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
                 if "--capture-ui" in sys.argv:

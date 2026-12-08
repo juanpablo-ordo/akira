@@ -6,10 +6,10 @@ from PySide6.QtGui import QImage
 
 
 def main():
-    for name in ('inicio-1440.png','07.png','08.png'):
+    for name in ('inicio-1440.png','02.png','03.png','04.png','06.png','07.png','08.png','09.png','10.png','11.png','13.png','14.png'):
         image=QImage(str(Path('ui-validation')/name))
         if image.isNull():raise RuntimeError('Missing source UI capture: '+name)
-        image=image.scaled(1280,900,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+        image=image.scaled(1200,800,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
         data=QByteArray();stream=QBuffer(data);stream.open(QIODevice.OpenModeFlag.WriteOnly)
         if not image.save(stream,'PNG'):raise RuntimeError('Preview serialization failed')
         stream.close();encoded=base64.b64encode(bytes(data)).decode('ascii')

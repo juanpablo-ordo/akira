@@ -32,7 +32,7 @@ def apply_reference_layout(window):
         for label in window.findChildren(QLabel):
             if 'Gemma y Qwen están incluidos' in label.text():label.setText('Gemma y Whisper incluidos en este instalador. Qwen es un motor alternativo no instalado.')
         window.model_preference.model().item(2).setEnabled(False)
-        if window.model_preference.currentText()=='QWEN':window.model_preference.setCurrentText('GEMMA')
+        if window.model_preference.currentText()=='QWEN':window.model_preference.setCurrentText('AUTO')
         for button in window.findChildren(QPushButton):
             if 'Comparar Gemma y Qwen' in button.text():button.setEnabled(False);button.setToolTip('Qwen no está instalado en esta edición.')
     # Reparenting retains the original brain, state label and all event connections.
@@ -49,6 +49,14 @@ def apply_reference_layout(window):
     identity.addWidget(VoiceWave(brain));window.home_summary.setProperty('statusChip',True)
     identity.addWidget(window.home_summary);identity.addStretch()
     hero.setProperty('hero',True)
+    main=hero.parentWidget().layout().itemAt(1).layout()
+    # The private-account switch has moved into the rail, so the hero is row 1.
+    if main and main.count()>=3:
+        main.setStretch(0,6);main.setStretch(1,4);main.setStretch(2,2)
+    window.home_alerts.setMaximumHeight(45)
+    for symbol,value in window.home_prices.items():
+        quote=value.parentWidget();quote.setMaximumHeight(105)
+        value.setProperty('quote',True)
     # The reference's quick actions are large icon buttons, with unchanged handlers.
     for button in hero.parentWidget().findChildren(QPushButton):
         key={'Nueva revisión':'Reproducir','Pausar entradas':'Detener','Detener nuevas entradas':'Detener','Gestión de riesgo':'Patrimonio','Ver informes':'Informes','Ir a registros':'Registros','Personalizar':'Apariencia'}.get(button.text())
