@@ -63,3 +63,23 @@ La candidata 826cc7167910333e3cb32c10339f589f15ae44fc aprobó Windows 4807374254
 Se reprodujo una diferencia entre las APIs locales: System.Speech solo enumeraba una voz inglesa y ningún reconocedor; Windows SpeechSynthesis WinRT enumeró ocho voces, incluidas español de España y México. Se integra WinRT para inventario y síntesis a WAV, con System.Speech como alternativa cuando WinRT no ofrece voces. El selector distingue voz local y Azure, filtra por idioma y conserva la selección. La salida sigue por el dispositivo Qt elegido; no se presenta como voz neuronal de ChatGPT.
 
 La síntesis local con Microsoft Sabina produjo PCM mono a 16 kHz y Whisper transcribió correctamente la frase española. No se abrió el micrófono ni se reprodujo sonido. Cancelar un decoder real terminó su proceso en 0.219 s y dejó cero archivos temporales del decoder. Falta audición física, captura, latencia de extremo a extremo y validación instalada de esta última revisión.
+
+## Cierre de trazabilidad de la candidata
+
+Código candidato: b09cc6ffd5b60d84bb83c0a3ae9478b4483007f4, ejecución Windows 48076492222. Son 160 pruebas automatizadas y el renderizado de las 15 páginas, incluidos PIN y autorización del piloto de Inicio. El resultado del paquete instalado se registra por separado al finalizar la ejecución; no trasladar automáticamente la evidencia del commit anterior.
+
+La generación CPU real de esta ejecución respondió con Qwen en 2.50 y 2.33 s y Gemma en 2.73 s; ambos devolvieron conversación ordinaria en español y estado GENERATION_OK. La ruta sintética de voz local devolvió LOCAL_SPEECH_OK sin micrófono ni salida audible. Son mediciones del servidor CI, no del equipo del usuario ni de una estrategia financiera.
+
+Se cotejaron 77 muestras visuales cada cinco segundos de los tres MP4 adjuntos y el audio completo transcrito. El Espacio contiene los enlaces a las tres transcripciones con autorización explícita. El audio transcrito, el muestreo visual, una prueba automática y la aceptación humana son evidencias diferentes.
+
+| Área | Evidencia actual | Cierre pendiente |
+| --- | --- | --- |
+| IA instalada | Generación real Qwen/Gemma y diagnóstico; cola, JSON y cancelación con regresiones | Conversación extensa y recuperación bajo carga en el PC del usuario |
+| Voz | Inventario WinRT español, WAV local y reconocimiento; cancelación real del decoder | Micrófono, salida audible, eco, latencia, naturalidad y conversación física |
+| Diseño | Capturas reales revisadas de Inicio, Chat y Voz; fuente, iconos, fondos y cerebro corregidos | Calco completo de todos los módulos, densidad, efectos y animación |
+| Trading y riesgo | Gateway y protección con bróker ficticio; marcos, exposición opuesta, límites, rechazos e incertidumbre | Cuenta demo física, contratos y costes del bróker, desconexión y recuperación |
+| Estrategias y acierto | Cálculo, replay, calibración y evaluación disponibles; no se alteran para anunciar más ganancias | Muestra fuera de entrenamiento y demo con costes, drawdown y suficiencia estadística |
+| Adjuntos | Texto acotado y controles compactos con X | Ruta visual/proyector, herramientas de video y análisis integral de adjuntos |
+| Distribución | Instalador único y reparación de modelos verificados en candidata anterior | Registrar evidencia exacta de esta candidata; firma, migración y rollback integral |
+
+No se habilitó el piloto ni se ejecutaron operaciones reales para validar esta revisión. Las brechas de la tabla impiden etiquetarla como versión definitiva sin fallos o equivalente en todo al boceto. El PR permanece borrador. Documentar estos resultados no debe lanzar otra compilación.
