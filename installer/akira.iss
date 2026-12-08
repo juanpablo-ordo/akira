@@ -1,3 +1,7 @@
+#if VER < EncodeVer(6, 5, 2)
+  #error Single EXE requires Inno Setup 6.5.2 or later
+#endif
+
 [Setup]
 AppId=AKIRA.CleanRoom.Preview
 AppName=AKIRA

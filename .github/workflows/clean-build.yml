@@ -59,13 +59,13 @@ jobs:
         shell: pwsh
         run: |
           $iscc="${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc) -or [version](Get-Item $iscc).VersionInfo.FileVersion -lt [version]'6.5.2') {
-            choco upgrade innosetup --version=6.5.4 -y --no-progress
+          if (!(Test-Path $iscc)) {
+            choco upgrade innosetup --version=6.7.1 -y --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           if (!(Test-Path $iscc)) { throw 'Inno Setup missing' }
-          if ([version](Get-Item $iscc).VersionInfo.FileVersion -lt [version]'6.5.2') { throw 'Single EXE requires Inno Setup 6.5.2 or later' }
-          Write-Host "Inno Setup $((Get-Item $iscc).VersionInfo.FileVersion)"
+          & $iscc installer\compiler-probe.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --collect-all MetaTrader5 --collect-all numpy --icon akira/assets/akira.ico --add-data 'akira/assets;akira/assets' --name AKIRA app.py
@@ -103,7 +103,6 @@ jobs:
         run: |
           $iscc="${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { throw 'Inno Setup missing' }
-          if ([version](Get-Item $iscc).VersionInfo.FileVersion -lt [version]'6.5.2') { throw 'Single EXE requires Inno Setup 6.5.2 or later' }
           & $iscc installer\akira.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-ChildItem output -Filter '*.bin') { throw 'Single EXE contract violated' }
