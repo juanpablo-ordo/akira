@@ -42,7 +42,7 @@ def market_snapshot(frames):
                     histories={tf:bars,**higher}
                     result["symbols"][symbol]={"histories":histories,"higher":{f:v for f,v in higher.items() if FRAMES[f]>span},"bars":bars,"frame":tf,"bid":tick.bid,"ask":tick.ask,"tick_time":tick.time,
                         "volume_min":spec.volume_min,"volume_step":spec.volume_step,"volume_max":spec.volume_max,
-                        "point":spec.point,"tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"swap_mode":getattr(spec,"swap_mode",None),"swap_long":getattr(spec,"swap_long",None),"swap_short":getattr(spec,"swap_short",None),"swap_rollover3days":getattr(spec,"swap_rollover3days",None),"trade_mode":getattr(spec,"trade_mode",None),"source":"MT5"}
+                        "digits":getattr(spec,"digits",2),"point":spec.point,"tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"swap_mode":getattr(spec,"swap_mode",None),"swap_long":getattr(spec,"swap_long",None),"swap_short":getattr(spec,"swap_short",None),"swap_rollover3days":getattr(spec,"swap_rollover3days",None),"trade_mode":getattr(spec,"trade_mode",None),"source":"MT5"}
                 except Exception as e:
                     result["symbols"][symbol]={"error":str(e)}
             return result

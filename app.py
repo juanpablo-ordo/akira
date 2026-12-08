@@ -43,6 +43,7 @@ from akira.reconciliation import maintain,cancel_owned,cancel_all_owned
 from akira.call import Call
 from akira.duplex_call import DuplexCall
 from akira.chart_series import series
+from akira.chart_labels import axis_label
 from akira.decision import ranked
 from akira.multi_frame import multi_ranked,data_for
 from akira.research_replay import stress
@@ -82,7 +83,7 @@ def section(layout,title,description=""):
 
 class Chart(QWidget):
     def __init__(self):
-        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio'; self.values={};self.cache_key=None;self.visible_bars=80;self.levels=[];self.palette_colors=palette({});self.setMinimumHeight(230)
+        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio';self.digits=2; self.values={};self.cache_key=None;self.visible_bars=80;self.levels=[];self.palette_colors=palette({});self.setMinimumHeight(230)
     def set_data(self,bars,frame,mode):
         key=(frame,tuple(bars[-130:]),mode)
         if self.cache_key!=key:
@@ -107,12 +108,12 @@ class Chart(QWidget):
         low,high=min(vals),max(vals)
         if self.mode in ("rsi14","adx14_simple"):low,high=0,100
         elif self.mode in ("macd","Volumen","atr14"):low=min(low,0);high=max(high,0)
-        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-85);top=24;bottom=max(top+1,self.height()-25)
+        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-max(85,p.fontMetrics().horizontalAdvance(axis_label(high,self.mode,self.digits))+12));top=24;bottom=max(top+1,self.height()-25)
         def y(v):return bottom-(v-low)/rng*(bottom-top)
         step=max(1,(right-left)/len(bars))
         for frac in (0,.25,.5,.75,1):
             p.setPen(QPen(QColor("#294459"),1));yy=top+(bottom-top)*frac;p.drawLine(QPointF(left,yy),QPointF(right,yy))
-            p.setPen(QColor("#a8c7d8"));p.drawText(right+3,int(yy)+4,f"{high-frac*rng:.3g}")
+            p.setPen(QColor("#a8c7d8"));p.drawText(right+3,int(yy)+4,axis_label(high-frac*rng,self.mode,self.digits))
         if self.mode=="Precio":
             for i,b in enumerate(bars):
                 x=left+step*(i+.5);color=QColor(self.palette_colors["green"] if b.c>=b.o else self.palette_colors["red"])
@@ -847,6 +848,8 @@ class Window(QMainWindow):
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
         if self.view_frame.currentText() in FRAMES:data=data_for(data,self.view_frame.currentText())
+        self.chart.digits=data.get("digits",2)
+        if self.detached_chart is not None:self.detached_chart.digits=self.chart.digits
         bars=data.get("bars",[]);self.chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText())
         levels=[]
         for r in self.snapshot.get("positions",[])+self.snapshot.get("orders",[]):
