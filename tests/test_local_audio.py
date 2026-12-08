@@ -47,6 +47,10 @@ class WhisperAdapterTests(unittest.TestCase):
         cancel=threading.Event();cancel.set();voice=Voice()
         with patch.object(voice,'_run') as run:
             self.assertEqual(voice.run('listen',{'language':'es-ES'},cancel=cancel),'');run.assert_not_called()
+    def test_stop_before_queued_manual_audio_does_not_open_microphone(self):
+        voice=Voice();token=voice.request_token();voice.stop()
+        with patch.object(voice,'_run') as run,patch.object(whisper_local,'available') as available:
+            self.assertEqual(voice.run('listen',{'language':'es-ES'},cancel=token),'');run.assert_not_called();available.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

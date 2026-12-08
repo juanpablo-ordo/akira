@@ -6,6 +6,8 @@ from .whisper_local import transcribe
 
 
 def check():
+    installed=Voice().devices()
+    if not isinstance(installed.get('voices'),list):raise RuntimeError('Inventario de voces Windows inválido')
     with tempfile.TemporaryDirectory() as folder:
         wav=Path(folder)/'synthetic.wav'
         Voice().run('speak',{'text':'Hello Akira. This is a local speech recognition test.','language':'en-US','audio_path':str(wav)})

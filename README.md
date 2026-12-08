@@ -10,7 +10,7 @@ Incluye perfiles por símbolo, estrategias y runners por temporalidad, supervisi
 
 Usar Python 3.12 en Windows y un entorno virtual propio. Instalar `requirements.txt` y ejecutar `python app.py`. Para conversación se necesita un servidor y GGUF compatible configurados en IA y voz, o los componentes incluidos en un instalador construido mediante el workflow.
 
-La configuración de empaquetado incluye Whisper small para reconocimiento local y usa los dispositivos Qt seleccionados; desde fuente, sin componentes, conserva reconocimiento Windows como alternativa. La voz local de salida depende de las voces Windows instaladas. Azure neuronal es opcional y requiere configuración explícita. Audio físico, naturalidad e interrupciones siguen pendientes de aceptación.
+El instalador prepara Whisper small para reconocimiento local y usa los dispositivos Qt seleccionados; desde fuente, sin componentes, conserva reconocimiento Windows como alternativa. La voz local detecta las voces WinRT de Windows, incluidas las que no enumera System.Speech, y usa la seleccionada por idioma. Azure neuronal es opcional y requiere configuración explícita. Audio físico, naturalidad e interrupciones siguen pendientes de aceptación.
 
 ## Pruebas
 
