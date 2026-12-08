@@ -3,13 +3,14 @@ import threading,time
 class Call:
     def __init__(self,listen,answer,speak,stop_audio):
         self.listen=listen;self.answer=answer;self.speak=speak;self.stop_audio=stop_audio
-        self.cancel=threading.Event();self.cancel.set();self.lock=threading.RLock();self.running=False
+        self.cancel=threading.Event();self.lock=threading.RLock();self.running=False
     def stop(self):
         self.cancel.set();self.stop_audio()
     def run(self,language,on_state,on_turn):
         with self.lock:
             if self.running:raise RuntimeError("Llamada activa")
-            self.running=True;self.cancel.clear()
+            if self.cancel.is_set():return 'Llamada cancelada'
+            self.running=True
         history=[]
         try:
             while not self.cancel.is_set():

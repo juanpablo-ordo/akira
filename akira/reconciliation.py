@@ -1,6 +1,7 @@
 """Broker reconciliation and expiry of owned pending orders, independent of inference."""
 import time
 from .broker import _LOCK
+from .connectivity import initialize
 from .demo import MAGIC
 from .order_journal import audit,begin_mutation,finish_mutation,reconcile
 from .core import Profile
@@ -9,7 +10,7 @@ def maintain(gateway):
     if not gateway.armed:return []
     m=gateway._api();out=[]
     with _LOCK:
-        if not m.initialize(timeout=4000):return [{"code":"MT5_DISCONNECTED"}]
+        if not initialize(m):return [{"code":"MT5_DISCONNECTED"}]
         try:
             a=gateway._check(m,protect=True)
             if gateway.uncertain:
@@ -49,7 +50,7 @@ def cancel_owned(gateway,ticket,expected):
     """Explicit cancellation, only own pending order, account identity checked again."""
     m=gateway._api()
     with _LOCK:
-        if not m.initialize(timeout=4000):raise RuntimeError("MT5 desconectado")
+        if not initialize(m):raise RuntimeError("MT5 desconectado")
         try:
             a=gateway._check(m)
             if tuple(expected)!=(*gateway.armed,gateway.armed_mode):raise RuntimeError("Cuenta cambió")
@@ -77,7 +78,7 @@ def cancel_all_owned(gateway,expected):
     if not gateway.core.paused():raise RuntimeError("Activa primero la pausa de emergencia")
     m=gateway._api()
     with _LOCK:
-        if not m.initialize(timeout=4000):raise RuntimeError("MT5 desconectado")
+        if not initialize(m):raise RuntimeError("MT5 desconectado")
         try:
             a=gateway._check(m)
             if tuple(expected)!=(*gateway.armed,gateway.armed_mode):raise RuntimeError("Cuenta cambió")

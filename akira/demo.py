@@ -6,6 +6,7 @@ from threading import Event
 from dataclasses import replace
 from .core import Proposal, Review, Core, protective_stop
 from .broker import _LOCK
+from .connectivity import initialize
 from .exposure import exposure
 from .session_risk import session
 from .core import SYMBOLS
@@ -42,7 +43,7 @@ class DemoGateway:
         self.invalidate_entries()
         m=self._api()
         with _LOCK:
-            if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+            if not initialize(m):raise RuntimeError("MT5 no disponible")
             try:
                 a=self._account(m);actual=identity(m,a);account=actual[:2]
                 self.armed=None;self.armed_mode=None;self.uncertain=True
@@ -73,7 +74,7 @@ class DemoGateway:
         if not all(type(x) in (int,float) and math.isfinite(x) and x>=0 for x in (commission_per_lot,slip_points)):
             raise ValueError("Costes inválidos")
         with _LOCK:
-            if not m.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+            if not initialize(m):raise RuntimeError("MT5 no disponible")
             reserved=False; attempted=False
             try:
                 if revoked():return {"code":"AUTHORIZATION_CHANGED"}

@@ -24,6 +24,6 @@ def normalize(raw):
         if k in ORIGINAL and isinstance(v,str) and re.fullmatch(r"#[0-9a-fA-F]{6}",v):colors[k]=v.lower()
     texture=raw.get("texture","Circuito");texture=texture if texture in TEXTURES else "Circuito"
     font=raw.get("font","Rajdhani");font=font[:80] if isinstance(font,str) else "Rajdhani"
-    return {"theme":theme,"colors":colors,"texture":texture,"font":font,"font_size":bounded(raw.get("font_size"),13,10,20),"glow":bounded(raw.get("glow"),65,0,100),"motion":bounded(raw.get("motion"),80,0,100),"speed":bounded(raw.get("speed"),100,50,180),"autonomous":raw.get("autonomous",True) is True,"learn":raw.get("learn",True) is True,"animated_background":raw.get("animated_background",False) is True}
+    return {"theme":theme,"colors":colors,"texture":texture,"font":font,"font_size":bounded(raw.get("font_size"),16,12,24),"glow":bounded(raw.get("glow"),65,0,100),"motion":bounded(raw.get("motion"),80,0,100),"speed":bounded(raw.get("speed"),100,50,180),"autonomous":raw.get("autonomous",True) is True,"learn":raw.get("learn",True) is True,"animated_background":raw.get("animated_background",False) is True}
 def palette(raw):
     v=normalize(raw);return {**ORIGINAL,**PRESETS[v["theme"]],**v["colors"]}

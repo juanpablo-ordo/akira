@@ -2,11 +2,18 @@
 from pathlib import Path
 import time,math
 from PySide6.QtCore import Qt,QTimer,QRectF
-from PySide6.QtGui import QColor,QPainter,QPixmap,QFont,QLinearGradient
+from PySide6.QtGui import QColor,QPainter,QPixmap,QFont,QLinearGradient,QFontDatabase,QIcon
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QButtonGroup,QComboBox,QCheckBox,QSpinBox,QColorDialog,QFontComboBox,QFormLayout,QPlainTextEdit,QScrollArea,QMessageBox,QInputDialog,QSizePolicy)
 from .studio_palette import PRESETS,TEXTURES,normalize,palette,ORIGINAL
 from .gestures import CONTEXTS
+ASSETS=Path(__file__).resolve().parent/'assets'
+def install_brand(app):
+    for name in ('Rajdhani-Regular.ttf','Rajdhani-SemiBold.ttf'):
+        p=ASSETS/'fonts'/name
+        if p.is_file():QFontDatabase.addApplicationFont(str(p))
+    app.setFont(QFont('Rajdhani' if 'Rajdhani' in QFontDatabase.families() else 'Segoe UI',12))
+    icon=QIcon(str(ASSETS/'akira.ico'));app.setWindowIcon(icon);return icon
 class Surface(QWidget):
     def __init__(self):
         super().__init__();self.pref=normalize({});self.tile=None;self.phase=0;self.timer=QTimer(self);self.timer.setInterval(80);self.timer.timeout.connect(self.advance)
@@ -65,7 +72,9 @@ def style(pref):
     QPlainTextEdit {{padding:8px;}}
     QHeaderView::section {{background:{c['card']};color:{c['accent']};padding:6px;border:0;}}
     QTableWidget {{gridline-color:{c['card']};alternate-background-color:{c['card']};}}
-    QTabWidget::pane {{border:0;background:transparent;}}
+    QTabWidget::pane {{border:1px solid {c['line']};border-radius:8px;background:transparent;}}
+    QTabBar::tab {{background:{c['panel']};border:1px solid {c['line']};padding:8px 16px;border-top-left-radius:5px;border-top-right-radius:5px;}}
+    QTabBar::tab:selected {{background:{c['card']};color:{c['accent']};font-weight:700;}}
     QScrollArea {{border:0;background:transparent;}}
     QScrollBar:vertical {{background:{c['bg']};width:9px;}}
     QScrollBar::handle:vertical {{background:{c['muted']};border-radius:4px;min-height:24px;}}
@@ -82,7 +91,7 @@ class Appearance(QWidget):
         self.theme=QComboBox();self.theme.addItems(list(PRESETS));form.addRow("Tema",self.theme)
         self.texture=QComboBox();self.texture.addItems(TEXTURES);form.addRow("Textura instalada",self.texture)
         self.font=QFontComboBox();form.addRow("Tipografía",self.font)
-        self.font_size=QSpinBox();self.font_size.setRange(10,20);form.addRow("Tamaño de letra",self.font_size)
+        self.font_size=QSpinBox();self.font_size.setRange(12,24);form.addRow("Tamaño de letra",self.font_size)
         self.glow=QSpinBox();self.glow.setRange(0,100);self.glow.setSuffix("%");form.addRow("Brillo",self.glow)
         self.background=QCheckBox("Fondo animado");form.addRow(self.background)
         self.color_buttons={}
@@ -153,17 +162,18 @@ class Appearance(QWidget):
             except OSError:self.library_info.setText("No se pudo escribir la biblioteca.")
 def install_shell(window,base,layout,title):
     # Keep every existing tab widget and its signal connections. Navigation becomes vertical.
-    title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("◈  AKIRA "+__import__("akira").VERSION+"  /  STUDIO")
+    title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION+"  /  STUDIO CLEANROOM")
+    layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(38,38));brand.addWidget(logo);brand.addWidget(title,1);layout.insertLayout(0,brand)
     window.tabs.tabBar().hide();layout.removeWidget(window.tabs)
     # Move the original header and live status widgets into compact rows.
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
     header=QHBoxLayout();layout.addLayout(header);window.page_title=QLabel();window.page_title.setObjectName("studioPage");header.addWidget(window.page_title,1);header.addWidget(window.account_label,2)
-    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setFixedWidth(190);body.addWidget(rail)
+    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setMinimumWidth(192);rail.setMaximumWidth(235);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]
     icons=("⌂","▥","⇄","▤","≋","◎","◉","⚙","▧","↗","≡","◇","✦")
     for i in range(window.tabs.count()):
         label=window.tabs.tabText(i);b=QPushButton(icons[i%len(icons)]+"   "+label);b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
-    group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();nav.addWidget(QLabel("REAL / DEMO\nAutorización por cuenta"));body.addWidget(window.tabs,1)
+    group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();nav.addWidget(QLabel("REAL / DEMO\nAutorización por cuenta"));nav.addWidget(window.connection_badge);nav.addWidget(window.internet_badge);body.addWidget(window.tabs,1)
     def selected(i):
         if i<0:return
         window.nav_buttons[i].setChecked(True);window.page_title.setText(f"{i+1:02d}  /  {window.tabs.tabText(i).upper()}")

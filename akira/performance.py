@@ -2,6 +2,7 @@
 from datetime import datetime,timezone,timedelta
 from math import isfinite
 from .broker import _LOCK
+from .connectivity import initialize
 from .account_policy import mode
 def summarize(rows):
     net=sum(r["net"] for r in rows);gain=sum(max(0,r["net"]) for r in rows);loss=sum(max(0,-r["net"]) for r in rows)
@@ -15,7 +16,7 @@ def report(days,expected):
     import MetaTrader5 as m
     if days not in (1,7,30,90):raise ValueError("Periodo inválido")
     with _LOCK:
-        if not m.initialize(timeout=4000):raise RuntimeError("MT5 desconectado")
+        if not initialize(m):raise RuntimeError("MT5 desconectado")
         try:
             a=m.account_info()
             if not a or (a.login,a.server,mode(m,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")

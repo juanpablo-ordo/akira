@@ -9,6 +9,7 @@ from .order_journal import audit,begin_mutation,finish_mutation
 from .analytics import extra
 from .demo import MAGIC
 from .broker import _LOCK
+from .connectivity import initialize
 from .runner_policy import partial_volume,extension
 from .structural_protection import pivot_stop
 from .currency import conversion
@@ -19,7 +20,7 @@ def manage(gateway,snapshot,commission=0):
     if not gateway.armed:return []
     m=gateway._api();out=[]
     with _LOCK:
-        if not m.initialize(timeout=4000):return [{"code":"MT5_DISCONNECTED"}]
+        if not initialize(m):return [{"code":"MT5_DISCONNECTED"}]
         try:
             a=gateway._check(m,protect=True)
             try:fx=conversion(m,a.currency)

@@ -20,6 +20,8 @@ jobs:
           python -m unittest discover -s tests -v
       - name: Install pinned UI and packager
         run: python -m pip install -r requirements.txt
+      - name: Verify MT5 native dependency import
+        run: python -c "import numpy, MetaTrader5; assert numpy.array([1,2]).sum()==3; print(numpy.__version__, MetaTrader5.__version__)"
       - name: Source UI smoke test
         shell: pwsh
         run: |
@@ -27,7 +29,7 @@ jobs:
           python app.py --self-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --add-data 'akira/assets;akira/assets' --name AKIRA app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --collect-all MetaTrader5 --collect-all numpy --icon akira/assets/akira.ico --add-data 'akira/assets;akira/assets' --name AKIRA app.py
       - name: Include pinned CPU/Vulkan runtimes and Qwen/Gemma models
         run: python tools/fetch_components.py
       - name: Actual CPU generation smoke Qwen and Gemma
@@ -60,13 +62,13 @@ jobs:
         run: |
           $env:QT_QPA_PLATFORM='offscreen'
           $target=Join-Path $env:RUNNER_TEMP 'AKIRA-cleanroom-smoke'
-          $p=Start-Process -FilePath .\output\AKIRA-0.5.3-ENGINEERING-PREVIEW.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$target" -PassThru -Wait
+          $p=Start-Process -FilePath .\output\AKIRA-0.5.4-ENGINEERING-PREVIEW.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$target" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Install failed' }
           $p=Start-Process -FilePath (Join-Path $target 'AKIRA.exe') -ArgumentList '--self-check' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Installed self-check failed' }
           Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AKIRA-0.5.3-ENGINEERING-PREVIEW-NOT-STABLE
+          name: AKIRA-0.5.4-ENGINEERING-PREVIEW-NOT-STABLE
           path: output/
           if-no-files-found: error

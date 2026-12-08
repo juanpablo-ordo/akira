@@ -3,15 +3,18 @@ import time, threading
 from .market import Bar
 from .core import SYMBOLS, FRAMES
 from .account_policy import mode
+from .connectivity import initialize
 
 _LOCK=threading.Lock()
 
 def market_snapshot(frames):
     import MetaTrader5 as mt5
     with _LOCK:
-        if not mt5.initialize(timeout=4000):
+        if not initialize(mt5):
             raise RuntimeError("MT5: "+str(mt5.last_error()))
         try:
+            terminal=mt5.terminal_info()
+            if terminal is None or not terminal.connected:raise RuntimeError('MT5 sin conexión al bróker')
             account=mt5.account_info()
             if account is None: raise RuntimeError("MT5 sin cuenta")
             positions=mt5.positions_get(); orders=mt5.orders_get()
@@ -49,7 +52,7 @@ def research_history(symbol,frame,expected,count=1500):
     import MetaTrader5 as mt5
     if symbol not in SYMBOLS or frame not in FRAMES or not 700<=count<=3000:raise ValueError("Solicitud de historial inválida")
     with _LOCK:
-        if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+        if not initialize(mt5):raise RuntimeError("MT5 no disponible")
         try:
             a=mt5.account_info()
             if not a or (a.login,a.server,mode(mt5,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")
@@ -71,7 +74,7 @@ def tick_history(symbol,frame,expected,days=3):
         if not a or (a.login,a.server,mode(mt5,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")
         if not mt5.symbol_select(symbol,True):raise RuntimeError("Símbolo no disponible")
     with _LOCK:
-        if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+        if not initialize(mt5):raise RuntimeError("MT5 no disponible")
         try:
             check();raw=mt5.copy_rates_range(symbol,getattr(mt5,"TIMEFRAME_"+frame),start-timedelta(seconds=FRAMES[frame]*240),end)
             if raw is None:raise RuntimeError("Velas no disponibles")
@@ -81,7 +84,7 @@ def tick_history(symbol,frame,expected,days=3):
     while cursor<end:
         until=min(end,cursor+timedelta(hours=3))
         with _LOCK:
-            if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+            if not initialize(mt5):raise RuntimeError("MT5 no disponible")
             try:
                 check();raw=mt5.copy_ticks_range(symbol,cursor,until,mt5.COPY_TICKS_INFO)
                 if raw is None:raise RuntimeError("Ticks no disponibles")
@@ -98,7 +101,7 @@ def daily_closes(expected):
     import MetaTrader5 as mt5
     from datetime import datetime,timezone
     with _LOCK:
-        if not mt5.initialize(timeout=4000):raise RuntimeError("MT5 no disponible")
+        if not initialize(mt5):raise RuntimeError("MT5 no disponible")
         try:
             a=mt5.account_info()
             if not a or (a.login,a.server,mode(mt5,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")

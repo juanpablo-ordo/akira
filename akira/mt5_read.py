@@ -1,10 +1,11 @@
 """Optional MT5 read-only inspection; no order_send exists in this preview."""
+from .connectivity import initialize
 def inspect():
     try:
         import MetaTrader5 as mt5
     except ImportError:
         return {"status":"UNAVAILABLE","detail":"MetaTrader5 no está incluido en esta vista de ingeniería"}
-    if not mt5.initialize():
+    if not initialize(mt5):
         return {"status":"DISCONNECTED","detail":str(mt5.last_error())}
     try:
         account=mt5.account_info()

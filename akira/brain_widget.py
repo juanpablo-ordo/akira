@@ -10,11 +10,15 @@ class Brain(QWidget):
         self.colors={"En espera":"#23ddf4","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88","Analizando":"#23ddf4","Confirmado":"#44e5b5","Descartado":"#ffc45a"}
         self.accent="#23ddf4";self.secondary="#ed58cc";self.glow=.65;self.timer=QTimer(self);self.timer.setInterval(33);self.timer.timeout.connect(self.advance)
         rng=random.Random(42);self.nodes=[]
-        # A rounded, asymmetric two-lobed molecular silhouette; each node moves in depth.
-        for i in range(62):
-            side=-1 if i<31 else 1;ang=rng.random()*math.tau;z=rng.uniform(-1,1);r=math.sqrt(1-z*z)
-            self.nodes.append((side*.42+.62*r*math.cos(ang),.68*r*math.sin(ang)-.08,z,ang))
-        self.edges=[]
+        # Procedural samoyed: ears, fluffy cheeks, chest and muzzle; no image or GIF.
+        outline=[(-.97,-.04),(-.91,-.26),(-.79,-.43),(-.83,-.91),(-.69,-1.04),(-.35,-.66),(0,-.75),(.35,-.66),(.69,-1.04),(.83,-.91),(.79,-.43),(.91,-.26),(.97,-.04),(.83,.19),(.92,.35),(.66,.32),(.73,.51),(.47,.47),(.35,.70),(0,.91),(-.35,.70),(-.47,.47),(-.73,.51),(-.66,.32),(-.92,.35),(-.83,.19)]
+        self.outline_count=len(outline)
+        for i,(x,y) in enumerate(outline):self.nodes.append((x,y,rng.uniform(-.2,.2),i*.45))
+        for cx,cy,rx,ry,n in ((0,-.11,.72,.49,43),(-.62,-.67,.15,.22,9),(.62,-.67,.15,.22,9),(0,.49,.46,.25,18)):
+            for i in range(n):
+                a=rng.random()*math.tau;r=math.sqrt(rng.random())
+                self.nodes.append((cx+rx*r*math.cos(a),cy+ry*r*math.sin(a),rng.uniform(-.7,.7),a))
+        self.edges=[(i,(i+1)%self.outline_count) for i in range(self.outline_count)]
         for i,a in enumerate(self.nodes):
             near=sorted((sum((a[k]-b[k])**2 for k in range(3)),j) for j,b in enumerate(self.nodes) if j!=i)[:3]
             self.edges.extend((i,j) for _,j in near if i<j)
@@ -39,7 +43,7 @@ class Brain(QWidget):
         self.motion.step();self.update()
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w,h=self.width(),self.height();size=max(1.,min(w/2.75,h/2.18));cx=w*.5;cy=h*.43
+        w,h=self.width(),self.height();size=max(1.,min(w/2.65,h/2.55));cx=w*.5;cy=h*.47
         v=self.motion.values;t=self.motion.phase;primary=QColor(self.colors.get(self.state,self.accent));accent=QColor(self.accent);secondary=QColor(self.secondary)
         p.translate(cx,cy+size*(v["bounce"]+.026*math.sin(t*2.1)));p.rotate(math.degrees(v["tilt"])+2*math.sin(t*.9))
         energy=v["energy"]*self.motion.intensity;scale=size*v["spread"]*(1+.022*math.sin(t*2)+.025*self.level)
@@ -51,6 +55,9 @@ class Brain(QWidget):
         for i,(x,y,z,a) in enumerate(self.nodes):
             wave=math.sin(t*(1.1+energy)+a);xx=x+z*.10*math.sin(t*.8)+.028*wave;yy=y+.025*math.cos(t*1.5+i)+.025*z*math.sin(t)
             pts.append(QPointF(scale*xx,scale*yy))
+        silhouette=QPainterPath(pts[0])
+        for pt in pts[1:self.outline_count]:silhouette.lineTo(pt)
+        silhouette.closeSubpath();fill=QColor(primary);fill.setAlpha(18);p.setBrush(QBrush(fill));edge=QColor(primary);edge.setAlpha(100);p.setPen(QPen(edge,max(1.,scale*.009)));p.drawPath(silhouette)
         for i,j in self.edges:
             c=QColor(primary if (i+j)%3 else secondary);c.setAlpha(int(55+55*self.glow));p.setPen(QPen(c,max(.6,scale*.008)));p.drawLine(pts[i],pts[j])
         for i,pt in enumerate(pts):
@@ -74,8 +81,10 @@ class Brain(QWidget):
             if v["smile"]>.35 and eye<.8:path.quadTo(QPointF(x*scale,(-.20*eye-.02)*scale),QPointF((x+.13)*scale,.045*scale))
             else:path.cubicTo(QPointF((x-.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,.045*scale))
             line(path,max(2,scale*.04),primary)
-        mouth=QPainterPath(QPointF(-.115*scale,.24*scale))
+        nose=QPainterPath(QPointF(-.09*scale,.145*scale));nose.quadTo(QPointF(0,.09*scale),QPointF(.09*scale,.145*scale));nose.quadTo(QPointF(.04*scale,.23*scale),QPointF(0,.23*scale));nose.quadTo(QPointF(-.04*scale,.23*scale),QPointF(-.09*scale,.145*scale));nose.closeSubpath()
+        p.setPen(QPen(primary,max(1.5,scale*.013)));p.setBrush(QBrush(QColor('#0a1728')));p.drawPath(nose)
+        mouth=QPainterPath(QPointF(-.115*scale,.29*scale))
         openness=max(v["mouth"]*.11,self.level*.21 if self.state=="Hablando" else 0.)
-        mouth.quadTo(QPointF(0,(.24+.17*v["smile"]+openness)*scale),QPointF(.115*scale,.24*scale))
+        mouth.quadTo(QPointF(0,(.29+.17*v["smile"]+openness)*scale),QPointF(.115*scale,.29*scale))
         line(mouth,max(1.8,scale*.035),primary)
         p.resetTransform();p.setPen(primary);p.drawText(QRectF(0,h-26,w,24),Qt.AlignmentFlag.AlignCenter,self.state)
