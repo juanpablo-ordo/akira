@@ -5,6 +5,7 @@ from PySide6.QtGui import QPixmap,QIcon,QPainter,QColor
 from PySide6.QtSvg import QSvgRenderer
 
 PATHS={
+    "Notificaciones":'<path d="M5 17h14l-2-4V9a5 5 0 0 0-10 0v4Zm5 3a2 2 0 0 0 4 0M12 2v2"/>',
     "Balance":'<path d="M3 6h17v15H3ZM3 6V3h14v3M15 11h6v5h-6Z"/><circle cx="17" cy="13.5" r=".6"/>',
     "Patrimonio":'<path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
     "Flotante":'<path d="m2 20 6-10 5 5L22 3m-6 0h6v6"/>',

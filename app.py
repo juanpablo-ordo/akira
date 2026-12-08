@@ -207,6 +207,7 @@ class Window(QMainWindow):
         activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.activity_filter=QComboBox();self.activity_filter.addItems(["Todo","Análisis","Fuentes","Inteligencia","Ejecución","Diagnóstico"]);activity_box.addWidget(self.activity_filter);self.activity_filter.currentTextChanged.connect(self.refresh_activity_view)
         self.home_activity=studio_table(["Hora","Área","Actividad"]);self.home_activity.setMinimumHeight(240);self.home_activity.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents);self.home_activity.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.ResizeToContents);activity_box.addWidget(self.home_activity,1)
         actions,actions_box=card("Acciones rápidas");r.addWidget(actions,2)
+        self.home_auto=QCheckBox("Piloto automático");self.home_auto.setToolTip("Utiliza la misma autorización y límites que Operaciones");actions_box.addWidget(self.home_auto)
         for name,fn in (("Nueva revisión",self.refresh),("Pausar entradas",lambda:self.pause.setChecked(True)),("Detener nuevas entradas",self.emergency_pause),("Gestión de riesgo",lambda:self.navigate("Ajustes")),("Ver informes",lambda:self.navigate("Informes")),("Ir a registros",lambda:self.navigate("Registros")),("Personalizar",lambda:self.navigate("Apariencia"))):
             b=QPushButton(name);b.clicked.connect(fn);actions_box.addWidget(b)
             if name=="Detener nuevas entradas":b.setProperty("emergency",True)
@@ -256,6 +257,7 @@ class Window(QMainWindow):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.auto_switch=QCheckBox("Piloto automático (cuenta autorizada, riesgo compartido)")
         self.auto_switch.toggled.connect(self.toggle_auto);l.addWidget(self.auto_switch)
+        self.auto_switch.toggled.connect(lambda _:self.sync_home_auto());self.home_auto.toggled.connect(self.auto_switch.setChecked)
         self.tabs.addTab(scroll_page(a),"Operaciones")
         a=QWidget();outer=QVBoxLayout(a);l=section(outer,"01 · Conexión con MetaTrader 5","Se utiliza la cuenta abierta en el terminal. Conectarse no autoriza operaciones reales.")
         self.account_summary=QLabel("Sin lectura MT5");self.account_summary.setWordWrap(True);l.addWidget(self.account_summary)
@@ -643,6 +645,7 @@ class Window(QMainWindow):
     def notice(self,message):
         if self.notice_rows and self.notice_rows[-1]==message:return
         self.notice_rows.append(message);self.home_alerts.setText("\n".join(list(self.notice_rows)[-3:]))
+        if hasattr(self,"header_alerts"):self.header_alerts.setText(str(len(self.notice_rows)))
     def show_log_detail(self,row,*args):
         if 0<=row<len(self.visible_logs):self.log_text.setPlainText(dump(self.visible_logs[row]))
         else:self.log_text.clear()
@@ -703,6 +706,7 @@ class Window(QMainWindow):
             b.set_shape(pref["avatar_shape"]);b.set_fps(fps);b.configure(pref["autonomous"],pref["learn"],pref["motion"]/100,pref["speed"]/100,pref["glow"]/100,c["accent"],c["secondary"])
         self.studio_surface.apply(pref);self.setStyleSheet(studio_style(pref))
         for i,button in enumerate(self.nav_buttons):button.setIcon(navigation_icon(self.tabs.tabText(i),c["accent"]))
+        self.header_alerts.setIcon(navigation_icon("Notificaciones",c["accent"]))
         for label in self.findChildren(QLabel):
             if label.property("studioIcon"):label.setPixmap(navigation_icon(label.property("studioIcon"),c["accent"]).pixmap(28,28))
         for chart in [self.chart,*self.home_charts.values(),self.detached_chart]:
@@ -839,6 +843,10 @@ class Window(QMainWindow):
                 self.hide_amounts.blockSignals(True);self.hide_amounts.setChecked(True);self.hide_amounts.blockSignals(False)
                 self.status.setText("Importes protegidos; PIN no confirmado.")
         self.render_account();self.save()
+    def sync_home_auto(self):
+        self.home_auto.blockSignals(True);self.home_auto.setChecked(self.auto_switch.isChecked());self.home_auto.blockSignals(False)
+    def show_notifications(self):
+        QMessageBox.information(self,"Notificaciones de AKIRA","\n\n".join(list(self.notice_rows)[-20:]) or "No hay notificaciones en esta sesión.")
     def render_account(self):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
         authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and v.get("currency")==self.demo.armed_currency and not self.demo.uncertain)
@@ -888,7 +896,7 @@ class Window(QMainWindow):
     def toggle_auto(self,enabled):
         if not enabled:self.auto.stop();return
         if not self.demo.armed:
-            self.auto_switch.setChecked(False);return
+            self.auto_switch.setChecked(False);self.status.setText("Autoriza primero la cuenta en Operaciones para activar el piloto.");self.navigate("Operaciones");return
         kind=self.demo.armed_mode
         if QMessageBox.question(self,"Piloto "+kind,"¿Autorizar nuevas órdenes automáticas en "+kind+" hasta desactivarlo? "+("RIESGO DE PÉRDIDA DE DINERO REAL." if kind=="REAL" else "Fondos virtuales."))!=QMessageBox.StandardButton.Yes:
             self.auto_switch.setChecked(False);return
@@ -1486,6 +1494,7 @@ def main():
             assert w.hide_amounts.isChecked() and w.home_metrics["balance"].text()=="••••"
             with patch.object(QInputDialog,'getText',return_value=("123456",True)):w.hide_amounts.setChecked(False)
             assert not w.hide_amounts.isChecked();w.options.pop("pin",None)
+            w.home_auto.setChecked(True);assert not w.home_auto.isChecked() and not w.auto_switch.isChecked() and not w.auto.enabled and not w.demo.armed
             w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
             for shape in ("Samoyedo","Cerebro"):
                 w.appearance.avatar_shape.setCurrentText(shape);app.processEvents()

@@ -241,6 +241,7 @@ def install_shell(window,base,layout,title):
     # Move the original header and live status widgets into compact rows.
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
     window.page_title=QLabel();window.page_title.setObjectName("studioPage");brand.addWidget(window.page_title,1);window.account_label.setProperty("statusChip",True);brand.addWidget(window.account_label)
+    window.header_alerts=QPushButton();window.header_alerts.setIcon(navigation_icon("Notificaciones",palette(window.options.get("studio",{}))["accent"]));window.header_alerts.setIconSize(QSize(22,22));window.header_alerts.setToolTip("Notificaciones de esta sesión");window.header_alerts.setAccessibleName("Notificaciones");window.header_alerts.clicked.connect(window.show_notifications);brand.addWidget(window.header_alerts)
     body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setMinimumWidth(200);rail.setMaximumWidth(245);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]
 

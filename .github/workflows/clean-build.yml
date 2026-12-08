@@ -135,4 +135,5 @@ jobs:
           name: AKIRA-0.5.8-ENGINEERING-PREVIEW-NOT-STABLE
           path: output/
           if-no-files-found: error
+          compression-level: 0
 
