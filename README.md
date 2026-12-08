@@ -4,7 +4,7 @@ Aplicación Windows de análisis y ejecución BTCUSDm y XAUUSDm con interfaz Stu
 
 La conexión a MT5 distingue demo y real. Las solicitudes monetarias requieren autorización local y atraviesan validaciones de cuenta, riesgo, propuesta y bróker. La aplicación puede enviar y gestionar operaciones cuando se autoriza; conectarse o iniciar una prueba de interfaz no concede esa autorización.
 
-Incluye perfiles por símbolo, estrategias y runners por temporalidad, supervisión de protección, investigación, chat local, voz, informes y personalización procedural. La presencia de una función en código no acredita su validación física ni el cumplimiento integral de las grabaciones.
+Incluye perfiles por símbolo, estrategias y runners por temporalidad, supervisión de protección, investigación, conversación con Gemma, consultas de actualidad por Internet, voz, informes y personalización procedural. La presencia de una función en código no acredita su validación física ni el cumplimiento integral de las grabaciones.
 
 ## Ejecutar desde fuente
 
@@ -18,11 +18,13 @@ El instalador prepara Whisper small para reconocimiento local y usa los disposit
 
 Con dependencias y fuentes instaladas, `python app.py --self-check --capture-ui ui-validation` comprueba construcción de las páginas y captura la interfaz. No comprueba micrófono, calidad audible, operaciones reales ni rentabilidad.
 
+`--self-check-assistant` comprueba la ruta real de la interfaz: mensaje enviado durante el arranque, memoria entre turnos y respuesta con titulares obtenidos de Internet. Necesita los componentes instalados y conexión a las fuentes públicas. La prueba aislada no conecta con MT5 ni activa micrófono u órdenes. Evidencia de la revisión: [IA conectada y Studio](docs/ia-conectada-studio-verificacion.md).
+
 ## Construcción y actualización
 
 Push valida fuente e interfaz. Para construir una candidata Windows se ejecuta manualmente `AKIRA clean-room candidate Windows` con `build_installer=true` o se incluye `[build-candidate]` en el commit; conserva la misma revisión para los controles de fuente, EXE e instalación. Los componentes se reutilizan mediante caché y se verifican por SHA256 antes de incluirse.
 
-La configuración nueva exige un único `AKIRA-0.5.8-Setup.exe`, sin archivos BIN externos. El instalador descarga automáticamente Gemma, Qwen y Whisper, comprueba sus SHA256 y reutiliza los modelos válidos al actualizar o reparar. La primera instalación necesita Internet y unos 4.4 GB de modelos. Se comprueban arranque, conversación y reconocimiento desde el directorio instalado, reutilización y reparación de un modelo dañado. Consultar la ejecución y el commit exactos: tener estas pruebas configuradas no acredita que hayan aprobado. Publicación estable firmada y rollback integral siguen abiertos.
+La candidata actual usa un único `AKIRA-0.5.8-Setup.exe`, sin archivos BIN externos, con Gemma y Whisper dentro del EXE. Verifica sus SHA256 y reutiliza los modelos válidos al reparar. Qwen es una alternativa no incluida en este paquete; se conserva si ya existe. Las consultas de actualidad utilizan Internet y proveedores alternativos con fecha y enlace. Se comprueban arranque, conversación y reconocimiento desde el directorio instalado, reutilización y reparación de un modelo dañado. Consultar la ejecución, el commit y el SHA256 en el registro de verificación. Publicación estable firmada y rollback integral siguen abiertos.
 
 ## Resultados
 
