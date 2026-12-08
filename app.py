@@ -302,6 +302,7 @@ class Window(QMainWindow):
         r=QHBoxLayout();l.addLayout(r)
         for name,fn in (("Adjuntar documento",self.attach_document),("Adjuntar imagen / video",self.attach_media)):
             r.addWidget(chat_action(self,name,fn,"Adjuntar"))
+        r.addStretch()
         self.prompt=QLineEdit();self.prompt.setPlaceholderText("Escribe un mensaje para AKIRA…");self.prompt.returnPressed.connect(self.ask);l.addWidget(self.prompt)
         r=QHBoxLayout();l.addLayout(r)
         for name,fn,key in (("Enviar",self.ask,"Enviar"),("Llamar",lambda:self.navigate("IA y voz"),"Llamar"),("Dictar",self.listen,"IA y voz"),("Escuchar respuesta",self.speak,"Reproducir"),("Detener voz",self.stop_voice,"Detener")):

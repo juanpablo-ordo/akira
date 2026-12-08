@@ -98,7 +98,7 @@ def card(title=""):
 def metric(title):
     w,l=card();row=QHBoxLayout();l.addLayout(row);symbol=QLabel();symbol.setProperty("studioIcon",title);symbol.setPixmap(navigation_icon(title,ORIGINAL["accent"]).pixmap(28,28));row.addWidget(symbol);text=QVBoxLayout();row.addLayout(text,1);caption=QLabel(title);caption.setProperty("muted",True);caption.setWordWrap(True);value=QLabel("-");value.setProperty("metric",True);text.addWidget(caption);text.addWidget(value);return w,value
 def scroll_page(widget):
-    s=QScrollArea();s.setWidgetResizable(True);s.setFrameShape(QFrame.Shape.NoFrame);s.setWidget(widget);return s
+    s=QScrollArea();s.setWidgetResizable(True);s.setFrameShape(QFrame.Shape.NoFrame);s.setWidget(widget);widget.setObjectName("studioScrollContent");widget.setAutoFillBackground(False);s.viewport().setObjectName("studioViewport");s.viewport().setAutoFillBackground(False);return s
 def style(pref):
     a=normalize(pref);c=palette(a);font=a["font"].replace('"','').replace("'","").replace(";","").replace("{","").replace("}","").replace("\\","")
     # Qt selectors use a named shell and semantic properties; normal child controls remain functional.
@@ -130,6 +130,7 @@ def style(pref):
     QTabBar::tab {{background:{c['panel']};border:1px solid {c['line']};padding:8px 16px;border-top-left-radius:5px;border-top-right-radius:5px;}}
     QTabBar::tab:selected {{background:{c['card']};color:{c['accent']};font-weight:700;}}
     QScrollArea {{border:0;background:transparent;}}
+    QWidget#studioScrollContent,QWidget#studioViewport {{background:transparent;}}
     QScrollBar:vertical {{background:{c['bg']};width:9px;}}
     QScrollBar::handle:vertical {{background:{c['muted']};border-radius:4px;min-height:24px;}}
     QCheckBox {{spacing:8px;padding:3px;}}
