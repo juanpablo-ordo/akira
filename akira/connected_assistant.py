@@ -18,7 +18,7 @@ def public_query(question):
     if re.search(r'\b(oro|gold|xau\w*)\b',q):topics.append('"gold price"')
     if re.search(r'\b(fed|fomc|inflacion|inflation|tasas)\b',q):topics.append('"Federal Reserve"')
     if not topics:return None
-    return '('+' OR '.join(topics)+')'
+    return topics[0] if len(topics)==1 else '('+' OR '.join(topics)+')'
 
 
 @dataclass

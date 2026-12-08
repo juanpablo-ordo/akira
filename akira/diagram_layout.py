@@ -49,6 +49,7 @@ def apply_reference_layout(window):
     identity.addWidget(VoiceWave(brain));window.home_summary.setProperty('statusChip',True)
     identity.addWidget(window.home_summary);identity.addStretch()
     hero.setProperty('hero',True)
+    window.home_brain.show_state=False;window.brain.show_state=False
     main=hero.parentWidget().layout().itemAt(1).layout()
     # The private-account switch has moved into the rail, so the hero is row 1.
     if main and main.count()>=3:

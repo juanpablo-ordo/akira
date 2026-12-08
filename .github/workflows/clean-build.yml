@@ -133,6 +133,33 @@ jobs:
           path: output/
           if-no-files-found: error
           compression-level: 0
+  assistant_review:
+    needs: candidate
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[check-ai]')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      AKIRA_COMPONENT_CACHE: ${{ github.workspace }}/.component-cache
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip install -r requirements.txt tzdata==2025.2
+      - uses: actions/cache/restore@v4
+        with:
+          path: .component-cache
+          key: ${{ runner.os }}-akira-components-${{ hashFiles('tools/fetch_components.py') }}
+          restore-keys: ${{ runner.os }}-akira-components-
+      - name: Prepare verified components without building an installer
+        run: python tools/fetch_components.py
+      - name: Real model context and structured-review checks
+        run: python -m tools.smoke_models
+      - name: Real GUI cold-start, memory and Internet conversation
+        run: python app.py --self-check-assistant --component-root dist/AKIRA/components
   installation:
     needs: candidate
     if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))

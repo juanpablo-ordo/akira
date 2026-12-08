@@ -50,6 +50,8 @@ $null = Install-Stage 'fresh' 1200
 $app = Join-Path $target 'AKIRA.exe'
 Run-Stage 'installed-ui' $app @('--self-check') 180
 Run-Stage 'installed-gemma' $app @('--self-check-model') 180
+Run-Stage 'installed-assistant' $app @('--self-check-assistant','--check-report',"$(Join-Path $env:RUNNER_TEMP 'AKIRA-check-assistant.json')") 600
+Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'AKIRA-check-assistant.json')
 Run-Stage 'installed-voice' $app @('--self-check-voice') 180
 $repairLog = Install-Stage 'reuse' 600
 $repair = Get-Content -LiteralPath $repairLog -Raw

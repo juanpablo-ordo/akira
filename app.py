@@ -805,7 +805,9 @@ class Window(QMainWindow):
                         self.mt5_connected=False;self.connection_badge.setText("MT5 desconectado · reintentando");self.snapshot={};self.render_account();self.render()
                     if key in ("call","voice","audio-check"):self.partial_label.setText(message);self.call_label.setText("Error · "+message);self.call_state.emit("Error")
                     if key=="chat":
-                        self.chat.appendPlainText("AKIRA: "+message);self.chat_status.setText(message);self.model_ready=False
+                        self.model_ready=bool(self.runtime.ready and self.runtime.proc is not None and self.runtime.proc.poll() is None)
+                        if getattr(self,'chat_session',self.conversations.id)!=self.conversations.id:continue
+                        self.chat.appendPlainText("AKIRA: "+message);self.chat_status.setText(message)
                         # Preserve the failed input for a deliberate retry, without re-running an operation.
                         if getattr(self,"last_chat_input","") and not self.prompt.text():self.prompt.setText(self.last_chat_input)
                     if key in ("runtime-start","runtime-repair","model-selection"):self.runtime_status.setText(message)
@@ -819,7 +821,7 @@ class Window(QMainWindow):
         for item in self.agenda.due():
             if item["id"] not in self.agenda_notified:
                 self.agenda_notified.add(item["id"]);self.notice("Recordatorio: "+item["text"]);self.tray.showMessage("AKIRA · Recordatorio",item["text"])
-        self.home_metrics["cycle"].setText("Analizando" if any(k.startswith("auto-") or k=="MT5" for k in self.jobs) else "En espera")
+        self.home_metrics["cycle"].setText("Analizando" if any(k.startswith("auto-") or k=="MT5" for k in self.jobs) else f"{max(0,self.cycle.remainingTime()//1000):02d} s" if self.mt5_connected else "Sin MT5")
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def protection_cycle(self):
@@ -872,7 +874,7 @@ class Window(QMainWindow):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
         authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and v.get("currency")==self.demo.armed_currency and not self.demo.uncertain)
         hidden=self.hide_amounts.isChecked()
-        self.account_label.setText("MT5: "+mode+" · "+("AUTORIZADO" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+("••••" if hidden else str(v.get("equity","—"))+" "+str(v.get("currency",""))))
+        self.account_label.setText("Cuenta: "+mode);self.account_label.setToolTip(("AUTORIZADA" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+("••••" if hidden else str(v.get("equity","—"))+" "+str(v.get("currency",""))))
         summary=dump({k:("••••" if hidden and k in ("balance","equity","margin","margin_free","margin_level") else v.get(k)) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
         self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+("••••" if hidden else str(self.core.snapshot()["global_limit"])+" USD"))
         self.home_markets.setPlainText(dump({s:{k:d.get(k) for k in ("bid","ask","tick_time","frame","error")} for s,d in v.get("symbols",{}).items()}))
@@ -1045,9 +1047,11 @@ class Window(QMainWindow):
         if (root/GEMMA_NAME).is_file():self.runtime_status.setText("Gemma ya está incluido. Pulsa Iniciar Gemma incluido; no necesitas descargarlo.");return
         if QMessageBox.question(self,"Reparar Gemma","Recuperar Gemma 4 E2B (3.1 GB) si falta en la instalación. Se verificará SHA256. ¿Continuar?")!=QMessageBox.StandardButton.Yes:return
         self.submit("gemma-download",lambda:download_gemma(self.store.root),lambda r:self.hardware_text.setPlainText(dump(r)))
+    def component_root(self):
+        return getattr(self,'validation_component_root',(Path(sys.executable).parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent)/'components')
     def start_gemma(self):
         if not self.model_change_allowed():return
-        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        root=self.component_root()
         model=root/GEMMA_NAME
         if not model.is_file():model=self.store.root/"models"/GEMMA_NAME
         layers=int(self.gpu_layers.value());mode="vulkan" if layers else "cpu"
@@ -1063,7 +1067,7 @@ class Window(QMainWindow):
             self.runtime_status.setText("Desautoriza entradas y termina solicitudes de IA antes de cambiar el modelo.");return
         if choice=="GEMMA":self.start_gemma();return
         if choice=="QWEN":self.bundled_model();return
-        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        root=self.component_root()
         present=(root/GEMMA_NAME).is_file() or (self.store.root/"models"/GEMMA_NAME).is_file()
         def done(hw):
             plan=select_model(hw,present)
@@ -1085,7 +1089,7 @@ class Window(QMainWindow):
         self.submit("runtime-log",lambda:{**self.runtime.diagnostic(),"inference":inference_diagnostics()},lambda r:self.hardware_text.setPlainText(dump(r)))
     def bundled_model(self):
         if not self.model_change_allowed():return
-        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        root=self.component_root()
         layers=int(self.gpu_layers.value()); mode="vulkan" if layers else "cpu"
         exe=next(iter((root/mode).rglob("llama-server.exe")),None);model=root/"qwen2.5-1.5b-instruct-q4_k_m.gguf"
         if not exe or not model.is_file():self.runtime_status.setText("Componentes no instalados");return
@@ -1272,7 +1276,7 @@ class Window(QMainWindow):
         if self.attachment and 'images' in self.attachment and not self.runtime.vision:
             self.chat_status.setText("Este adjunto necesita un modelo visual. Actívalo en IA y voz; tu mensaje se conserva.");return
         self.chat_status.setText("Solicitud enviada a AKIRA…")
-        self.last_chat_input=q;self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
+        self.chat_session=self.conversations.id;self.last_chat_input=q;self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
         if self.personal_command(q):return
         if q.lower().startswith("investiga:") or q.lower().startswith("busca en internet:"):
             self.ask_web(q.split(":",1)[1].strip(),q);return
@@ -1520,18 +1524,33 @@ def main():
             assert isinstance(answer,str) and answer.strip()
         finally:rt.stop()
         return 0
+    if '--self-check-assistant' in sys.argv:
+        from akira.assistant_selfcheck import check
+        check(Window,app);return 0
     if "--self-check" in sys.argv:
         import numpy as np
         import MetaTrader5 as mt5
         assert np.array([1,2]).sum()==3 and hasattr(mt5,"initialize")
         with tempfile.TemporaryDirectory() as d:
             w=Window(d);assert w.tabs.count()==15;assert w.tabs.tabText(6)=="Chat";assert w.preload.isChecked();assert w.studio_surface.pref['texture']=='Ninguna';assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
+            for timer in (w.cycle,w.research_timer,w.protect_timer,w.internet_timer,w.health_timer):timer.stop()
             for i in range(w.tabs.count()):
                 w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
                 if "--capture-ui" in sys.argv:
                     target=Path(sys.argv[sys.argv.index("--capture-ui")+1]);target.mkdir(parents=True,exist_ok=True);assert w.grab().save(str(target/f"{i+1:02d}.png"))
             w.hide_amounts.setChecked(True);assert w.home_metrics["balance"].text()=="••••";w.hide_amounts.setChecked(False)
             from unittest.mock import patch
+            with patch.object(w,'require_model',return_value=False):
+                w.prompt.setText('Mensaje durante la carga');w.ask();assert w.pending_chat is not None
+                w.prompt.setText('Mensaje editado');w.poll();assert w.pending_chat is None
+                w.prompt.setText('Mensaje conservado');w.ask();assert w.pending_chat is not None
+            w.model_ready=True
+            with patch.object(w,'require_model',return_value=True),patch('__main__.connected_answer',return_value='Prueba de ruta completa'):
+                w.poll()
+                deadline=time.monotonic()+3
+                while 'chat' in w.jobs and time.monotonic()<deadline:app.processEvents();w.poll();time.sleep(.01)
+                assert any('Prueba de ruta completa' in text for role,text in w.conversations.turns if role=='assistant')
+            w.model_ready=False;w.new_chat()
             w.options["pin"]=pin_hash("123456");w.hide_amounts.setChecked(True)
             with patch.object(QInputDialog,'getText',return_value=("000000",True)):w.hide_amounts.setChecked(False)
             assert w.hide_amounts.isChecked() and w.home_metrics["balance"].text()=="••••"

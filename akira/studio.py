@@ -113,7 +113,7 @@ def style(pref):
     QPushButton[settingsTile="true"] {{text-align:left;border:0;background:transparent;font-size:{a['font_size']+5}px;font-weight:700;}}
     QLabel {{background:transparent;}}
     QFrame[studioCard="true"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {c['panel']},stop:1 {c['bg']});border:1px solid {c['line']};border-radius:10px;}}
-    QLabel[sectionTitle="true"] {{color:{c['accent']};font-size:{a['font_size']+2}px;font-weight:700;padding-bottom:3px;}}
+    QLabel[sectionTitle="true"] {{color:{c['text']};font-size:{a['font_size']+2}px;font-weight:700;padding-bottom:3px;}}
     QLabel[muted="true"] {{color:{c['muted']};}}
     QLabel[metric="true"] {{font-size:{a['font_size']+7}px;font-weight:700;}}
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
@@ -203,7 +203,9 @@ class Appearance(QWidget):
         self.avatar_shape.setCurrentText(v["avatar_shape"]);self.theme.setCurrentText(v["theme"]);self.texture.setCurrentText(v["texture"]);self.font.setCurrentFont(QFont(v["font"]));self.font_size.setValue(v["font_size"]);self.glow.setValue(v["glow"]);self.background.setChecked(v["animated_background"]);self.auto.setChecked(v["autonomous"]);self.learn.setChecked(v["learn"]);self.motion.setValue(v["motion"]);self.speed.setValue(v["speed"]);self.density.setCurrentText(v["density"]);self.media_enabled.setChecked(v["background_enabled"]);self.fit.setCurrentText(v["background_fit"]);self.media_opacity.setValue(v["background_opacity"]);self.media_label.setText("Fondo importado · "+v["background_file"][-12:] if v["background_file"] else "Original");self.update_colors();self.lock=False
     def update_colors(self):
         for k,b in self.color_buttons.items():
-            c=palette(self.value)[k];b.setText(c);b.setStyleSheet("border:2px solid "+c+";")
+            c=palette(self.value)[k]
+            if b.property('swatch'):b.setText('');b.setToolTip(k+' · '+c);b.setStyleSheet('background:'+c+';border:1px solid #8cabb8;border-radius:13px;padding:0;')
+            else:b.setText(c);b.setStyleSheet("border:2px solid "+c+";")
     def choose_background(self,filters):
         path,_=QFileDialog.getOpenFileName(self,"Elige un fondo local (máx. 96 MiB)","",filters)
         if not path:return
@@ -254,7 +256,7 @@ def install_shell(window,base,layout,title):
     window.tabs.tabBar().hide();layout.removeWidget(window.tabs)
     # Move the original header and live status widgets into compact rows.
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
-    heading=QVBoxLayout();heading.setSpacing(0);window.page_title=QLabel();window.page_title.setObjectName("studioPage");heading.addWidget(window.page_title);window.page_subtitle=QLabel();window.page_subtitle.setObjectName('studioSubtitle');heading.addWidget(window.page_subtitle);brand.addLayout(heading,1);window.account_label.setProperty("statusChip",True);window.account_label.setMaximumWidth(250);window.account_label.setWordWrap(True);brand.addWidget(window.account_label)
+    heading=QVBoxLayout();heading.setSpacing(0);window.page_title=QLabel();window.page_title.setObjectName("studioPage");heading.addWidget(window.page_title);window.page_subtitle=QLabel();window.page_subtitle.setObjectName('studioSubtitle');heading.addWidget(window.page_subtitle);brand.addLayout(heading,1);window.account_label.setProperty("statusChip",True);window.account_label.setMaximumWidth(220);window.account_label.setWordWrap(False);window.account_label.setText('Cuenta: sin lectura');brand.addWidget(window.account_label)
     window.header_alerts=QPushButton();window.header_alerts.setIcon(navigation_icon("Notificaciones",palette(window.options.get("studio",{}))["accent"]));window.header_alerts.setIconSize(QSize(22,22));window.header_alerts.setToolTip("Notificaciones de esta sesión");window.header_alerts.setAccessibleName("Notificaciones");window.header_alerts.clicked.connect(window.show_notifications);brand.addWidget(window.header_alerts)
     body=QHBoxLayout();body.setSpacing(10);layout.addLayout(body,1);rail,nav=card();rail.setObjectName('navigationRail');rail.setMinimumWidth(184);rail.setMaximumWidth(202);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]

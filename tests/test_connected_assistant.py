@@ -8,7 +8,7 @@ import json
 class ConnectedAssistant(unittest.TestCase):
     def test_public_query_never_contains_account_or_user_text(self):
         q=public_query('Analiza BTCUSDm ahora; cuenta 123456, saldo 44, contraseña PRIVADA')
-        self.assertEqual(q,'(bitcoin)')
+        self.assertEqual(q,'bitcoin')
         self.assertIsNone(public_query('Recuerda que mi nombre es Luis'))
         self.assertIn('gold price',public_query('Noticias del oro hoy'))
 
