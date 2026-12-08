@@ -22,7 +22,7 @@ Con dependencias y fuentes instaladas, `python app.py --self-check --capture-ui 
 
 Push valida fuente e interfaz. Para construir una candidata Windows se ejecuta manualmente `AKIRA clean-room candidate Windows` con `build_installer=true` o se incluye `[build-candidate]` en el commit; conserva la misma revisión para los controles de fuente, EXE e instalación. Los componentes se reutilizan mediante caché y se verifican por SHA256 antes de incluirse.
 
-La configuración nueva exige un único `AKIRA-0.5.8-Setup.exe`, sin archivos BIN externos, y comprueba instalación y conversación Gemma desde el directorio instalado. Esta configuración no equivale a una instalación aprobada: consultar la ejecución y el commit exactos en el control de desarrollo. El sistema de actualización exige manifiesto compatible, origen y confianza criptográfica configurados; publicación estable firmada y rollback integral siguen abiertos.
+La configuración nueva exige un único `AKIRA-0.5.8-Setup.exe`, sin archivos BIN externos. El instalador descarga automáticamente Gemma, Qwen y Whisper, comprueba sus SHA256 y reutiliza los modelos válidos al actualizar o reparar. La primera instalación necesita Internet y unos 4.4 GB de modelos. Se comprueban arranque, conversación y reconocimiento desde el directorio instalado, reutilización y reparación de un modelo dañado. Consultar la ejecución y el commit exactos: tener estas pruebas configuradas no acredita que hayan aprobado. Publicación estable firmada y rollback integral siguen abiertos.
 
 ## Resultados
 

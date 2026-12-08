@@ -52,7 +52,8 @@ jobs:
       - name: Opt-in visual review from isolated self-check
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]')
         run: python -m tools.ui_review
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: components-cache
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         with:
           path: .component-cache
@@ -70,6 +71,8 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup missing' }
           & $iscc installer\compiler-probe.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc /O- /DCompilerProbe installer\akira.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --collect-all MetaTrader5 --collect-all numpy --icon akira/assets/akira.ico --add-data 'akira/assets;akira/assets' --name AKIRA app.py
@@ -83,7 +86,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from akira.voice_selfcheck import check; print(check())"
       - uses: actions/cache/save@v4
-        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
+        if: ((github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))) && steps.components-cache.outputs.cache-hit != 'true'
         with:
           path: .component-cache
           key: ${{ runner.os }}-akira-components-${{ hashFiles('tools/fetch_components.py') }}
@@ -114,6 +117,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-ChildItem output -Filter '*.bin') { throw 'Single EXE contract violated' }
           if (!(Test-Path output/AKIRA-0.5.8-Setup.exe)) { throw 'Single installer missing' }
+          $installerSize=(Get-Item output/AKIRA-0.5.8-Setup.exe).Length
+          Write-Host "Single EXE bytes: $installerSize"
+          if ($installerSize -ge 1000000000) { throw 'Model exclusion contract violated' }
       - name: Install and test candidate
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
@@ -128,7 +134,24 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Installed Gemma conversation failed' }
           $p=Start-Process -FilePath (Join-Path $target 'AKIRA.exe') -ArgumentList '--self-check-voice' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Installed local speech test failed' }
+          $repairLog=Join-Path $env:RUNNER_TEMP 'AKIRA-repair.log'
+          $p=Start-Process -FilePath .\output\AKIRA-0.5.8-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$target","/LOG=$repairLog" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Repair install failed' }
+          $repair=Get-Content -LiteralPath $repairLog -Raw
+          foreach ($name in @('gemma-4-E2B-it-Q4_K_M.gguf','qwen2.5-1.5b-instruct-q4_k_m.gguf','ggml-small-q5_1.bin')) {
+            if (!$repair.Contains("MODEL_REUSED:$name")) { throw "Repair did not reuse verified $name" }
+          }
+          if ($repair.Contains('MODEL_REQUIRED:')) { throw 'Repair requested an already verified model' }
+          $whisperPath=Join-Path $target 'components\ggml-small-q5_1.bin'
+          [IO.File]::WriteAllBytes($whisperPath,[byte[]](0,0))
+          $repairCorrupt=Join-Path $env:RUNNER_TEMP 'AKIRA-repair-corrupt.log'
+          $p=Start-Process -FilePath .\output\AKIRA-0.5.8-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$target","/LOG=$repairCorrupt" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Corrupt-model repair failed' }
+          $repaired=Get-Content -LiteralPath $repairCorrupt -Raw
+          if (!$repaired.Contains('MODEL_REQUIRED:ggml-small-q5_1.bin')) { throw 'Corrupt model was not detected' }
+          if ((Get-FileHash -LiteralPath $whisperPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb') { throw 'Corrupt-model repair digest mismatch' }
           Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
+          Get-Content output\SHA256.txt
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         with:

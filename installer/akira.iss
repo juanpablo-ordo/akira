@@ -21,8 +21,16 @@ UninstallDisplayIcon={app}\AKIRA.exe
 Uninstallable=yes
 CloseApplications=yes
 RestartApplications=no
+InfoBeforeFile=..\docs\instalacion-modelos.txt
+[Languages]
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Files]
-Source: "..\dist\AKIRA\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+#ifndef CompilerProbe
+Source: "..\dist\AKIRA\*"; DestDir: "{app}"; Excludes: "components\gemma-4-E2B-it-Q4_K_M.gguf,components\qwen2.5-1.5b-instruct-q4_k_m.gguf,components\ggml-small-q5_1.bin"; Flags: recursesubdirs createallsubdirs ignoreversion
+#endif
+Source: "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf"; DestName: "gemma-4-E2B-it-Q4_K_M.gguf"; DestDir: "{app}\components"; Hash: "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8"; ExternalSize: 3106738272; Flags: external download ignoreversion; Check: NeedGemma
+Source: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"; DestName: "qwen2.5-1.5b-instruct-q4_k_m.gguf"; DestDir: "{app}\components"; Hash: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"; ExternalSize: 1117320736; Flags: external download ignoreversion; Check: NeedQwen
+Source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/3e251d613ae82c33b1dcca9f0406c697c3f9d083/ggml-small-q5_1.bin"; DestName: "ggml-small-q5_1.bin"; DestDir: "{app}\components"; Hash: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"; ExternalSize: 190085487; Flags: external download ignoreversion; Check: NeedWhisper
 [Icons]
 Name: "{group}\AKIRA"; Filename: "{app}\AKIRA.exe"
 
@@ -31,6 +39,37 @@ Name: "{autodesktop}\AKIRA"; Filename: "{app}\AKIRA.exe"
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "AKIRA-Cleanroom"; Flags: uninsdeletevalue
 [Code]
+function NeedsModel(const Name, Digest: String): Boolean;
+var ModelPath: String;
+begin
+  ModelPath := ExpandConstant('{app}\components\') + Name;
+  Result := True;
+  if FileExists(ModelPath) then begin
+    try
+      Result := CompareText(GetSHA256OfFile(ModelPath), Digest) <> 0;
+    except
+      Result := True;
+    end;
+  end;
+  if Result then Log('MODEL_REQUIRED:' + Name)
+  else Log('MODEL_REUSED:' + Name);
+end;
+
+function NeedGemma: Boolean;
+begin
+  Result := NeedsModel('gemma-4-E2B-it-Q4_K_M.gguf', '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8');
+end;
+
+function NeedQwen: Boolean;
+begin
+  Result := NeedsModel('qwen2.5-1.5b-instruct-q4_k_m.gguf', '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e');
+end;
+
+function NeedWhisper: Boolean;
+begin
+  Result := NeedsModel('ggml-small-q5_1.bin', 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Root: String; FindRec: TFindRec;
 begin
