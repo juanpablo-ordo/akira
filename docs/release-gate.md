@@ -99,3 +99,6 @@ Four new recordings sampled visually: MT5 REAL detected in 0.5.4, chat returns a
 
 ## 0.5.6 video review
 See docs/video-review-2026-12-08.md. Actual activity table/filter, alert strip, compact price sparklines, broker daily net UTC and period cards, audit table/detail, escaped chat messages, dynamic owned loopback port, packaged installed Gemma conversation check, native speech preflight and lock. Local agenda and opt-in Home Assistant light/media actions with DPAPI token and user-confirmation; no external WhatsApp integration. No physical device, mic or real-account execution verification. Screenshots from actual program not mockups.
+
+## 0.5.7 video review follow-up
+Local image/video/GIF application background with explicit file selection, bounded hashed copy, silent video, fit/opacity and density settings, procedural avatar unchanged. Separate semantic cards within each symbol settings page and human readable option labels, dashboard/account amount mask, explicit data cleanup. Tests for file name/size bounds and mask. Real physical audio, broker, codec and complete video parity not certified.

@@ -1,12 +1,12 @@
 [Setup]
 AppId=AKIRA.CleanRoom.Preview
-AppName=AKIRA 0.5.6 Studio Engineering Preview
-AppVersion=0.5.6
+AppName=AKIRA 0.5.7 Studio Engineering Preview
+AppVersion=0.5.7
 DefaultDirName={localappdata}\AKIRA-CleanRoom-Preview
 DefaultGroupName=AKIRA CleanRoom Preview
 PrivilegesRequired=lowest
 OutputDir=..\output
-OutputBaseFilename=AKIRA-0.5.6-ENGINEERING-PREVIEW
+OutputBaseFilename=AKIRA-0.5.7-ENGINEERING-PREVIEW
 Compression=lzma2
 SolidCompression=yes
 DiskSpanning=yes
@@ -43,6 +43,7 @@ begin
       DeleteFile(Root + '\events.sqlite-shm');
       DeleteFile(Root + '\events.sqlite-journal');
       DeleteFile(Root + '\instance.lock');
+      DelTree(Root + '\backgrounds', True, True, True);
       DelTree(Root + '\models', True, True, True);
       DelTree(Root + '\user-python', True, True, True);
       if FindFirst(Root + '\backup-*', FindRec) then begin

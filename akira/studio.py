@@ -1,12 +1,13 @@
 """Studio shell, installed textures, appearance controls and read-only dashboard cards."""
 from pathlib import Path
 import time,math
-from PySide6.QtCore import Qt,QTimer,QRectF
-from PySide6.QtGui import QColor,QPainter,QPixmap,QFont,QLinearGradient,QFontDatabase,QIcon
+from PySide6.QtCore import Qt,QTimer,QRectF,QUrl
+from PySide6.QtGui import QColor,QPainter,QPixmap,QFont,QLinearGradient,QFontDatabase,QIcon,QImageReader,QMovie
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QButtonGroup,QComboBox,QCheckBox,QSpinBox,QColorDialog,QFontComboBox,QFormLayout,QPlainTextEdit,QScrollArea,QMessageBox,QInputDialog,QSizePolicy,QGridLayout,QStyle,QLineEdit,QDoubleSpinBox,QTabWidget)
+from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QButtonGroup,QComboBox,QCheckBox,QSpinBox,QColorDialog,QFontComboBox,QFormLayout,QPlainTextEdit,QScrollArea,QMessageBox,QInputDialog,QSizePolicy,QGridLayout,QStyle,QLineEdit,QDoubleSpinBox,QTabWidget,QFileDialog)
 from .studio_palette import PRESETS,TEXTURES,normalize,palette,ORIGINAL
 from .gestures import CONTEXTS
+from .background_media import import_media,resolve_media
 ASSETS=Path(__file__).resolve().parent/'assets'
 def install_brand(app):
     for name in ('Rajdhani-Regular.ttf','Rajdhani-SemiBold.ttf'):
@@ -16,9 +17,48 @@ def install_brand(app):
     icon=QIcon(str(ASSETS/'akira.ico'));app.setWindowIcon(icon);return icon
 class Surface(QWidget):
     def __init__(self):
-        super().__init__();self.pref=normalize({});self.tile=None;self.phase=0;self.timer=QTimer(self);self.timer.setInterval(80);self.timer.timeout.connect(self.advance)
+        super().__init__();self.pref=normalize({});self.tile=None;self.phase=0;self.timer=QTimer(self);self.timer.setInterval(80);self.timer.timeout.connect(self.advance);self.media_root=None;self.media_key=None;self.media=None;self.movie=None;self.player=None;self.sink=None;self.media_error=""
+    def set_media_root(self,root):self.media_root=Path(root)
+    def stop_media(self):
+        if self.movie:self.movie.stop();self.movie.deleteLater();self.movie=None
+        if self.player:self.player.stop();self.player.deleteLater();self.player=None
+        if self.sink:self.sink.deleteLater();self.sink=None
+        self.media=None
+    def media_failed(self,message):self.media_error=str(message)[:200];self.update()
+    def start_media(self):
+        key=(self.pref["background_enabled"],self.pref["background_file"])
+        if key==self.media_key:return
+        self.stop_media();self.media_key=key;self.media_error=""
+        if not key[0] or not key[1] or self.media_root is None:return
+        path=resolve_media(self.media_root,key[1])
+        if not path:self.media_failed("Fondo local no disponible");return
+        try:
+            ext=path.suffix.lower()
+            if ext==".gif":
+                reader=QImageReader(str(path));size=reader.size()
+                if not size.isValid() or size.width()*size.height()>8_000_000:raise ValueError("GIF demasiado grande o inválido")
+                self.movie=QMovie(str(path));self.movie.setCacheMode(QMovie.CacheMode.CacheNone);self.movie.setScaledSize(size.scaled(1280,720,Qt.AspectRatioMode.KeepAspectRatio));self.movie.frameChanged.connect(self.update_movie)
+                if not self.movie.isValid():raise ValueError("GIF no compatible")
+                if self.isVisible():self.movie.start()
+            elif ext in (".mp4",".mov",".webm",".mkv"):
+                from PySide6.QtMultimedia import QMediaPlayer,QVideoSink
+                self.player=QMediaPlayer(self);self.sink=QVideoSink(self);self.player.setVideoSink(self.sink);self.sink.videoFrameChanged.connect(self.video_frame);self.player.errorOccurred.connect(lambda error,msg:self.media_failed(msg));self.player.setLoops(-1);self.player.setSource(QUrl.fromLocalFile(str(path)))
+                if self.isVisible():self.player.play()
+            else:
+                reader=QImageReader(str(path));reader.setAutoTransform(True);size=reader.size()
+                if not size.isValid() or size.width()*size.height()>30_000_000:raise ValueError("Imagen inválida o demasiado grande")
+                reader.setScaledSize(size.scaled(1920,1080,Qt.AspectRatioMode.KeepAspectRatio));img=reader.read()
+                if img.isNull():raise ValueError("No se pudo leer la imagen")
+                self.media=QPixmap.fromImage(img)
+        except Exception as exc:self.stop_media();self.media_failed(exc)
+    def update_movie(self,*args):
+        if self.movie:self.media=self.movie.currentPixmap();self.update()
+    def video_frame(self,frame):
+        if not self.isVisible() or not frame.isValid():return
+        img=frame.toImage()
+        if not img.isNull():self.media=QPixmap.fromImage(img.scaled(1280,720,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation));self.update()
     def apply(self,pref):
-        self.pref=normalize(pref);self.tile=None
+        self.pref=normalize(pref);self.start_media();self.tile=None
         name={"Circuito":"circuito","Nebulosa":"nebulosa","Ondas":"ondas","Hexagonal":"hexagonal","Grafito":"grafito"}.get(self.pref["texture"])
         if name:
             path=Path(__file__).resolve().parent/"assets"/"studio"/(name+".svg")
@@ -32,9 +72,18 @@ class Surface(QWidget):
     def showEvent(self,e):
         super().showEvent(e)
         if self.pref["animated_background"]:self.timer.start()
-    def hideEvent(self,e):self.timer.stop();super().hideEvent(e)
+        if self.movie:self.movie.start()
+        if self.player:self.player.play()
+    def hideEvent(self,e):
+        self.timer.stop()
+        if self.movie:self.movie.setPaused(True)
+        if self.player:self.player.pause()
+        super().hideEvent(e)
     def paintEvent(self,e):
         p=QPainter(self);c=palette(self.pref);gradient=QLinearGradient(0,0,self.width(),self.height());gradient.setColorAt(0,QColor(c["bg"]));gradient.setColorAt(1,QColor(c["panel"]));p.fillRect(self.rect(),gradient)
+        if self.media and not self.media.isNull():
+            aspect=Qt.AspectRatioMode.KeepAspectRatioByExpanding if self.pref["background_fit"]=="Rellenar" else Qt.AspectRatioMode.KeepAspectRatio
+            pix=self.media.scaled(self.size(),aspect,Qt.TransformationMode.SmoothTransformation);p.setOpacity(self.pref["background_opacity"]/100);p.drawPixmap((self.width()-pix.width())//2,(self.height()-pix.height())//2,pix)
         if self.tile:
             p.setOpacity(.18+.32*self.pref["glow"]/100);p.drawTiledPixmap(self.rect(),self.tile)
         if self.pref["animated_background"]:
@@ -51,6 +100,7 @@ def scroll_page(widget):
 def style(pref):
     a=normalize(pref);c=palette(a);font=a["font"].replace('"','').replace("'","").replace(";","").replace("{","").replace("}","").replace("\\","")
     # Qt selectors use a named shell and semantic properties; normal child controls remain functional.
+    pad={"Compacto":4,"Estándar":6,"Amplio":10}[a["density"]]
     return f"""
     QMainWindow {{background:{c['bg']};}}
     QWidget {{color:{c['text']};font-family:"{font}","Segoe UI";font-size:{a['font_size']}px;}}
@@ -61,7 +111,7 @@ def style(pref):
     QLabel[metric="true"] {{font-size:{a['font_size']+7}px;font-weight:700;}}
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
     QLabel#studioPage {{font-size:{a['font_size']+5}px;font-weight:700;}}
-    QPushButton {{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {c['card']},stop:1 {c['panel']});border:1px solid {c['line']};border-radius:7px;padding:6px 12px;text-align:center;min-height:20px;}}
+    QPushButton {{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {c['card']},stop:1 {c['panel']});border:1px solid {c['line']};border-radius:7px;padding:{pad}px 12px;text-align:center;min-height:20px;}}
     QPushButton:hover {{background:{c['card']};border-color:{c['accent']};}}
     QPushButton:pressed,QPushButton:checked {{background:{c['card']};color:{c['accent']};border:2px solid {c['accent']};}}
     QPushButton:disabled {{color:{c['muted']};border-color:{c['muted']};}}
@@ -95,7 +145,16 @@ class Appearance(QWidget):
         self.font=QFontComboBox();form.addRow("Tipografía",self.font)
         self.font_size=QSpinBox();self.font_size.setRange(12,24);form.addRow("Tamaño de letra",self.font_size)
         self.glow=QSpinBox();self.glow.setRange(0,100);self.glow.setSuffix("%");form.addRow("Brillo",self.glow)
-        self.background=QCheckBox("Fondo animado");form.addRow(self.background)
+        self.background=QCheckBox("Destello ambiental animado");form.addRow(self.background)
+        self.density=QComboBox();self.density.addItems(["Compacto","Estándar","Amplio"]);form.addRow("Densidad visual",self.density)
+        self.media_enabled=QCheckBox("Activar fondo local personalizado");form.addRow(self.media_enabled)
+        self.media_label=QLabel();self.media_label.setWordWrap(True);form.addRow("Archivo de fondo",self.media_label)
+        media_buttons=QHBoxLayout();form.addRow(media_buttons)
+        for caption,filters in (("Imagen","Imágenes (*.png *.jpg *.jpeg *.webp *.bmp)"),("Video","Video (*.mp4 *.mov *.webm *.mkv)"),("GIF","GIF (*.gif)")):
+            b=QPushButton(caption);b.clicked.connect(lambda checked=False,f=filters:self.choose_background(f));media_buttons.addWidget(b)
+        self.fit=QComboBox();self.fit.addItems(["Rellenar","Ajustar"]);form.addRow("Encuadre del fondo",self.fit)
+        self.media_opacity=QSpinBox();self.media_opacity.setRange(0,65);self.media_opacity.setSuffix("%");form.addRow("Visibilidad del fondo",self.media_opacity)
+        b=QPushButton("Quitar fondo personalizado");b.clicked.connect(self.clear_background);form.addRow(b)
         self.color_buttons={}
         for k,caption in (("bg","Fondo"),("panel","Panel"),("card","Tarjetas"),("line","Bordes"),("accent","Acento"),("secondary","Secundario"),("text","Texto"),("muted","Texto secundario"),("green","Positivo"),("red","Negativo"),("gold","Advertencia")):
             b=QPushButton();b.clicked.connect(lambda checked=False,k=k:self.pick(k));self.color_buttons[k]=b;form.addRow(caption,b)
@@ -121,15 +180,22 @@ class Appearance(QWidget):
         self.load_controls();self.refresh_library()
         self.theme.currentTextChanged.connect(self.change_theme);self.state.currentTextChanged.connect(self.preview.set_state)
         self.fps.currentTextChanged.connect(lambda s:window.fps.setCurrentText(s));window.fps.currentTextChanged.connect(self.fps.setCurrentText)
-        for widget in (self.texture,self.font,self.font_size,self.glow,self.background,self.auto,self.learn,self.motion,self.speed):
-            signal=widget.currentFontChanged if widget is self.font else widget.currentTextChanged if widget is self.texture else widget.toggled if isinstance(widget,QCheckBox) else widget.valueChanged
+        for widget in (self.texture,self.font,self.font_size,self.glow,self.background,self.auto,self.learn,self.motion,self.speed,self.density,self.media_enabled,self.fit,self.media_opacity):
+            signal=widget.currentFontChanged if widget is self.font else widget.currentTextChanged if isinstance(widget,QComboBox) else widget.toggled if isinstance(widget,QCheckBox) else widget.valueChanged
             signal.connect(self.changed)
     def load_controls(self):
         self.lock=True;v=self.value
-        self.theme.setCurrentText(v["theme"]);self.texture.setCurrentText(v["texture"]);self.font.setCurrentFont(QFont(v["font"]));self.font_size.setValue(v["font_size"]);self.glow.setValue(v["glow"]);self.background.setChecked(v["animated_background"]);self.auto.setChecked(v["autonomous"]);self.learn.setChecked(v["learn"]);self.motion.setValue(v["motion"]);self.speed.setValue(v["speed"]);self.update_colors();self.lock=False
+        self.theme.setCurrentText(v["theme"]);self.texture.setCurrentText(v["texture"]);self.font.setCurrentFont(QFont(v["font"]));self.font_size.setValue(v["font_size"]);self.glow.setValue(v["glow"]);self.background.setChecked(v["animated_background"]);self.auto.setChecked(v["autonomous"]);self.learn.setChecked(v["learn"]);self.motion.setValue(v["motion"]);self.speed.setValue(v["speed"]);self.density.setCurrentText(v["density"]);self.media_enabled.setChecked(v["background_enabled"]);self.fit.setCurrentText(v["background_fit"]);self.media_opacity.setValue(v["background_opacity"]);self.media_label.setText("Fondo importado · "+v["background_file"][-12:] if v["background_file"] else "Original");self.update_colors();self.lock=False
     def update_colors(self):
         for k,b in self.color_buttons.items():
             c=palette(self.value)[k];b.setText(c);b.setStyleSheet("border:2px solid "+c+";")
+    def choose_background(self,filters):
+        path,_=QFileDialog.getOpenFileName(self,"Elige un fondo local (máx. 96 MiB)","",filters)
+        if not path:return
+        try:self.value["background_file"]=import_media(self.window.store.root,path);self.value["background_enabled"]=True;self.load_controls();self.changed()
+        except (OSError,ValueError) as e:self.media_label.setText(str(e))
+    def clear_background(self):
+        self.value["background_file"]="";self.value["background_enabled"]=False;self.load_controls();self.changed()
     def pick(self,k):
         c=QColorDialog.getColor(QColor(palette(self.value)[k]),self,"Color "+k)
         if c.isValid():self.value["colors"][k]=c.name();self.changed()
@@ -138,8 +204,9 @@ class Appearance(QWidget):
         self.value["theme"]=name;self.value["colors"]={};self.changed()
     def changed(self,*args):
         if self.lock:return
-        self.value=normalize({**self.value,"theme":self.theme.currentText(),"texture":self.texture.currentText(),"font":self.font.currentFont().family(),"font_size":self.font_size.value(),"glow":self.glow.value(),"animated_background":self.background.isChecked(),"autonomous":self.auto.isChecked(),"learn":self.learn.isChecked(),"motion":self.motion.value(),"speed":self.speed.value()})
+        self.value=normalize({**self.value,"theme":self.theme.currentText(),"texture":self.texture.currentText(),"font":self.font.currentFont().family(),"font_size":self.font_size.value(),"glow":self.glow.value(),"animated_background":self.background.isChecked(),"autonomous":self.auto.isChecked(),"learn":self.learn.isChecked(),"motion":self.motion.value(),"speed":self.speed.value(),"density":self.density.currentText(),"background_enabled":self.media_enabled.isChecked(),"background_fit":self.fit.currentText(),"background_opacity":self.media_opacity.value()})
         self.update_colors();self.window.options["studio"]=self.value;self.window.apply_appearance()
+        if self.window.studio_surface.media_error:self.media_label.setText(self.window.studio_surface.media_error)
     def reset(self):self.value=normalize({});self.load_controls();self.changed()
     def save_preset(self):
         name,ok=QInputDialog.getText(self,"Preset","Nombre:")

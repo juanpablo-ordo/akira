@@ -1,5 +1,6 @@
 """Validated appearance settings, independent of Qt and execution."""
 import re
+from .background_media import valid_name
 ORIGINAL={"bg":"#010b18","panel":"#031326","card":"#031a31","line":"#23ddf4","accent":"#23ddf4","secondary":"#ed58cc","text":"#e3effa","muted":"#88a9bf","green":"#44e5b5","red":"#ff6d89","gold":"#ffc45a"}
 PRESETS={
  "AKIRA Original":{},
@@ -24,6 +25,9 @@ def normalize(raw):
         if k in ORIGINAL and isinstance(v,str) and re.fullmatch(r"#[0-9a-fA-F]{6}",v):colors[k]=v.lower()
     texture=raw.get("texture","Circuito");texture=texture if texture in TEXTURES else "Circuito"
     font=raw.get("font","Rajdhani");font=font[:80] if isinstance(font,str) else "Rajdhani"
-    return {"theme":theme,"colors":colors,"texture":texture,"font":font,"font_size":bounded(raw.get("font_size"),16,12,24),"glow":bounded(raw.get("glow"),65,0,100),"motion":bounded(raw.get("motion"),80,0,100),"speed":bounded(raw.get("speed"),100,50,180),"autonomous":raw.get("autonomous",True) is True,"learn":raw.get("learn",True) is True,"animated_background":raw.get("animated_background",False) is True}
+    media=raw.get("background_file","");media=media if valid_name(media) else ""
+    fit=raw.get("background_fit","Rellenar");fit=fit if fit in ("Rellenar","Ajustar") else "Rellenar"
+    density=raw.get("density","Estándar");density=density if density in ("Compacto","Estándar","Amplio") else "Estándar"
+    return {"background_file":media,"background_enabled":raw.get("background_enabled",False) is True,"background_fit":fit,"background_opacity":bounded(raw.get("background_opacity"),30,0,65),"density":density,"theme":theme,"colors":colors,"texture":texture,"font":font,"font_size":bounded(raw.get("font_size"),16,12,24),"glow":bounded(raw.get("glow"),65,0,100),"motion":bounded(raw.get("motion"),80,0,100),"speed":bounded(raw.get("speed"),100,50,180),"autonomous":raw.get("autonomous",True) is True,"learn":raw.get("learn",True) is True,"animated_background":raw.get("animated_background",False) is True}
 def palette(raw):
     v=normalize(raw);return {**ORIGINAL,**PRESETS[v["theme"]],**v["colors"]}

@@ -180,16 +180,18 @@ class Window(QMainWindow):
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
         self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.agenda=Agenda(root);self.activity_rows=deque(maxlen=400);self.notice_rows=deque(maxlen=40);self.agenda_notified=set();self.day_scope=None;self.day_checked=0;self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
         self.setWindowTitle("AKIRA "+VERSION+" | Studio Cleanroom");self.setWindowIcon(QApplication.instance().windowIcon());self.resize(1440,900);self.setMinimumSize(900,620);self.gestures=GestureLibrary(root)
-        base=Surface();self.studio_surface=base;self.setCentralWidget(base);layout=QVBoxLayout(base);layout.setContentsMargins(9,8,9,8);layout.setSpacing(7)
+        base=Surface();self.studio_surface=base;base.set_media_root(self.store.root);self.setCentralWidget(base);layout=QVBoxLayout(base);layout.setContentsMargins(9,8,9,8);layout.setSpacing(7)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
         layout.addWidget(title);layout.addWidget(QLabel("MT5 • Detección automática DEMO / REAL · autorización por cuenta"))
         self.account_label=QLabel("MT5: sin lectura · no autorizado");layout.addWidget(self.account_label)
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
         a=QWidget();l=QVBoxLayout(a);l.setContentsMargins(3,3,3,3);l.setSpacing(8)
-        r=QHBoxLayout();l.addLayout(r);self.home_metrics={}
+        r=QHBoxLayout();l.addLayout(r);self.home_metrics={};self.day_net_text="—"
+        self.hide_amounts=QCheckBox("Ocultar importes de Inicio y Cuenta");self.hide_amounts.setChecked(self.options.get("hide_amounts",False));self.hide_amounts.toggled.connect(self.toggle_amounts)
         for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("day_net","P/L del día UTC"),("limit","Riesgo reservado / límite"),("cycle","Ciclo de análisis")):
             w,value=metric(label);r.addWidget(w,1);self.home_metrics[key]=value
+        l.addWidget(self.hide_amounts)
         r=QHBoxLayout();l.addLayout(r,3);brain_card,brain_box=card("AKIRA  ·  AI TRADING ENGINE");r.addWidget(brain_card,5)
         self.home_brain=Brain(self.gestures);self.home_brain.setMinimumHeight(280);brain_box.addWidget(self.home_brain,1);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);brain_box.addWidget(self.home_summary)
         activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.activity_filter=QComboBox();self.activity_filter.addItems(["Todo","Análisis","Fuentes","Inteligencia","Ejecución","Diagnóstico"]);activity_box.addWidget(self.activity_filter);self.activity_filter.currentTextChanged.connect(self.refresh_activity_view)
@@ -339,34 +341,43 @@ class Window(QMainWindow):
         self.profile_switches={}
         for s in SYMBOLS:
             page=QWidget();page_layout=QVBoxLayout(page);l=section(page_layout,s+" · Estrategia, capital y protección","Riesgo: pérdida estimada máxima autorizada. R: unidad de riesgo original. ATR: volatilidad. Los límites no garantizan el precio de ejecución.")
-            form=QFormLayout();form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow);l.addLayout(form);p,_=self.core.profile(s)
+            p,_=self.core.profile(s);forms={}
+            for group,desc in (("Estrategia y marcos","Elige cómo busca entradas y qué velas utiliza."),("Capital y riesgo","Establece los límites de pérdidas y tamaño de operación."),("Protección y runners","Define cuándo proteger, reducir o prolongar una operación."),("Costes y pausas","Reserva financiación y establece pausas tras pérdidas.")):
+                box=section(l,group,desc);f=QFormLayout();f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow);box.addLayout(f);forms[group]=f
+            form=forms["Estrategia y marcos"]
+            def form_for(key):
+                if key in ("breakeven_r","trail_r","trail_atr","offset_usd","partial_pct","partial_at_r","extend_atr","min_net_goal","lock_profit_r","min_hold_bars"):return forms["Protección y runners"]
+                if key in ("carry_usd_per_lot_day","carry_budget_days","streak_pause_hours","streak_limit"):return forms["Costes y pausas"]
+                return forms["Capital y riesgo"]
             settings_tabs.addTab(scroll_page(page),"Bitcoin" if s=="BTCUSDm" else "Oro")
             enabled=QCheckBox(s);enabled.setChecked(p.enabled);self.profile_switches[s]=enabled;form.addRow(enabled)
             fields={}
-            for key,caption,lo,hi in (("risk_usd","Riesgo USD",.01,1e6),("min_rr","R:R mínimo",1,10),("breakeven_r","Equilibrio R",.1,10),("trail_r","Trailing R",.1,15),("trail_atr","ATR trailing",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6),("capital_pct","Tope % patrimonio por activo",.01,100),("lock_profit_r","Ganancia neta mínima para SL (R)",0,2),("streak_pause_hours","Horas de pausa por racha",1,72)):
-                w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
-            strategy=QComboBox();strategy.addItems(["ADAPTIVE","PENDINGS","RUNNER"]);strategy.setCurrentText(p.strategy);form.addRow("Estrategia",strategy)
-            lot_mode=QComboBox();lot_mode.addItems(["automatic","fixed"]);lot_mode.setCurrentText(p.lot_mode);form.addRow("Modo lote",lot_mode)
+            for key,caption,lo,hi in (("risk_usd","Pérdida estimada máxima (USD)",.01,1e6),("min_rr","Beneficio mínimo por unidad de riesgo (R:R)",1,10),("breakeven_r","Mover stop hacia equilibrio tras ganar (R)",.1,10),("trail_r","Iniciar seguimiento tras ganar (R)",.1,15),("trail_atr","Distancia del stop de seguimiento (ATR)",.1,10),("offset_usd","Ganancia protegida USD",0,1e6),("partial_pct","Cierre parcial % (0 desactiva)",0,75),("partial_at_r","Activación parcial R",1,10),("extend_atr","Extensión única TP ATR (0 desactiva)",0,1.5),("carry_usd_per_lot_day","Financiación estimada USD/lote/día",0,100000),("carry_budget_days","Días de financiación presupuestados",0,30),("symbol_daily_loss","Límite diario USD por símbolo (0 hereda global)",0,1e6),("symbol_exposure_cap","Exposición USD por símbolo (0 hereda global)",0,1e6),("runner_budget_pct","Riesgo runner % del límite monetario",1,100),("min_net_goal","Beneficio neto mínimo estimado (0 desactiva)",0,1e6),("capital_pct","Tope % patrimonio por activo",.01,100),("lock_profit_r","Ganancia neta mínima para SL (R)",0,2),("streak_pause_hours","Horas de pausa por racha",1,72)):
+                w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(2);w.setValue(getattr(p,key));fields[key]=w;form_for(key).addRow(caption,w)
+            strategy=QComboBox()
+            for title,key in (("Adaptativa","ADAPTIVE"),("Solo órdenes pendientes","PENDINGS"),("Solo operaciones runner","RUNNER")):strategy.addItem(title,key)
+            strategy.setCurrentIndex(max(0,strategy.findData(p.strategy)));form.addRow("Estrategia",strategy)
+            lot_mode=QComboBox();lot_mode.addItem("Calculado según riesgo","automatic");lot_mode.addItem("Fijo","fixed");lot_mode.setCurrentIndex(max(0,lot_mode.findData(p.lot_mode)));forms["Capital y riesgo"].addRow("Modo de lotaje",lot_mode)
             for key,caption,lo,hi in (("fixed_lot","Lote fijo",.001,100),("lot_cap","Tope lote (0 = sin tope)",0,100),("risk_pct","Tope % patrimonio (0 = dinero)",0,100)):
-                w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(3);w.setValue(getattr(p,key));fields[key]=w;form.addRow(caption,w)
-            tf=QComboBox();tf.addItems(list(FRAMES));tf.setCurrentText(p.frame);form.addRow("Marco",tf)
+                w=QDoubleSpinBox();w.setRange(lo,hi);w.setDecimals(3);w.setValue(getattr(p,key));fields[key]=w;form_for(key).addRow(caption,w)
+            tf=QComboBox();tf.addItems(list(FRAMES));tf.setCurrentText(p.frame);form.addRow("Temporalidad principal (duración de vela)",tf)
             pending=QCheckBox("Solo pendientes");pending.setChecked(p.pending_only);form.addRow(pending)
-            button=QPushButton("Aplicar "+s);form.addRow(button)
+            button=QPushButton("Guardar todos los ajustes de "+s);l.addWidget(button)
             vg=QCheckBox("Reducir riesgo con volatilidad alta");vg.setChecked(p.volatility_guard);form.addRow(vg)
             ar=QCheckBox("Priorizar por modelo estadístico validado");ar.setChecked(p.adaptive_rank);form.addRow(ar)
             integer_fields={}
             for key,caption,lo,hi in (("max_positions","Máximo posiciones potenciales (incluye pendientes)",1,4),("max_pending","Máximo pendientes",0,4),("streak_limit","Pérdidas consecutivas para pausa (0 desactiva)",0,20),("min_hold_bars","Velas completas antes de proteger",1,8)):
-                w=QDoubleSpinBox();w.setDecimals(0);w.setRange(lo,hi);w.setValue(getattr(p,key));integer_fields[key]=w;form.addRow(caption,w)
-            structural=QCheckBox("Ajustar SL a pivotes confirmados, nunca ampliar");structural.setChecked(p.structural_trail);form.addRow(structural)
-            pending_runner=QCheckBox("Gestionar pendientes ejecutadas como runners");pending_runner.setChecked(p.pending_runner);form.addRow(pending_runner)
-            swap=QCheckBox("Presupuestar swap del contrato (modos admitidos)");swap.setChecked(p.broker_swap);form.addRow(swap)
+                w=QDoubleSpinBox();w.setDecimals(0);w.setRange(lo,hi);w.setValue(getattr(p,key));integer_fields[key]=w;form_for(key).addRow(caption,w)
+            structural=QCheckBox("Ajustar SL a pivotes confirmados, nunca ampliar");structural.setChecked(p.structural_trail);forms["Protección y runners"].addRow(structural)
+            pending_runner=QCheckBox("Gestionar pendientes ejecutadas como runners");pending_runner.setChecked(p.pending_runner);forms["Protección y runners"].addRow(pending_runner)
+            swap=QCheckBox("Presupuestar swap del contrato (modos admitidos)");swap.setChecked(p.broker_swap);forms["Costes y pausas"].addRow(swap)
             more={}
             for frame in FRAMES:
                 box=QCheckBox("Evaluar además "+frame);box.setChecked(frame in p.extra_frames);more[frame]=box;form.addRow(box)
             def apply(checked=False,symbol=s,e=enabled,f=fields,t=tf,q=pending,st=strategy,lm=lot_mode,v=vg,a=ar,m=more,ints=integer_fields,struct=structural,pr=pending_runner,sw=swap):
                 try:
                     old,rev=self.core.profile(symbol); values={k:w.value() for k,w in f.items()}
-                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentText(),lot_mode=lm.currentText(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),structural_trail=struct.isChecked(),pending_runner=pr.isChecked(),broker_swap=sw.isChecked(),**{k:int(w.value()) for k,w in ints.items()},**values),rev)
+                    self.core.apply(symbol,replace(old,enabled=e.isChecked(),frame=t.currentText(),pending_only=q.isChecked(),strategy=st.currentData(),lot_mode=lm.currentData(),volatility_guard=v.isChecked(),adaptive_rank=a.isChecked(),extra_frames=tuple(k for k,b in m.items() if b.isChecked()),structural_trail=struct.isChecked(),pending_runner=pr.isChecked(),broker_swap=sw.isChecked(),**{k:int(w.value()) for k,w in ints.items()},**values),rev)
                     self.save();self.snapshot={};self.demo_proposals=[];self.demo_choice.clear();self.render();self.status.setText("Ajustes aplicados; actualizar mercado.")
                 except Exception as exc:self.status.setText(str(exc))
             button.clicked.connect(apply)
@@ -627,7 +638,7 @@ class Window(QMainWindow):
             from datetime import datetime,timezone
             day=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
             net=sum(x["net"] for x in data["rows"] if x["time"]>=day)
-            self.home_metrics["day_net"].setText(f"{net:+,.2f} {data['currency']}");self.day_scope=expected
+            self.day_net_text=f"{net:+,.2f} {data['currency']}";self.home_metrics["day_net"].setText("••••" if self.hide_amounts.isChecked() else self.day_net_text);self.day_scope=expected
         self.submit("daily-summary",lambda:financial_report(1,expected),done)
     def navigate(self,name):
         for i in range(self.tabs.count()):
@@ -730,7 +741,7 @@ class Window(QMainWindow):
         self.core.set_global(self.global_limit.value());self.save();self.demo_proposals=[];self.demo_choice.clear()
         self.status.setText("Límite global aplicado; revisar exposición existente.")
     def save(self):
-        self.options={**self.options,"voice_language":self.lang.currentText(),"mic_id":self.mic_id.text(),"speaker_id":self.speaker_id.text(),"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"recall":self.recall_switch.isChecked(),"region":self.region.text()[:80],"timezone":self.time_zone.currentText(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
+        self.options={**self.options,"hide_amounts":self.hide_amounts.isChecked(),"voice_language":self.lang.currentText(),"mic_id":self.mic_id.text(),"speaker_id":self.speaker_id.text(),"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"recall":self.recall_switch.isChecked(),"region":self.region.text()[:80],"timezone":self.time_zone.currentText(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
             pool=self.protect_pool if key=="protection" else self.trade_pool if key in ("MT5","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
@@ -800,18 +811,22 @@ class Window(QMainWindow):
                 for symbol in SYMBOLS:
                     self.submit("auto-"+symbol,lambda s=symbol:self.auto.step(value,model,commission,slip,research,only_symbol=s,experience=exp,experience_filter=use_filter,trace=self.market_activity.emit),self.auto_result)
         self.submit("MT5",lambda:market_snapshot(frames),done)
+    def toggle_amounts(self,*args):
+        self.render_account();self.save()
     def render_account(self):
         v=self.snapshot;mode=v.get("account_mode","DESCONECTADO")
         authorized=bool(self.demo.armed and tuple(v.get("account_id",[]))==(*self.demo.armed,self.demo.armed_mode) and v.get("currency")==self.demo.armed_currency and not self.demo.uncertain)
-        self.account_label.setText("MT5: "+mode+" · "+("AUTORIZADO" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+str(v.get("equity","—"))+" "+str(v.get("currency","")))
-        summary=dump({k:v.get(k) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
-        self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+str(self.core.snapshot()["global_limit"])+" USD")
+        hidden=self.hide_amounts.isChecked()
+        self.account_label.setText("MT5: "+mode+" · "+("AUTORIZADO" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+("••••" if hidden else str(v.get("equity","—"))+" "+str(v.get("currency",""))))
+        summary=dump({k:("••••" if hidden and k in ("balance","equity","margin","margin_free","margin_level") else v.get(k)) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
+        self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+("••••" if hidden else str(self.core.snapshot()["global_limit"])+" USD"))
         self.home_markets.setPlainText(dump({s:{k:d.get(k) for k in ("bid","ask","tick_time","frame","error")} for s,d in v.get("symbols",{}).items()}))
-        def money(value):return f"{value:,.2f} {v.get('currency','')}" if isinstance(value,(int,float)) else "—"
+        def money(value):return "••••" if hidden else f"{value:,.2f} {v.get('currency','')}" if isinstance(value,(int,float)) else "—"
         for key in ("balance","equity"):self.home_metrics[key].setText(money(v.get(key)))
-        if self.day_scope!=tuple(v.get("account_id",[])):self.home_metrics["day_net"].setText("—")
+        if self.day_scope!=tuple(v.get("account_id",[])):self.day_net_text="—"
+        self.home_metrics["day_net"].setText("••••" if hidden else self.day_net_text)
         self.home_metrics["floating"].setText(money(v["equity"]-v["balance"]) if isinstance(v.get("equity"),(int,float)) and isinstance(v.get("balance"),(int,float)) else "—")
-        limits=self.core.snapshot();self.home_metrics["limit"].setText(f"{limits['reserved']:,.2f} / {limits['global_limit']:,.2f} USD")
+        limits=self.core.snapshot();self.home_metrics["limit"].setText("••••" if hidden else f"{limits['reserved']:,.2f} / {limits['global_limit']:,.2f} USD")
         for s in SYMBOLS:
             d=v.get("symbols",{}).get(s,{});bid=d.get("bid");fresh=time.time()-10<=d.get("tick_time",0)<=time.time()+2
             self.home_prices[s].setText(f"{bid:,.2f} · BID"+("" if fresh else " · último dato") if isinstance(bid,(int,float)) else "Sin cotización")
@@ -820,7 +835,7 @@ class Window(QMainWindow):
             table.setRowCount(len(rows))
             for i,row in enumerate(rows):
                 for j,key in enumerate(keys):
-                    item=QTableWidgetItem("••••" if key=="ticket" and self.privacy.isChecked() else str(row.get(key,"—")))
+                    item=QTableWidgetItem("••••" if (key=="ticket" and self.privacy.isChecked()) or (hidden and key in ("volume","profit")) else str(row.get(key,"—")))
                     if key=="ticket":item.setData(Qt.ItemDataRole.UserRole,row.get(key))
                     table.setItem(i,j,item)
     def render(self):
@@ -1401,7 +1416,7 @@ class Window(QMainWindow):
         if self.background.isChecked() and not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
             self.end_call();self.stop_voice();self.tray.show();self.hide();e.ignore()
         else:
-            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.protect_timer.stop();self.timer.stop();self.health_timer.stop();self.internet_timer.stop();self.runtime.stop();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.protect_pool.shutdown(wait=False,cancel_futures=True);self.auto_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
+            self.auto.stop();self.core.pause(True);self.research_timer.stop();self.research.close();self.cycle.stop();self.protect_timer.stop();self.timer.stop();self.health_timer.stop();self.internet_timer.stop();self.runtime.stop();self.studio_surface.stop_media();self.liquidations.stop();self.end_call();self.stop_voice();self.pool.shutdown(wait=False,cancel_futures=True);self.ai_pool.shutdown(wait=False,cancel_futures=True);self.trade_pool.shutdown(wait=False,cancel_futures=True);self.protect_pool.shutdown(wait=False,cancel_futures=True);self.auto_pool.shutdown(wait=False,cancel_futures=True);self.save();e.accept()
     def exit_all(self):
         self.exiting=True;self.close();QApplication.quit()
 
@@ -1429,7 +1444,7 @@ def main():
                 w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
                 if "--capture-ui" in sys.argv:
                     target=Path(sys.argv[sys.argv.index("--capture-ui")+1]);target.mkdir(parents=True,exist_ok=True);assert w.grab().save(str(target/f"{i+1:02d}.png"))
-            w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
+            w.hide_amounts.setChecked(True);assert w.home_metrics["balance"].text()=="••••";w.hide_amounts.setChecked(False);w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
             w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"

@@ -15,3 +15,6 @@ Revisión visual de fotogramas cada 8 segundos de las cuatro grabaciones, con am
 | Estado | Voz neural y full-duplex físicos, mensajes externos, compatibilidad de dispositivos, fidelidad visual completa | Pendientes de verificación o de implementación. No se ejecutan acciones monetarias ni se inventan datos. |
 
 Referencia de API: https://developers.home-assistant.io/docs/api/rest/ y https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md.
+
+### Revisión adicional 0.5.7
+Fotogramas revisados de las cuatro grabaciones, 16 muestras por archivo y ampliación de 01-25-41 a 8 y 81 s. Se observan tarjetas de privacidad en Inicio, navegación con estados, y editor con elegir imagen/video/GIF y encuadre. Se incorporan fondos locales explícitos con copia acotada, Qt image/GIF/video sin audio, pausa al ocultar, opacidad y encuadre; el avatar sigue siendo procedural. Ajustes BTC/oro divididos por estrategia, capital, protección, costes y pausas; nombres de estrategia y lote traducidos sin alterar valores internos. Ocultar importes en Inicio y Cuenta es una opción de pantalla, no garantía de ocultación en informes u otras áreas. Pruebas físicas de formatos/codec y audio pendientes. No se ha transcrito el audio ni se considera completada la equivalencia visual o de integración externa.

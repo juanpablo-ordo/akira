@@ -30,7 +30,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: AKIRA-0.5.6-UI-VALIDATION
+          name: AKIRA-0.5.7-UI-VALIDATION
           path: ui-validation/
           if-no-files-found: error
       - name: Package candidate
@@ -67,7 +67,7 @@ jobs:
         run: |
           $env:QT_QPA_PLATFORM='offscreen'
           $target=Join-Path $env:RUNNER_TEMP 'AKIRA-cleanroom-smoke'
-          $p=Start-Process -FilePath .\output\AKIRA-0.5.6-ENGINEERING-PREVIEW.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$target" -PassThru -Wait
+          $p=Start-Process -FilePath .\output\AKIRA-0.5.7-ENGINEERING-PREVIEW.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$target" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Install failed' }
           $p=Start-Process -FilePath (Join-Path $target 'AKIRA.exe') -ArgumentList '--self-check' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw 'Installed self-check failed' }
@@ -76,6 +76,6 @@ jobs:
           Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AKIRA-0.5.6-ENGINEERING-PREVIEW-NOT-STABLE
+          name: AKIRA-0.5.7-ENGINEERING-PREVIEW-NOT-STABLE
           path: output/
           if-no-files-found: error
