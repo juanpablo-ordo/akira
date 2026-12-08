@@ -12,6 +12,7 @@ _QUEUE=threading.Condition()
 _ACTIVE=0
 _CAPACITY=1
 _OWN_KEY=None
+_OWN_PORT=8080
 _WAITERS=[]
 _SEQ=0
 _EPOCH=0
@@ -20,10 +21,10 @@ class InferenceError(RuntimeError):
         self.code=code;super().__init__(message)
 def runtime_state():
     with _QUEUE:return {"active":_ACTIVE,"waiting":len(_WAITERS),"capacity":_CAPACITY,"epoch":_EPOCH}
-def configure_runtime(capacity=1,key=None):
-    global _CAPACITY,_OWN_KEY,_EPOCH
+def configure_runtime(capacity=1,key=None,port=8080):
+    global _CAPACITY,_OWN_KEY,_EPOCH,_OWN_PORT
     with _QUEUE:
-        _CAPACITY=2 if capacity==2 else 1;_OWN_KEY=key;_EPOCH+=1;_QUEUE.notify_all()
+        _CAPACITY=2 if capacity==2 else 1;_OWN_KEY=key;_OWN_PORT=int(port);_EPOCH+=1;_QUEUE.notify_all()
 def diagnostics():
     with _STATS_LOCK:return list(_STATS)
 def clear_diagnostics():
@@ -101,7 +102,10 @@ def parse_json_object(answer):
     if not isinstance(d,dict):raise ValueError("Se requiere un objeto JSON")
     return d
 
-def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080/v1/chat/completions",json_mode=False,api_key=None,schema=None,on_delta=None,cancel=None,images=()):
+def local_chat(question,context,model,history=(),endpoint=None,json_mode=False,api_key=None,schema=None,on_delta=None,cancel=None,images=()):
+    default_endpoint=endpoint is None
+    if default_endpoint:
+        with _QUEUE:endpoint=f'http://127.0.0.1:{_OWN_PORT}/v1/chat/completions';epoch_at_selection=_EPOCH
     u=urlparse(endpoint)
     if u.scheme!="http" or u.hostname not in ("127.0.0.1","localhost","::1") or u.username or u.password:
         raise ValueError("Solo se admite backend HTTP local")
@@ -126,7 +130,8 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
     headers={"Content-Type":"application/json"}
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     started=time.monotonic();status="ERROR";request_started=None;epoch=runtime_state()["epoch"]
-    own=api_key is None and u.port==8080
+    own=api_key is None and (default_endpoint or u.port==_OWN_PORT)
+    if default_endpoint and own:epoch=epoch_at_selection
     try:
         with slot(json_mode):
             if own and runtime_state()["epoch"]!=epoch:raise InferenceError("MODEL_CHANGED","El cerebro cambió durante la espera; vuelve a solicitar análisis")

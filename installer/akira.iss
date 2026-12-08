@@ -1,12 +1,12 @@
 [Setup]
 AppId=AKIRA.CleanRoom.Preview
-AppName=AKIRA 0.5.5 Studio Engineering Preview
-AppVersion=0.5.5
+AppName=AKIRA 0.5.6 Studio Engineering Preview
+AppVersion=0.5.6
 DefaultDirName={localappdata}\AKIRA-CleanRoom-Preview
 DefaultGroupName=AKIRA CleanRoom Preview
 PrivilegesRequired=lowest
 OutputDir=..\output
-OutputBaseFilename=AKIRA-0.5.5-ENGINEERING-PREVIEW
+OutputBaseFilename=AKIRA-0.5.6-ENGINEERING-PREVIEW
 Compression=lzma2
 SolidCompression=yes
 DiskSpanning=yes
@@ -37,6 +37,7 @@ begin
       DeleteFile(Root + '\chat-v1.json');
       DeleteFile(Root + '\providers.dpapi');
       DeleteFile(Root + '\gestures-v1.json');
+      DeleteFile(Root + '\agenda-v1.json');
       DeleteFile(Root + '\events.sqlite');
       DeleteFile(Root + '\events.sqlite-wal');
       DeleteFile(Root + '\events.sqlite-shm');

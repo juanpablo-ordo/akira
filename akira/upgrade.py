@@ -66,7 +66,7 @@ def stage(store,trust_path,current):
 def backup(store):
     root=Path(tempfile.mkdtemp(prefix="backup-",dir=store.root))
     with store.lock:
-        for name in ("settings.json","chat-v1.json","providers.dpapi","gestures-v1.json"):
+        for name in ("settings.json","chat-v1.json","providers.dpapi","gestures-v1.json","agenda-v1.json"):
             p=store.root/name
             if p.is_file():shutil.copy2(p,root/name)
         with closing(sqlite3.connect(store.db)) as source,closing(sqlite3.connect(root/"events.sqlite")) as target:

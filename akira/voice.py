@@ -1,5 +1,5 @@
 """Windows native speech fallback. Not a neural voice or simultaneous streaming."""
-import json, subprocess, tempfile, os
+import json, subprocess, tempfile, os,threading
 from pathlib import Path
 
 SCRIPT=r"""
@@ -43,9 +43,13 @@ if($Mode -eq 'devices'){
 """
 class Voice:
     def __init__(self):
-        self.process=None
+        self.process=None;self.lock=threading.Lock()
     def devices(self):return json.loads(self.run('devices',{}))
     def run(self,mode,data):
+        if not self.lock.acquire(blocking=False):raise RuntimeError('Audio ocupado; termina la otra solicitud')
+        try:return self._run(mode,data)
+        finally:self.lock.release()
+    def _run(self,mode,data):
         if os.name!="nt": raise RuntimeError("Voz nativa requiere Windows")
         if self.process is not None and self.process.poll() is None: raise RuntimeError("Audio ocupado")
         with tempfile.TemporaryDirectory() as d:

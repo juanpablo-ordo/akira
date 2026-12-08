@@ -52,6 +52,9 @@ from akira.gestures import GestureLibrary
 from akira.studio import Surface,Appearance,card,metric,scroll_page,style as studio_style,install_shell,install_brand,compact_actions,compact_fields
 from akira.readable import readable,friendly_error,value as display_value
 from akira.connectivity import configure_terminal,network_probe
+from akira.studio_views import ChatView,Sparkline,table as studio_table,fill as fill_table,event_category
+from akira.personal_tools import Agenda,Home,intent as personal_intent,endpoint as home_endpoint,entity as home_entity
+from collections import deque
 from akira.credentials import get as credential
 from akira.studio_palette import normalize,palette,PRESETS
 from akira.desktop_tools import open_application,pin_hash,verify_pin,redact,startup,APP_NAMES
@@ -175,7 +178,7 @@ class Window(QMainWindow):
         self.model_ready=False;self.mt5_connected=False;self.connection_badge=QLabel("MT5: esperando conexión");self.connection_badge.setWordWrap(True);self.internet_badge=QLabel("Internet: verificando");self.internet_badge.setWordWrap(True)
         try:load_credentials(root)
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
-        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
+        self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.agenda=Agenda(root);self.activity_rows=deque(maxlen=400);self.notice_rows=deque(maxlen=40);self.agenda_notified=set();self.day_scope=None;self.day_checked=0;self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
         self.setWindowTitle("AKIRA "+VERSION+" | Studio Cleanroom");self.setWindowIcon(QApplication.instance().windowIcon());self.resize(1440,900);self.setMinimumSize(900,620);self.gestures=GestureLibrary(root)
         base=Surface();self.studio_surface=base;self.setCentralWidget(base);layout=QVBoxLayout(base);layout.setContentsMargins(9,8,9,8);layout.setSpacing(7)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
@@ -185,20 +188,21 @@ class Window(QMainWindow):
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
         a=QWidget();l=QVBoxLayout(a);l.setContentsMargins(3,3,3,3);l.setSpacing(8)
         r=QHBoxLayout();l.addLayout(r);self.home_metrics={}
-        for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("margin_free","Margen libre"),("limit","Riesgo reservado / límite"),("cycle","Ciclo de análisis")):
+        for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("day_net","P/L del día UTC"),("limit","Riesgo reservado / límite"),("cycle","Ciclo de análisis")):
             w,value=metric(label);r.addWidget(w,1);self.home_metrics[key]=value
         r=QHBoxLayout();l.addLayout(r,3);brain_card,brain_box=card("AKIRA  ·  AI TRADING ENGINE");r.addWidget(brain_card,5)
         self.home_brain=Brain(self.gestures);self.home_brain.setMinimumHeight(280);brain_box.addWidget(self.home_brain,1);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);brain_box.addWidget(self.home_summary)
-        activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.home_activity=QPlainTextEdit();self.home_activity.setReadOnly(True);self.home_activity.document().setMaximumBlockCount(300);self.home_activity.setMinimumHeight(280);activity_box.addWidget(self.home_activity,1)
+        activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.activity_filter=QComboBox();self.activity_filter.addItems(["Todo","Análisis","Fuentes","Inteligencia","Ejecución","Diagnóstico"]);activity_box.addWidget(self.activity_filter);self.activity_filter.currentTextChanged.connect(self.refresh_activity_view)
+        self.home_activity=studio_table(["Hora","Área","Actividad"]);self.home_activity.setMinimumHeight(240);self.home_activity.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents);self.home_activity.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.ResizeToContents);activity_box.addWidget(self.home_activity,1)
         actions,actions_box=card("Acciones rápidas");r.addWidget(actions,2)
         for name,fn in (("Nueva revisión",self.refresh),("Pausar entradas",lambda:self.pause.setChecked(True)),("Detener nuevas entradas",self.emergency_pause),("Gestión de riesgo",lambda:self.navigate("Ajustes")),("Ver informes",lambda:self.navigate("Informes")),("Ir a registros",lambda:self.navigate("Registros")),("Personalizar",lambda:self.navigate("Apariencia"))):
             b=QPushButton(name);b.clicked.connect(fn);actions_box.addWidget(b)
             if name=="Detener nuevas entradas":b.setProperty("emergency",True)
-        actions_box.addStretch()
-        r=QHBoxLayout();l.addLayout(r,2);self.home_prices={};self.home_charts={}
+        self.home_alerts=QLabel("Sin alertas registradas");self.home_alerts.setWordWrap(True);actions_box.addWidget(QLabel("Alertas y notificaciones"));actions_box.addWidget(self.home_alerts);actions_box.addStretch()
+        r=QHBoxLayout();l.addLayout(r,1);self.home_prices={};self.home_charts={}
         for symbol in SYMBOLS:
             w,box=card(symbol+" · MT5");r.addWidget(w,1);value=QLabel("Sin cotización");value.setProperty("metric",True);box.addWidget(value);self.home_prices[symbol]=value
-            chart=Chart();chart.setMinimumHeight(130);box.addWidget(chart,1);self.home_charts[symbol]=chart
+            chart=Sparkline();box.addWidget(chart,1);self.home_charts[symbol]=chart
         self.home_markets=QPlainTextEdit();self.home_markets.setReadOnly(True);self.home_markets.setMaximumHeight(100);self.home_markets.hide()
         self.tabs.addTab(scroll_page(a),"Inicio")
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
@@ -278,7 +282,7 @@ class Window(QMainWindow):
         self.personality=QComboBox();self.personality.addItems(["PROFESIONAL","AMIGABLE","CONCISO","HUMOR"]);self.personality.setCurrentText(self.options.get("personality","PROFESIONAL"));library.addWidget(QLabel("Personalidad"));library.addWidget(self.personality);library.addStretch()
         right,l=card("Chat con AKIRA");root_chat.addWidget(right,4)
         self.chat_status=QLabel("Preparando el motor local…");self.chat_status.setWordWrap(True);l.addWidget(self.chat_status)
-        self.chat=QPlainTextEdit();self.chat.setReadOnly(True);self.chat.setProperty("conversation",True);self.chat.setMinimumHeight(260);l.addWidget(self.chat,1)
+        self.chat=ChatView();self.chat.setMinimumHeight(260);l.addWidget(self.chat,1)
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
         self.attachment_label=QLabel("Sin adjunto");l.addWidget(self.attachment_label)
         r=QHBoxLayout();l.addLayout(r)
@@ -380,6 +384,9 @@ class Window(QMainWindow):
         l=section(outer,"02 · Actualizaciones verificadas","Solo paquetes compatibles, verificados y autorizados.")
         l.addWidget(QLabel("Canal estable: manifiesto, SHA256 y Authenticode. Instalación con confirmación y respaldo local."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);b=QPushButton("Preparar actualización Cleanroom firmada");b.clicked.connect(self.stage_update);l.addWidget(b);b=QPushButton("Instalar actualización preparada");b.clicked.connect(self.install_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(scroll_page(a),"Informes")
         a=QWidget();outer=QVBoxLayout(a);l=section(outer,"01 · Historial financiero","Datos confirmados por MT5. Resultado neto: ganancias menos costes; no predice resultados futuros.")
+        metrics_row=QHBoxLayout();l.addLayout(metrics_row);self.fin_metrics={}
+        for key,label in (("net","Resultado neto"),("deals","Ejecuciones"),("commission","Comisiones"),("realized_flow_drawdown","Descenso realizado")):
+            w,v=metric(label);metrics_row.addWidget(w);self.fin_metrics[key]=v
         self.fin_period=QComboBox();self.fin_period.addItems(["1","7","30","90"]);self.fin_period.setCurrentText("7");l.addWidget(QLabel("Periodo móvil (días UTC)"));l.addWidget(self.fin_period)
         self.fin_symbol=QComboBox();self.fin_symbol.addItems(["Todos",*SYMBOLS]);l.addWidget(QLabel("Filtrar instrumento"));l.addWidget(self.fin_symbol)
         for name,fn in (("Consultar historial real MT5",self.fetch_financial),("Exportar Excel financiero",self.financial_xlsx),("Exportar PDF financiero",self.financial_pdf)):
@@ -388,7 +395,7 @@ class Window(QMainWindow):
         self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);self.fin_text.setMinimumHeight(260);l.addWidget(self.fin_text);b=QPushButton("Guardar referencia y comparar periodos equivalentes");b.clicked.connect(self.compare_financial);l.addWidget(b);
         b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);
         self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter);self.tabs.addTab(scroll_page(a),"Rendimiento")
-        a=QWidget();outer=QVBoxLayout(a);l=section(outer,"Auditoría y motivos","Consulta qué ocurrió, por qué se descartó una operación y qué componentes fallaron.");b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);self.log_text.setMinimumHeight(320);l.addWidget(self.log_text);self.tabs.addTab(scroll_page(a),"Registros")
+        a=QWidget();outer=QVBoxLayout(a);l=section(outer,"Auditoría y motivos","Selecciona una fila para ver la explicación. Los errores antiguos no indican necesariamente un fallo actual.");r=QHBoxLayout();l.addLayout(r);self.log_filter=QComboBox();self.log_filter.addItems(["Todos","Errores","Trading","IA","Otros"]);r.addWidget(self.log_filter);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);r.addWidget(b);self.log_table=studio_table(["Fecha y hora","Área","Evento","Resumen"]);self.log_table.setMinimumHeight(260);l.addWidget(self.log_table,2);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);self.log_text.setMinimumHeight(140);l.addWidget(self.log_text,1);self.visible_logs=[];self.log_table.currentCellChanged.connect(self.show_log_detail);self.log_filter.currentTextChanged.connect(self.render_logs);self.tabs.addTab(a,"Registros")
         a=QWidget();system_root=QVBoxLayout(a);l=section(system_root,"01 · Privacidad y configuración","Las credenciales se cifran localmente. Personaliza la interfaz en Apariencia.")
         self.fps=QComboBox();self.fps.addItems(["5","10","15","20","30","60"]);self.fps.setCurrentText(str(self.options.get("fps",30)));l.addWidget(QLabel("FPS de los nodos"));l.addWidget(self.fps)
         self.theme_choice=QComboBox();self.theme_choice.addItems(list(PRESETS));self.theme_choice.setCurrentText(normalize(self.options.get("studio",{"theme":self.options.get("theme","AKIRA Original")}))["theme"]);l.addWidget(QLabel("Tema"));l.addWidget(self.theme_choice)
@@ -413,6 +420,7 @@ class Window(QMainWindow):
         b=QPushButton("Guardar o retirar credencial (DPAPI)");b.clicked.connect(self.configure_provider);l.insertWidget(1,b)
         b=QPushButton("Medir recursos NVIDIA y RAM");b.clicked.connect(lambda:self.submit("telemetry",telemetry,lambda v:self.hardware_text.setPlainText(dump(v))));l.insertWidget(0,b)
         self.appearance=Appearance(self);self.tabs.addTab(scroll_page(self.appearance),"Apariencia")
+        self.build_personal_page()
         install_shell(self,base,layout,title)
         self.tray=QSystemTrayIcon(QApplication.instance().windowIcon(),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
@@ -533,6 +541,94 @@ class Window(QMainWindow):
         if self.neural_switch.isChecked():
             if QMessageBox.question(self,"Prueba de voz","¿Enviar este texto de prueba a Azure Speech?")==QMessageBox.StandardButton.Yes:self.submit("voice",lambda:self.speech.speak("Hola, soy AKIRA.",language,voice,rate),lambda _:self.partial_label.setText("Prueba de voz terminada"))
         else:self.submit("voice",lambda:self.voice.run("speak",{"text":"Hola, soy AKIRA.","language":language,"rate":int(rate/2)}),lambda _:self.partial_label.setText("Prueba de voz terminada"))
+    def build_personal_page(self):
+        a=QWidget();outer=QVBoxLayout(a);r=QHBoxLayout();outer.addLayout(r,1)
+        agenda,box=card("Agenda y recordatorios locales");r.addWidget(agenda,1)
+        note=QLabel("Los recordatorios aparecen mientras AKIRA está abierta o en bandeja. No se envían mensajes externos.");note.setWordWrap(True);box.addWidget(note)
+        self.agenda_text=QLineEdit();self.agenda_text.setPlaceholderText("¿Qué quieres recordar?");box.addWidget(self.agenda_text)
+        from PySide6.QtWidgets import QDateTimeEdit
+        from PySide6.QtCore import QDateTime
+        self.agenda_date=QDateTimeEdit(QDateTime.currentDateTime().addSecs(3600));self.agenda_date.setCalendarPopup(True);self.agenda_date.setDisplayFormat("dd/MM/yyyy HH:mm");box.addWidget(self.agenda_date)
+        b=QPushButton("Guardar recordatorio");b.clicked.connect(self.add_agenda);box.addWidget(b)
+        self.agenda_table=studio_table(["Fecha local","Recordatorio","Estado"]);box.addWidget(self.agenda_table,1)
+        b=QPushButton("Marcar como completado");b.clicked.connect(lambda:self.change_agenda(False));box.addWidget(b);b=QPushButton("Eliminar seleccionado");b.clicked.connect(lambda:self.change_agenda(True));box.addWidget(b)
+        devices,d=card("Dispositivos y aplicaciones");r.addWidget(devices,1)
+        note=QLabel("Vincula tu propio Home Assistant compatible. AKIRA usa solo las entidades que seleccionas y confirma cada acción; no accede a tu red por iniciativa del modelo.");note.setWordWrap(True);d.addWidget(note)
+        form=QFormLayout();d.addLayout(form);self.home_url=QLineEdit(self.options.get("home_url",""));self.home_url.setPlaceholderText("https://tu-servidor");form.addRow("Servidor HTTPS",self.home_url);self.home_light=QLineEdit(self.options.get("home_light",""));self.home_light.setPlaceholderText("light.escritorio");form.addRow("Luz",self.home_light);self.home_media=QLineEdit(self.options.get("home_media",""));self.home_media.setPlaceholderText("media_player.altavoz");form.addRow("Reproductor",self.home_media)
+        b=QPushButton("Configurar token cifrado");b.clicked.connect(self.home_token);d.addWidget(b)
+        b=QPushButton("Guardar y comprobar dispositivos");b.clicked.connect(self.check_home);d.addWidget(b)
+        for name,q in (("Encender luces","enciende las luces"),("Apagar luces","apaga las luces"),("Luces azules","pon las luces azules"),("Pausar música","pausa la música"),("Reanudar música","reanuda la música"),("Siguiente canción","siguiente canción"),("Abrir calculadora","abre calculadora"),("Abrir explorador","abre explorador")):
+            b=QPushButton(name);b.clicked.connect(lambda checked=False,q=q:self.personal_command(q));d.addWidget(b)
+        compact_actions(d,2);self.personal_result=QLabel("Sin vincular");self.personal_result.setWordWrap(True);d.addWidget(self.personal_result);d.addStretch()
+        self.tabs.addTab(scroll_page(a),"Asistente personal");self.refresh_agenda()
+    def refresh_agenda(self):
+        self.agenda_visible=sorted(self.agenda.rows,key=lambda x:(x["done"],x["at"]))
+        from datetime import datetime
+        fill_table(self.agenda_table,[(datetime.fromtimestamp(x["at"]).strftime("%d/%m/%Y %H:%M"),x["text"],"Completado" if x["done"] else "Pendiente") for x in self.agenda_visible])
+        if self.agenda.error:self.status.setText(self.agenda.error)
+    def add_agenda(self):
+        try:self.agenda.add(self.agenda_text.text(),self.agenda_date.dateTime().toSecsSinceEpoch());self.agenda_text.clear();self.refresh_agenda()
+        except (ValueError,OSError) as e:self.status.setText(str(e))
+    def change_agenda(self,delete):
+        i=self.agenda_table.currentRow()
+        if not 0<=i<len(self.agenda_visible):return
+        ident=self.agenda_visible[i]["id"]
+        if delete and QMessageBox.question(self,"Agenda","¿Eliminar este recordatorio?")!=QMessageBox.StandardButton.Yes:return
+        try:(self.agenda.delete if delete else self.agenda.dismiss)(ident);self.refresh_agenda()
+        except (ValueError,OSError) as e:self.status.setText(str(e))
+    def home_token(self):
+        token,ok=QInputDialog.getText(self,"Home Assistant","Token de acceso de tu instalación:",QLineEdit.EchoMode.Password)
+        if ok:
+            try:save_credential("AKIRA_HOME_TOKEN",token);self.personal_result.setText("Token cifrado guardado.")
+            except Exception:self.personal_result.setText("No se pudo guardar el token.")
+    def home_config(self):
+        return Home(self.options.get("home_url",""),self.options.get("home_light",""),self.options.get("home_media",""))
+    def check_home(self):
+        try:
+            url=home_endpoint(self.home_url.text());light=self.home_light.text().strip();media=self.home_media.text().strip()
+            if light:home_entity(light,"light")
+            if media:home_entity(media,"media_player")
+            home=Home(url,light,media);self.options.update({"home_url":url,"home_light":light,"home_media":media});self.save()
+            self.submit("home-check",home.status,lambda result:self.personal_result.setText(dump(result)))
+        except ValueError as e:self.personal_result.setText(str(e))
+    def personal_command(self,q):
+        command=personal_intent(q)
+        if not command:return False
+        action,params=command;session=self.conversations.id
+        def done(answer):
+            self.personal_result.setText(answer)
+            if self.conversations.append(session,q,answer):self.history=list(self.conversations.turns);self.chat.appendPlainText("AKIRA: "+answer)
+        if action=="agenda":
+            pending=[x for x in self.agenda.rows if not x["done"]]
+            from datetime import datetime
+            done("\n".join(datetime.fromtimestamp(x["at"]).strftime("%d/%m %H:%M")+" · "+x["text"] for x in sorted(pending,key=lambda x:x["at"])) or "No tienes recordatorios pendientes.");return True
+        if "personal-action" in self.jobs:done("Hay una acción en curso.");return True
+        if QMessageBox.question(self,"Acción autorizada","¿Ejecutar esta solicitud?\n"+q)!=QMessageBox.StandardButton.Yes:return True
+        try:
+            if action=="app":fn=lambda:open_application(params["name"])
+            else:
+                home=self.home_config();fn=lambda:home.execute(action,params)
+            self.submit("personal-action",fn,done)
+        except ValueError as e:done(str(e))
+        return True
+    def refresh_activity_view(self):
+        selected=self.activity_filter.currentText();rows=[x for x in self.activity_rows if selected=="Todo" or x[1]==selected]
+        fill_table(self.home_activity,list(reversed(rows[-100:])))
+    def notice(self,message):
+        if self.notice_rows and self.notice_rows[-1]==message:return
+        self.notice_rows.append(message);self.home_alerts.setText("\n".join(list(self.notice_rows)[-3:]))
+    def show_log_detail(self,row,*args):
+        if 0<=row<len(self.visible_logs):self.log_text.setPlainText(dump(self.visible_logs[row]))
+        else:self.log_text.clear()
+    def update_daily(self,expected):
+        if len(expected)!=3:return
+        def done(data):
+            if tuple(self.snapshot.get("account_id",[]))!=expected:return
+            from datetime import datetime,timezone
+            day=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
+            net=sum(x["net"] for x in data["rows"] if x["time"]>=day)
+            self.home_metrics["day_net"].setText(f"{net:+,.2f} {data['currency']}");self.day_scope=expected
+        self.submit("daily-summary",lambda:financial_report(1,expected),done)
     def navigate(self,name):
         for i in range(self.tabs.count()):
             if self.tabs.tabText(i)==name:self.tabs.setCurrentIndex(i);return
@@ -540,7 +636,7 @@ class Window(QMainWindow):
         from datetime import datetime
         from zoneinfo import ZoneInfo
         stamp=datetime.fromtimestamp(row.get("time",time.time()),ZoneInfo(self.time_zone.currentText())).strftime("%H:%M:%S")
-        line=stamp+" · "+format_event(row);self.activity_text.appendPlainText(line);self.home_activity.appendPlainText(line)
+        message=format_event(row);line=stamp+" · "+message;self.activity_text.appendPlainText(line);self.activity_rows.append((stamp,event_category(row),message.replace("\n"," | ")));self.refresh_activity_view()
         if row.get("stage")=="GATEWAY_RESULT":
             reaction="Confirmado" if row.get("code")=="BROKER_ACCEPTED" else "Descartado"
             self.home_brain.react(reaction);self.brain.react(reaction)
@@ -646,6 +742,8 @@ class Window(QMainWindow):
                 try:done(f.result())
                 except Exception as e:
                     message=friendly_error(key,e);self.status.setText(message);self.store.event("error",{"task":key,"detail":str(e)[:300],"error_type":type(e).__name__,"error_code":getattr(e,"code","")})
+                    self.notice(message)
+                    if key in ("personal-action","home-check"):self.personal_result.setText("No se pudo confirmar la solicitud. "+str(e)[:180])
                     if key=="MT5":
                         self.mt5_connected=False;self.connection_badge.setText("MT5 desconectado · reintentando");self.snapshot={};self.render_account();self.render()
                     if key in ("call","voice","audio-check"):self.partial_label.setText(message);self.call_label.setText("Error · "+message);self.call_state.emit("Error")
@@ -661,6 +759,9 @@ class Window(QMainWindow):
             elif any(k.startswith("auto-") or k in ("MT5","market-preview","idea-review","demo-order") for k in self.jobs):state="Analizando"
             else:state="En espera"
             self.brain.set_state(state);self.home_brain.set_state(state)
+        for item in self.agenda.due():
+            if item["id"] not in self.agenda_notified:
+                self.agenda_notified.add(item["id"]);self.notice("Recordatorio: "+item["text"]);self.tray.showMessage("AKIRA · Recordatorio",item["text"])
         self.home_metrics["cycle"].setText("Analizando" if any(k.startswith("auto-") or k=="MT5" for k in self.jobs) else "En espera")
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
@@ -687,6 +788,8 @@ class Window(QMainWindow):
             from datetime import datetime
             from zoneinfo import ZoneInfo
             self.status.setText("MT5 leído · "+datetime.now(ZoneInfo(self.time_zone.currentText())).strftime("%H:%M:%S %Z"))
+            if time.time()-self.day_checked>=60 or self.day_scope!=tuple(value.get("account_id",[])):
+                self.day_checked=time.time();self.update_daily(tuple(value.get("account_id",[])))
             commission=self.demo_commission.value();slip=self.demo_slip.value();model=self.model.text()
             if time.time()-self.experience_requested>=1800 and len(value.get("account_id",[]))==3 and value.get("currency")=="USD":
                 self.refresh_experience(False)
@@ -705,7 +808,8 @@ class Window(QMainWindow):
         self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+str(self.core.snapshot()["global_limit"])+" USD")
         self.home_markets.setPlainText(dump({s:{k:d.get(k) for k in ("bid","ask","tick_time","frame","error")} for s,d in v.get("symbols",{}).items()}))
         def money(value):return f"{value:,.2f} {v.get('currency','')}" if isinstance(value,(int,float)) else "—"
-        for key in ("balance","equity","margin_free"):self.home_metrics[key].setText(money(v.get(key)))
+        for key in ("balance","equity"):self.home_metrics[key].setText(money(v.get(key)))
+        if self.day_scope!=tuple(v.get("account_id",[])):self.home_metrics["day_net"].setText("—")
         self.home_metrics["floating"].setText(money(v["equity"]-v["balance"]) if isinstance(v.get("equity"),(int,float)) and isinstance(v.get("balance"),(int,float)) else "—")
         limits=self.core.snapshot();self.home_metrics["limit"].setText(f"{limits['reserved']:,.2f} / {limits['global_limit']:,.2f} USD")
         for s in SYMBOLS:
@@ -830,7 +934,18 @@ class Window(QMainWindow):
             return self.demo.execute(p,review,evidence,commission,slip,expected=expected,permit=permit,authorization=authorization)
         self.submit("demo-order",run,lambda r:self.auto_result([r]))
     def render_logs(self):
-        rows=self.store.history(200);self.log_text.setPlainText(dump(redact(rows) if self.privacy.isChecked() else rows))
+        rows=self.store.history(200);rows=redact(rows) if self.privacy.isChecked() else rows;selected=self.log_filter.currentText();shown=[];display=[]
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        for row in rows:
+            kind=str(row.get("kind",""));p=row.get("payload",{});area="Errores" if kind=="error" else "Trading" if any(x in kind for x in ("candidate","order","protection","demo","trade")) else "IA" if any(x in kind for x in ("model","brain","inference")) else "Otros"
+            if selected!="Todos" and selected!=area:continue
+            stamp=datetime.fromtimestamp(row.get("time",0),ZoneInfo(self.time_zone.currentText())).strftime("%d/%m %H:%M:%S")
+            summary=friendly_error(p.get("task",""),p.get("detail","")) if kind=="error" else display_value(p.get("code",kind))
+            shown.append(row);display.append((stamp,area,kind.replace("_"," ").capitalize(),summary))
+        self.visible_logs=shown;fill_table(self.log_table,display)
+        if shown:self.log_table.selectRow(0);self.show_log_detail(0)
+        else:self.log_text.clear()
     def model_change_allowed(self):
         if self.demo.armed or any(k.startswith("auto-") or k in ("demo-order","call","chat","idea-review","runtime-start","runtime-repair","model-benchmark") for k in self.jobs):
             self.runtime_status.setText("Termina solicitudes y desautoriza cuenta antes de cambiar el cerebro.");return False
@@ -1075,9 +1190,10 @@ class Window(QMainWindow):
     def ask(self):
         q=self.prompt.text().strip()
         if not q or "chat" in self.jobs:return
-        if not parse_command(q) and not self.require_model(self.chat_status):return
+        if not parse_command(q) and not personal_intent(q) and not self.require_model(self.chat_status):return
         self.chat_status.setText("Solicitud enviada a AKIRA…")
         self.last_chat_input=q;self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
+        if self.personal_command(q):return
         if q.lower().startswith("investiga:") or q.lower().startswith("busca en internet:"):
             self.ask_web(q.split(":",1)[1].strip(),q);return
         if self.command(q):return
@@ -1176,20 +1292,26 @@ class Window(QMainWindow):
         listen=(lambda lang:self.speech.listen(lang,self.speech_partial.emit)) if neural else (lambda lang:self.voice.run("listen",{"language":lang}))
         speak=(lambda text,lang:self.speech.speak(text,lang,voice,rate)) if neural else (lambda text,lang:self.voice.run("speak",{"text":text,"language":lang,"rate":int(rate/2)}))
         context=self.assistant_context()
-        answer=lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) else local_chat(q,context,model,h))
+        answer=lambda q,h:("Solicitud operativa recibida; revisa la confirmación o resultado en pantalla." if parse_command(q) or personal_intent(q) else local_chat(q,context,model,h))
         def stream_answer(q,h,delta,cancel):
-            if parse_command(q):
+            if parse_command(q) or personal_intent(q):
                 a=answer(q,h);delta(a);return a
             return local_chat(q,context,model,h,on_delta=delta,cancel=cancel)
         self.call=DuplexCall(self.speech,answer,voice,rate,self.speech_partial.emit,stream_answer,self.audio_level.emit) if duplex else Call(listen,answer,speak,self.stop_voice)
         call=self.call
-        self.submit("call",lambda:call.run(language,self.call_state.emit,lambda q,a:self.call_turn.emit(session,q,a)),lambda text:self.call_label.setText(text))
+        def run_call():
+            if not neural:
+                installed=self.voice.devices();family=language.split("-")[0].lower()
+                if not any(str(x.get("language","")).lower().split("-")[0]==family for x in installed.get("recognizers",[])):raise RuntimeError("No hay reconocedor de Windows para el idioma seleccionado")
+            return call.run(language,self.call_state.emit,lambda q,a:self.call_turn.emit(session,q,a))
+        self.submit("call",run_call,lambda text:self.call_label.setText(text))
     def end_call(self):
         if self.call:self.call.stop()
     def on_call_turn(self,session,q,a):
         if self.conversations.append(session,q,a):
             self.history=list(self.conversations.turns);self.chat.appendPlainText("Tú: "+q+"\nAKIRA: "+a)
-            if parse_command(q):
+            if personal_intent(q):self.personal_command(q)
+            elif parse_command(q):
                 if QMessageBox.question(self,"Confirmar comando de voz","Se reconoció: "+q+"\n¿Ejecutar esta instrucción por la interfaz autorizada?")==QMessageBox.StandardButton.Yes:self.command(q)
     def trust_path(self):
         root=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
@@ -1252,7 +1374,9 @@ class Window(QMainWindow):
         days=int(self.fin_period.currentText());symbol=self.fin_symbol.currentText()
         def done(r):
             if tuple(self.snapshot.get("account_id",[]))!=expected:return
-            self.financial=filter_report(r,symbol);self.fin_text.setPlainText(dump({k:v for k,v in self.financial.items() if k not in ("rows","other_cash_flows")}))
+            self.financial=filter_report(r,symbol)
+            for k,v in self.fin_metrics.items():v.setText(str(self.financial["summary"].get(k,"—")) if k=="deals" else f"{self.financial['summary'].get(k,0):,.2f} {self.financial['currency']}")
+            self.fin_text.setPlainText(dump({k:v for k,v in self.financial.items() if k not in ("rows","other_cash_flows")}))
         self.submit("financial",lambda:financial_report(days,expected),done)
     def financial_xlsx(self):
         if not self.financial:return
@@ -1283,12 +1407,24 @@ class Window(QMainWindow):
 
 def main():
     app=QApplication(sys.argv);install_brand(app)
+    if "--self-check-model" in sys.argv:
+        root=(Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent)/"components"
+        exe=next((root/"cpu").rglob("llama-server.exe"));rt=LocalModel()
+        try:
+            rt.launch(exe,root/GEMMA_NAME,threads=4,context=2048,layers=0,slots=1);deadline=time.monotonic()+180
+            while not rt.healthy():
+                if rt.proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError("Gemma incluido no arrancó")
+                time.sleep(1)
+            answer=local_chat("Hola, salúdame brevemente en español.",{"personality":"AMIGABLE"},GEMMA_NAME)
+            assert isinstance(answer,str) and answer.strip()
+        finally:rt.stop()
+        return 0
     if "--self-check" in sys.argv:
         import numpy as np
         import MetaTrader5 as mt5
         assert np.array([1,2]).sum()==3 and hasattr(mt5,"initialize")
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==14;assert w.tabs.tabText(6)=="Chat";assert w.preload.isChecked();assert w.studio_surface.tile is not None;assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
+            w=Window(d);assert w.tabs.count()==15;assert w.tabs.tabText(6)=="Chat";assert w.preload.isChecked();assert w.studio_surface.tile is not None;assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
             for i in range(w.tabs.count()):
                 w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
                 if "--capture-ui" in sys.argv:

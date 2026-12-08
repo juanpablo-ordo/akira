@@ -2,7 +2,7 @@
 import os,json,tempfile,threading,ctypes
 from pathlib import Path
 from ctypes import wintypes
-KEYS=("AKIRA_AZURE_SPEECH_KEY","AKIRA_AZURE_SPEECH_REGION","AKIRA_YOUTUBE_API_KEY","AKIRA_COINGLASS_API_KEY")
+KEYS=("AKIRA_AZURE_SPEECH_KEY","AKIRA_AZURE_SPEECH_REGION","AKIRA_YOUTUBE_API_KEY","AKIRA_COINGLASS_API_KEY","AKIRA_HOME_TOKEN")
 _lock=threading.RLock();_values={};_path=None
 def transform(data,encrypt):
     if os.name!="nt":raise RuntimeError("DPAPI requiere Windows")

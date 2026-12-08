@@ -65,12 +65,12 @@ def style(pref):
     QPushButton:hover {{background:{c['card']};border-color:{c['accent']};}}
     QPushButton:pressed,QPushButton:checked {{background:{c['card']};color:{c['accent']};border:2px solid {c['accent']};}}
     QPushButton:disabled {{color:{c['muted']};border-color:{c['muted']};}}
-    QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:10px 12px;}}
+    QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:7px 12px;min-height:19px;}}
     QPushButton[nav="true"]:checked {{border:1px solid {c['accent']};border-left:4px solid {c['accent']};background:{c['card']};color:{c['accent']};font-weight:700;}}
     QLabel[statusChip="true"] {{border:1px solid {c['line']};border-radius:6px;padding:5px 9px;background:{c['panel']};}}
-    QPlainTextEdit[conversation="true"] {{font-family:"Segoe UI";font-size:{a['font_size']}px;}}
+    QTextBrowser[conversation="true"],QPlainTextEdit[conversation="true"] {{font-family:"Segoe UI";font-size:{a['font_size']}px;}}
     QPushButton[emergency="true"] {{border-color:{c['red']};color:{c['red']};}}
-    QLineEdit,QPlainTextEdit,QDoubleSpinBox,QSpinBox,QComboBox,QFontComboBox,QTableWidget {{background:{c['panel']};border:1px solid {c['line']};border-radius:5px;padding:4px;selection-background-color:{c['card']};}}
+    QLineEdit,QPlainTextEdit,QTextBrowser,QDoubleSpinBox,QSpinBox,QComboBox,QFontComboBox,QTableWidget {{background:{c['panel']};border:1px solid {c['line']};border-radius:5px;padding:4px;selection-background-color:{c['card']};}}
     QPlainTextEdit {{padding:8px;}}
     QHeaderView::section {{background:{c['card']};color:{c['accent']};padding:6px;border:0;}}
     QTableWidget {{gridline-color:{c['card']};alternate-background-color:{c['card']};}}
@@ -164,7 +164,7 @@ class Appearance(QWidget):
             except OSError:self.library_info.setText("No se pudo escribir la biblioteca.")
 def install_shell(window,base,layout,title):
     # Keep every existing tab widget and its signal connections. Navigation becomes vertical.
-    title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION+"  /  STUDIO CLEANROOM")
+    title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION+" · STUDIO")
     layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(38,38));brand.addWidget(logo);brand.addWidget(title);brand.addSpacing(18);layout.insertLayout(0,brand)
     window.tabs.tabBar().hide();layout.removeWidget(window.tabs)
     # Move the original header and live status widgets into compact rows.

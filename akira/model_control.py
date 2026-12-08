@@ -19,6 +19,10 @@ class LocalModel:
         if projector is not None and (not Path(projector).is_file() or Path(projector).suffix.lower()!='.gguf'):raise ValueError('Proyector visual inválido')
         with self.lock:
             self.stop();self.vision=bool(projector)
+            if self.publish:
+                # Pick a free private loopback port; never kill another server.
+                with socket.socket() as sock:
+                    sock.bind(('127.0.0.1',0));self.port=sock.getsockname()[1]
             self.restart_times.clear();self.recovery_blocked=False;self.fallback_used=False;self.last_error=None
             self.slots=slots;self.key=secrets.token_urlsafe(32)
             self.args=[str(exe.resolve()),"-m",str(model.resolve()),"--host","127.0.0.1","--port",str(self.port),
@@ -33,7 +37,7 @@ class LocalModel:
         self.proc=subprocess.Popen(self.args+["--api-key",self.key],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                                   creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         self.started=time.monotonic();self.failures=0;self.last_error=None;self.ready=False
-        if self.publish:clear_diagnostics();configure_runtime(self.slots,self.key)
+        if self.publish:clear_diagnostics();configure_runtime(self.slots,self.key,self.port)
         p=self.proc
         threading.Thread(target=self._read_log,args=(p,),daemon=True).start()
     def _read_log(self,p):
