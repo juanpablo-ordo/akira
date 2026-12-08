@@ -113,6 +113,11 @@ def style(pref):
     QLabel[metric="true"] {{font-size:{a['font_size']+7}px;font-weight:700;}}
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
     QLabel#studioPage {{font-size:{a['font_size']+5}px;font-weight:700;}}
+    QLabel#heroName {{font-size:46px;font-weight:700;color:{c['text']};}}
+    QLabel#heroCaption {{font-size:13px;color:{c['muted']};}}
+    QFrame[hero="true"] {{border:0;background:transparent;}}
+    QPushButton[quickAction="true"] {{text-align:left;}}
+    QPushButton[chartMode="true"]:checked {{background:{c['accent']};color:{c['bg']};}}
     QPushButton {{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {c['card']},stop:1 {c['panel']});border:1px solid {c['line']};border-radius:7px;padding:{pad}px 12px;text-align:center;min-height:20px;}}
     QPushButton:hover {{background:{c['card']};border-color:{c['accent']};}}
     QPushButton:pressed,QPushButton:checked {{background:{c['card']};color:{c['accent']};border:2px solid {c['accent']};}}
@@ -242,7 +247,7 @@ def install_shell(window,base,layout,title):
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
     window.page_title=QLabel();window.page_title.setObjectName("studioPage");brand.addWidget(window.page_title,1);window.account_label.setProperty("statusChip",True);brand.addWidget(window.account_label)
     window.header_alerts=QPushButton();window.header_alerts.setIcon(navigation_icon("Notificaciones",palette(window.options.get("studio",{}))["accent"]));window.header_alerts.setIconSize(QSize(22,22));window.header_alerts.setToolTip("Notificaciones de esta sesión");window.header_alerts.setAccessibleName("Notificaciones");window.header_alerts.clicked.connect(window.show_notifications);brand.addWidget(window.header_alerts)
-    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setMinimumWidth(200);rail.setMaximumWidth(245);body.addWidget(rail)
+    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card();rail.setMinimumWidth(188);rail.setMaximumWidth(210);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]
 
     for i in range(window.tabs.count()):
@@ -253,6 +258,8 @@ def install_shell(window,base,layout,title):
         window.nav_buttons[i].setChecked(True);window.page_title.setText(f"{i+1:02d}  /  {window.tabs.tabText(i).upper()}")
     window.tabs.currentChanged.connect(selected);selected(window.tabs.currentIndex())
     footer,foot=card();line=QHBoxLayout();foot.addLayout(line);line.addWidget(QLabel("ESTADO DEL SISTEMA"));line.addWidget(window.status,2);window.model_badge=QLabel("IA: iniciando");window.model_badge.setProperty("statusChip",True);line.addWidget(window.model_badge);layout.addWidget(footer)
+    from .diagram_layout import apply_reference_layout
+    apply_reference_layout(window)
 
 def compact_actions(layout,columns=3):
     """Reflow adjacent buttons, preserving the original widgets and connections."""

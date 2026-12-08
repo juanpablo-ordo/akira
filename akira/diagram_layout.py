@@ -1,0 +1,67 @@
+"""Reference composition using the existing live controls and their signals."""
+import math
+from PySide6.QtCore import Qt,QSize,QTimer,QPointF
+from PySide6.QtGui import QPainter,QPen,QColor,QPainterPath
+from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy
+from .studio_icons import icon
+
+
+class VoiceWave(QWidget):
+    def __init__(self,brain):
+        super().__init__();self.brain=brain;self.setFixedHeight(48)
+        self.timer=QTimer(self);self.timer.setInterval(50);self.timer.timeout.connect(self.update)
+    def showEvent(self,event):
+        super().showEvent(event);self.timer.start()
+    def hideEvent(self,event):
+        self.timer.stop();super().hideEvent(event)
+    def paintEvent(self,event):
+        p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        c=QColor(self.brain.accent);p.setPen(QPen(c,2))
+        active=self.brain.state in ('Hablando','Escuchando')
+        level=self.brain.level if active else 0.
+        for i in range(39):
+            x=self.width()*(i+1)/40;envelope=math.sin(math.pi*(i+1)/40)**2
+            height=2+envelope*(3+level*34)*(0.4+0.6*abs(math.sin(i*1.8+self.brain.motion.phase*4)))
+            p.drawLine(QPointF(x,24-height/2),QPointF(x,24+height/2))
+
+
+def apply_reference_layout(window):
+    # Reparenting retains the original brain, state label and all event connections.
+    brain=window.home_brain;hero=brain.parentWidget();box=hero.layout()
+    box.removeWidget(brain);box.removeWidget(window.home_summary)
+    if box.count():
+        heading=box.itemAt(0).widget()
+        if isinstance(heading,QLabel):box.removeWidget(heading);heading.hide()
+    row=QHBoxLayout();row.setSpacing(8);box.addLayout(row,1)
+    brain.setMinimumHeight(235);brain.setMinimumWidth(0);row.addWidget(brain,3)
+    identity=QVBoxLayout();identity.setSpacing(6);row.addLayout(identity,2);identity.addStretch()
+    name=QLabel('AKIRA');name.setObjectName('heroName');identity.addWidget(name)
+    caption=QLabel('AI TRADING ENGINE');caption.setObjectName('heroCaption');identity.addWidget(caption)
+    identity.addWidget(VoiceWave(brain));window.home_summary.setProperty('statusChip',True)
+    identity.addWidget(window.home_summary);identity.addStretch()
+    hero.setProperty('hero',True)
+    # The reference's quick actions are large icon buttons, with unchanged handlers.
+    for button in hero.parentWidget().findChildren(QPushButton):
+        key={'Nueva revisión':'Reproducir','Pausar entradas':'Detener','Detener nuevas entradas':'Detener','Gestión de riesgo':'Patrimonio','Ver informes':'Informes','Ir a registros':'Registros','Personalizar':'Apariencia'}.get(button.text())
+        if key:
+            button.setIcon(icon(key,brain.accent));button.setIconSize(QSize(23,23))
+            button.setMinimumHeight(30);button.setProperty('quickAction',True)
+    window.home_activity.verticalHeader().hide();window.home_activity.setShowGrid(False)
+    window.home_activity.setAlternatingRowColors(False)
+    window.home_activity.horizontalHeader().hide()
+    window.home_activity.verticalHeader().setDefaultSectionSize(28)
+    window.home_activity.setColumnHidden(1,True)
+    # Move indicator selectors to their own row so they remain readable at 900 px.
+    # The chart card is in a horizontal layout; locate the toolbar through its page.
+    page=window.tabs.widget(1).widget()
+    toolbar=page.layout().itemAt(0).widget();tools=toolbar.layout();top=tools.itemAt(1).layout()
+    modes={'Precio','RSI','MACD','ATR','ADX','Vol. rel.','Volumen'}
+    second=QHBoxLayout();second.addWidget(QLabel('Modo de gráfico'))
+    moved=[]
+    for i in range(top.count()):
+        widget=top.itemAt(i).widget()
+        if isinstance(widget,QPushButton) and widget.text() in modes:moved.append(widget)
+    for widget in moved:
+        top.removeWidget(widget);second.addWidget(widget);widget.setProperty('chartMode',True)
+    second.addStretch();tools.addLayout(second)
+
