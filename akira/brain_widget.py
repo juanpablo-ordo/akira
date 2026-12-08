@@ -1,43 +1,81 @@
-"""Lightweight new node visualization; actual UI states, no decorative fake status."""
-import math
-from PySide6.QtCore import Qt,QTimer,QPointF
-from PySide6.QtGui import QColor,QPainter,QPen,QBrush
+"""Real-time expressive molecular brain rendered by Qt; no GIF or video assets."""
+import math,time,random
+from PySide6.QtCore import Qt,QTimer,QPointF,QRectF
+from PySide6.QtGui import QColor,QPainter,QPen,QBrush,QPainterPath,QRadialGradient,QLinearGradient
 from PySide6.QtWidgets import QWidget
+from .gestures import Motion
 class Brain(QWidget):
-    def __init__(self):
-        super().__init__();self.phase=0;self.level=0.;self.state="En espera";self.setMinimumHeight(95)
-        self.colors={"En espera":"#7892a5","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88"}
-        self.timer=QTimer(self);self.timer.setInterval(90);self.timer.timeout.connect(self.advance)
-    def set_fps(self,fps):
-        self.timer.setInterval(max(16,round(1000/max(5,min(60,int(fps))))))
-    def set_level(self,value):
-        self.level=max(0.,min(1.,float(value)));self.update()
-    def set_state(self,state):
-        if self.state==state:return
-        self.state=state
-        if state not in ('Hablando','Escuchando'):self.level=0.
-        if state in ("Escuchando","Pensando","Hablando") and self.isVisible():self.timer.start()
-        else:self.timer.stop()
+    def __init__(self,library=None):
+        super().__init__();self.motion=Motion(library);self.level=0.;self.state="En espera";self.setMinimumHeight(220)
+        self.colors={"En espera":"#23ddf4","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88","Analizando":"#23ddf4","Confirmado":"#44e5b5","Descartado":"#ffc45a"}
+        self.accent="#23ddf4";self.secondary="#ed58cc";self.glow=.65;self.timer=QTimer(self);self.timer.setInterval(33);self.timer.timeout.connect(self.advance)
+        rng=random.Random(42);self.nodes=[]
+        # A rounded, asymmetric two-lobed molecular silhouette; each node moves in depth.
+        for i in range(62):
+            side=-1 if i<31 else 1;ang=rng.random()*math.tau;z=rng.uniform(-1,1);r=math.sqrt(1-z*z)
+            self.nodes.append((side*.42+.62*r*math.cos(ang),.68*r*math.sin(ang)-.08,z,ang))
+        self.edges=[]
+        for i,a in enumerate(self.nodes):
+            near=sorted((sum((a[k]-b[k])**2 for k in range(3)),j) for j,b in enumerate(self.nodes) if j!=i)[:3]
+            self.edges.extend((i,j) for _,j in near if i<j)
+    def set_fps(self,fps):self.timer.setInterval(max(16,round(1000/max(5,min(60,int(fps))))))
+    def set_level(self,value):self.level=max(0.,min(1.,float(value)));self.update()
+    def configure(self,autonomous,learn,intensity,speed,glow,accent,secondary):
+        self.motion.autonomous=bool(autonomous);self.motion.learn=bool(learn);self.motion.intensity=intensity;self.motion.speed=speed;self.glow=glow;self.accent=accent;self.secondary=secondary
+        if not autonomous:self.motion.active=[]
         self.update()
+    def set_state(self,state):
+        if state==self.state:return
+        self.state=state;self.motion.set_state(state)
+        if state not in ("Hablando","Escuchando"):self.level=0.
+        self.update()
+    def react(self,state):
+        if self.motion.autonomous and self.isVisible():self.motion.trigger(state)
     def showEvent(self,e):
-        super().showEvent(e)
-        if self.state in ("Escuchando","Pensando","Hablando"):self.timer.start()
+        super().showEvent(e);self.motion.last=time.monotonic();self.timer.start()
     def hideEvent(self,e):
         self.timer.stop();super().hideEvent(e)
     def advance(self):
-        self.phase=(self.phase+.22)%(math.pi*2);self.update()
+        self.motion.step();self.update()
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        c=QColor(self.colors.get(self.state,"#7892a5"));cx=self.width()/2;cy=self.height()/2
-        points=[QPointF(cx,cy)]
-        for i in range(7):
-            angle=math.pi*2*i/7
-            points.append(QPointF(cx+55*math.cos(angle),cy+27*math.sin(angle)))
-        line=QColor(c);line.setAlpha(100);p.setPen(QPen(line,1.4))
-        for i in range(1,len(points)):
-            p.drawLine(points[0],points[i]);p.drawLine(points[i],points[1+(i%7)])
-        for i,pt in enumerate(points):
-            radius=5 if i else 8
-            if self.timer.isActive():radius+=1.8*math.sin(self.phase+i*.7)+min(5.,self.level*12)
-            p.setPen(Qt.PenStyle.NoPen);p.setBrush(QBrush(c));p.drawEllipse(pt,radius,radius)
-        p.setPen(c);p.drawText(8,16,self.state)
+        w,h=self.width(),self.height();size=max(1.,min(w/2.75,h/2.18));cx=w*.5;cy=h*.43
+        v=self.motion.values;t=self.motion.phase;primary=QColor(self.colors.get(self.state,self.accent));accent=QColor(self.accent);secondary=QColor(self.secondary)
+        p.translate(cx,cy+size*(v["bounce"]+.026*math.sin(t*2.1)));p.rotate(math.degrees(v["tilt"])+2*math.sin(t*.9))
+        energy=v["energy"]*self.motion.intensity;scale=size*v["spread"]*(1+.022*math.sin(t*2)+.025*self.level)
+        def glow(pt,r,c,alpha):
+            g=QRadialGradient(pt,r);hot=QColor(c);hot.setAlpha(alpha);cold=QColor(c);cold.setAlpha(0);g.setColorAt(0,hot);g.setColorAt(1,cold);p.setPen(Qt.PenStyle.NoPen);p.setBrush(QBrush(g));p.drawEllipse(pt,r,r)
+        glow(QPointF(0,0),scale*1.1,primary,int(55*self.glow))
+        # Project a connected mesh with slow depth oscillation and elastic breathing.
+        pts=[]
+        for i,(x,y,z,a) in enumerate(self.nodes):
+            wave=math.sin(t*(1.1+energy)+a);xx=x+z*.10*math.sin(t*.8)+.028*wave;yy=y+.025*math.cos(t*1.5+i)+.025*z*math.sin(t)
+            pts.append(QPointF(scale*xx,scale*yy))
+        for i,j in self.edges:
+            c=QColor(primary if (i+j)%3 else secondary);c.setAlpha(int(55+55*self.glow));p.setPen(QPen(c,max(.6,scale*.008)));p.drawLine(pts[i],pts[j])
+        for i,pt in enumerate(pts):
+            c=accent if i%5<3 else secondary if i%5==3 else QColor("#ffc45a");pulse=.65+.35*math.sin(t*(2+energy)+i*.7);r=max(1.4,scale*(.017+.011*pulse))
+            if self.glow>.05:glow(pt,r*(2+2*self.glow),c,int(120*self.glow))
+            p.setPen(Qt.PenStyle.NoPen);p.setBrush(QBrush(c));p.drawEllipse(pt,r,r)
+            p.setBrush(QColor("#ecfdff"));p.drawEllipse(pt,r*.36,r*.36)
+        # Orbiting particles and two platform rings.
+        for j in range(3):
+            c=QColor(accent if j!=1 else secondary);c.setAlpha(int(90*self.glow));p.setBrush(Qt.BrushStyle.NoBrush);p.setPen(QPen(c,1));p.drawEllipse(QRectF(-scale*(1.13+j*.07),scale*(.79+j*.045),scale*(2.26+j*.14),scale*.17))
+        for i in range(4):
+            a=t*(.7+i*.13)+i*math.pi/2;pt=QPointF(scale*1.16*math.cos(a),scale*.69*math.sin(a));glow(pt,scale*.065,secondary if i%2 else accent,150)
+        # Face is procedural vector geometry, expressions controlled by the rig.
+        blink=(max(0.,1-abs((t%4.7)-4.45)/.13))
+        eye=max(.07,v["eye"]*(1-.93*blink))
+        def line(path,width,color):
+            c=QColor(color);c.setAlpha(int(75*self.glow));pen=QPen(c,width*2.7);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen);p.setBrush(Qt.BrushStyle.NoBrush);p.drawPath(path)
+            pen=QPen(QColor("#e8fdff"),width);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen);p.drawPath(path)
+        for x in (-.33,.33):
+            path=QPainterPath(QPointF((x-.13)*scale,.045*scale))
+            if v["smile"]>.35 and eye<.8:path.quadTo(QPointF(x*scale,(-.20*eye-.02)*scale),QPointF((x+.13)*scale,.045*scale))
+            else:path.cubicTo(QPointF((x-.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,.045*scale))
+            line(path,max(2,scale*.04),primary)
+        mouth=QPainterPath(QPointF(-.115*scale,.24*scale))
+        openness=max(v["mouth"]*.11,self.level*.21 if self.state=="Hablando" else 0.)
+        mouth.quadTo(QPointF(0,(.24+.17*v["smile"]+openness)*scale),QPointF(.115*scale,.24*scale))
+        line(mouth,max(1.8,scale*.035),primary)
+        p.resetTransform();p.setPen(primary);p.drawText(QRectF(0,h-26,w,24),Qt.AlignmentFlag.AlignCenter,self.state)

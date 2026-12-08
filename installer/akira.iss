@@ -1,12 +1,12 @@
 [Setup]
 AppId=AKIRA.CleanRoom.Preview
-AppName=AKIRA 0.5.2 Engineering Preview
-AppVersion=0.5.2
+AppName=AKIRA 0.5.3 Studio Engineering Preview
+AppVersion=0.5.3
 DefaultDirName={localappdata}\AKIRA-CleanRoom-Preview
 DefaultGroupName=AKIRA CleanRoom Preview
 PrivilegesRequired=lowest
 OutputDir=..\output
-OutputBaseFilename=AKIRA-0.5.2-ENGINEERING-PREVIEW
+OutputBaseFilename=AKIRA-0.5.3-ENGINEERING-PREVIEW
 Compression=lzma2
 SolidCompression=yes
 DiskSpanning=yes

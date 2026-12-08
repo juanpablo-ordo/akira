@@ -48,6 +48,9 @@ from akira.multi_frame import multi_ranked,data_for
 from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
+from akira.gestures import GestureLibrary
+from akira.studio import Surface,Appearance,card,metric,scroll_page,style as studio_style,install_shell
+from akira.studio_palette import normalize,palette,PRESETS
 from akira.desktop_tools import open_application,pin_hash,verify_pin,redact,startup,APP_NAMES
 from akira.document_reader import passages
 from akira.hardware import detect as detect_hardware,select_model,telemetry
@@ -66,7 +69,7 @@ def dump(x): return json.dumps(x,ensure_ascii=False,indent=2,default=str)
 
 class Chart(QWidget):
     def __init__(self):
-        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio'; self.values={};self.cache_key=None;self.visible_bars=80;self.levels=[];self.setMinimumHeight(230)
+        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio'; self.values={};self.cache_key=None;self.visible_bars=80;self.levels=[];self.palette_colors=palette({});self.setMinimumHeight(230)
     def set_data(self,bars,frame,mode):
         key=(frame,tuple(bars[-130:]),mode)
         if self.cache_key!=key:
@@ -74,11 +77,12 @@ class Chart(QWidget):
             keys=("ema21","ema50","sma20","bollinger_upper","bollinger_lower","vwap20","support20","resistance20") if mode=="Precio" else (mode,)
             self.values=series(self.bars,frame,keys) if self.bars and mode!="Volumen" else {}
         self.update()
+    def set_palette(self,colors):self.palette_colors=dict(colors);self.update()
     def wheelEvent(self,event):
         self.visible_bars=max(20,min(130,self.visible_bars+(-10 if event.angleDelta().y()>0 else 10)));self.update();event.accept()
     def set_levels(self,levels):self.levels=levels;self.update()
     def paintEvent(self,event):
-        p=QPainter(self); p.fillRect(self.rect(),QColor("#091524"))
+        p=QPainter(self); p.fillRect(self.rect(),QColor(self.palette_colors["bg"]))
         bars=self.bars[-self.visible_bars:]
         if not bars:
             p.setPen(QColor("#a8c7d8")); p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"Sin velas de MT5 disponibles");return
@@ -98,10 +102,10 @@ class Chart(QWidget):
             p.setPen(QColor("#a8c7d8"));p.drawText(right+3,int(yy)+4,f"{high-frac*rng:.3g}")
         if self.mode=="Precio":
             for i,b in enumerate(bars):
-                x=left+step*(i+.5);color=QColor("#30d1a0" if b.c>=b.o else "#ef6880")
+                x=left+step*(i+.5);color=QColor(self.palette_colors["green"] if b.c>=b.o else self.palette_colors["red"])
                 p.setPen(QPen(color,1));p.drawLine(QPointF(x,y(b.h)),QPointF(x,y(b.l)))
                 p.fillRect(QRectF(x-step*.32,min(y(b.o),y(b.c)),step*.64,max(1,abs(y(b.o)-y(b.c)))),color)
-        colors=("#f6c65d","#65b7ff","#c29dff","#9ad7ce","#9ad7ce","#ff9cbb","#8ccf7e","#eb8b78")
+        colors=(self.palette_colors["accent"],self.palette_colors["secondary"],"#c29dff","#9ad7ce","#9ad7ce","#ff9cbb","#8ccf7e","#eb8b78")
         for n,(name,seq) in enumerate(overlays.items()):
             color=QColor(colors[n%len(colors)]);p.setPen(QPen(color,1.3));prev=None
             for i,v in enumerate(seq[-self.visible_bars:]):
@@ -159,28 +163,47 @@ class Window(QMainWindow):
         try:load_credentials(root)
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
         self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
-        self.setWindowTitle("AKIRA "+VERSION+" | reconstrucción · evaluación");self.resize(1060,760)
-        base=QWidget();self.setCentralWidget(base);layout=QVBoxLayout(base)
+        self.setWindowTitle("AKIRA "+VERSION+" | Studio Cleanroom");self.resize(1440,900);self.setMinimumSize(900,620);self.gestures=GestureLibrary(root)
+        base=Surface();self.studio_surface=base;self.setCentralWidget(base);layout=QVBoxLayout(base);layout.setContentsMargins(9,8,9,8);layout.setSpacing(7)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
         layout.addWidget(title);layout.addWidget(QLabel("MT5 • Detección automática DEMO / REAL · autorización por cuenta"))
         self.account_label=QLabel("MT5: sin lectura · no autorizado");layout.addWidget(self.account_label)
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
-        a=QWidget();l=QVBoxLayout(a);self.home_brain=Brain();l.addWidget(self.home_brain);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);l.addWidget(self.home_summary)
-        r=QHBoxLayout();l.addLayout(r)
-        for name,fn in (("Nueva revisión",self.refresh),("Pausar entradas",lambda:self.pause.setChecked(True)),("Ir a registros",lambda:self.tabs.setCurrentIndex(self.tabs.count()-1))):
-            b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
-        self.home_markets=QPlainTextEdit();self.home_markets.setReadOnly(True);l.addWidget(self.home_markets);self.tabs.addTab(a,"Inicio")
+        a=QWidget();l=QVBoxLayout(a);l.setContentsMargins(3,3,3,3);l.setSpacing(8)
+        r=QHBoxLayout();l.addLayout(r);self.home_metrics={}
+        for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("margin_free","Margen libre"),("limit","Riesgo máximo USD"),("cycle","Ciclo de análisis")):
+            w,value=metric(label);r.addWidget(w,1);self.home_metrics[key]=value
+        r=QHBoxLayout();l.addLayout(r,3);brain_card,brain_box=card("AKIRA  ·  AI TRADING ENGINE");r.addWidget(brain_card,5)
+        self.home_brain=Brain(self.gestures);brain_box.addWidget(self.home_brain,1);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);brain_box.addWidget(self.home_summary)
+        activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.home_activity=QPlainTextEdit();self.home_activity.setReadOnly(True);self.home_activity.document().setMaximumBlockCount(300);activity_box.addWidget(self.home_activity,1)
+        actions,actions_box=card("Acciones rápidas");r.addWidget(actions,2)
+        for name,fn in (("Nueva revisión",self.refresh),("Pausar entradas",lambda:self.pause.setChecked(True)),("Detener nuevas entradas",self.emergency_pause),("Gestión de riesgo",lambda:self.navigate("Ajustes")),("Ver informes",lambda:self.navigate("Informes")),("Ir a registros",lambda:self.navigate("Registros")),("Personalizar",lambda:self.navigate("Apariencia"))):
+            b=QPushButton(name);b.clicked.connect(fn);actions_box.addWidget(b)
+            if name=="Detener nuevas entradas":b.setProperty("emergency",True)
+        actions_box.addStretch()
+        r=QHBoxLayout();l.addLayout(r,2);self.home_prices={};self.home_charts={}
+        for symbol in SYMBOLS:
+            w,box=card(symbol+" · MT5");r.addWidget(w,1);value=QLabel("Sin cotización");value.setProperty("metric",True);box.addWidget(value);self.home_prices[symbol]=value
+            chart=Chart();chart.setMinimumHeight(130);box.addWidget(chart,1);self.home_charts[symbol]=chart
+        self.home_markets=QPlainTextEdit();self.home_markets.setReadOnly(True);self.home_markets.setMaximumHeight(100);l.addWidget(self.home_markets)
+        self.tabs.addTab(scroll_page(a),"Inicio")
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
-        a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
-        self.symbol=QComboBox();self.symbol.addItems(SYMBOLS);self.symbol.currentTextChanged.connect(self.render);r.addWidget(self.symbol)
-        b=QPushButton("Leer MT5");b.clicked.connect(self.refresh);r.addWidget(b)
-        b=QPushButton("Replay de velas");b.clicked.connect(self.do_replay);r.addWidget(b)
-        b=QPushButton("Estudio fuera de muestra");b.clicked.connect(self.study);r.addWidget(b)
-        b=QPushButton("Estrés de costes");b.clicked.connect(self.stress_study);r.addWidget(b)
-        b=QPushButton("Replay ticks MT5");b.clicked.connect(self.tick_study);r.addWidget(b)
-        b=QPushButton("Correlaciones macro");b.clicked.connect(self.correlations);r.addWidget(b)
-        self.chart=Chart();self.detached_chart=None;self.detached_window=None;l.addWidget(self.chart);b=QPushButton("Abrir gráfico en otro monitor");b.clicked.connect(self.detach_market);l.addWidget(b);self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.currentTextChanged.connect(self.render);l.addWidget(self.chart_mode);l.addWidget(QLabel("Precio: EMA21/50, SMA20, Bollinger, VWAP, soporte y resistencia; osciladores seleccionables."));l.addWidget(self.analysis);self.tabs.addTab(a,"Mercado")
+        a=QWidget();l=QVBoxLayout(a);l.setContentsMargins(3,3,3,3)
+        toolbar,tools=card("Instrumento · Temporalidad · Indicadores");l.addWidget(toolbar)
+        r=QHBoxLayout();tools.addLayout(r);self.symbol=QComboBox();self.symbol.addItems(SYMBOLS);r.addWidget(self.symbol)
+        self.view_frame=QComboBox();self.view_frame.addItems(["Perfil activo",*FRAMES]);r.addWidget(self.view_frame)
+        self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);r.addWidget(self.chart_mode)
+        b=QPushButton("Apariencia");b.clicked.connect(lambda:self.navigate("Apariencia"));r.addWidget(b)
+        r=QHBoxLayout();l.addLayout(r,1)
+        graph,graphbox=card("Gráfico · Velas cerradas de MT5");r.addWidget(graph,7);self.chart=Chart();self.detached_chart=None;self.detached_window=None;self.chart.setMinimumHeight(360);graphbox.addWidget(self.chart,1)
+        graphbox.addWidget(QLabel("EMA21 / EMA50 · SMA20 · Bollinger · VWAP · S/R · rueda para zoom"))
+        context,contextbox=card("Análisis del mercado");r.addWidget(context,3);contextbox.addWidget(self.analysis,1)
+        bar,barbox=card("Herramientas de investigación");l.addWidget(bar);r=QHBoxLayout();barbox.addLayout(r)
+        for name,fn in (("Leer MT5",self.refresh),("Replay velas",self.do_replay),("Replay ticks",self.tick_study),("Fuera de muestra",self.study),("Estrés de costes",self.stress_study),("Correlaciones macro",self.correlations),("Otro monitor",self.detach_market)):
+            b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
+        self.symbol.currentTextChanged.connect(self.render);self.chart_mode.currentTextChanged.connect(self.render);self.view_frame.currentTextChanged.connect(self.render)
+        self.tabs.addTab(scroll_page(a),"Mercado")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Cuenta detectada por MT5. La cuenta REAL requiere consentimiento específico y límites adicionales."))
         l.addWidget(QLabel("Actividad en directo · eventos reales del motor, no pensamiento simulado"))
         self.activity_text=QPlainTextEdit();self.activity_text.setReadOnly(True);self.activity_text.document().setMaximumBlockCount(600);self.activity_text.setMaximumHeight(200);l.addWidget(self.activity_text);self.activity_sources={};self.market_activity.connect(self.show_activity)
@@ -197,25 +220,25 @@ class Window(QMainWindow):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.auto_switch=QCheckBox("Piloto automático (cuenta autorizada, riesgo compartido)")
         self.auto_switch.toggled.connect(self.toggle_auto);l.addWidget(self.auto_switch)
-        self.tabs.addTab(a,"Operaciones")
+        self.tabs.addTab(scroll_page(a),"Operaciones")
         a=QWidget();l=QVBoxLayout(a);self.account_summary=QLabel("Sin lectura MT5");self.account_summary.setWordWrap(True);l.addWidget(self.account_summary)
         b=QPushButton("Actualizar cuenta MT5");b.clicked.connect(self.refresh);l.addWidget(b)
         self.position_table=QTableWidget(0,7);self.position_table.setHorizontalHeaderLabels(["Símbolo","Ticket","Lote","Entrada","SL","TP","P/L"]);l.addWidget(QLabel("Posiciones confirmadas"));l.addWidget(self.position_table)
         self.pending_table=QTableWidget(0,6);self.pending_table.setHorizontalHeaderLabels(["Símbolo","Ticket","Lote","Entrada","SL","TP"]);l.addWidget(QLabel("Pendientes confirmadas"));l.addWidget(self.pending_table)
         for table in (self.position_table,self.pending_table):table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers);table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         b=QPushButton("Retirar pendiente propia seleccionada");b.clicked.connect(self.cancel_selected);l.addWidget(b)
-        self.tabs.addTab(a,"Cuenta MT5")
+        self.tabs.addTab(scroll_page(a),"Cuenta MT5")
         a=QWidget();l=QVBoxLayout(a);r=QHBoxLayout();l.addLayout(r)
         b=QPushButton("Consultar Bybit y Fed");b.clicked.connect(self.sources);r.addWidget(b)
         self.live=QCheckBox("Liquidaciones Bybit BTCUSDT en directo");self.live.toggled.connect(lambda v:self.liquidations.start() if v else self.liquidations.stop());r.addWidget(self.live)
         l.addWidget(QLabel("Profundidad visible de Bybit, no mapa de liquidaciones futuras ni órdenes Exness"));self.depth=Depth();l.addWidget(self.depth)
         self.heat=Heat();l.addWidget(QLabel("Mapa histórico de ejecuciones de liquidación observadas • Bybit BTCUSDT"));l.addWidget(self.heat)
-        self.feed=QPlainTextEdit();self.feed.setReadOnly(True);l.addWidget(self.feed);self.liq=QPlainTextEdit();self.liq.setReadOnly(True);l.addWidget(self.liq);self.tabs.addTab(a,"Fuentes y liquidez")
+        self.feed=QPlainTextEdit();self.feed.setReadOnly(True);l.addWidget(self.feed);self.liq=QPlainTextEdit();self.liq.setReadOnly(True);l.addWidget(self.liq);self.tabs.addTab(scroll_page(a),"Fuentes y liquidez")
         a=QWidget();l=QVBoxLayout(a);l.addWidget(QLabel("Investigación continua • fuentes separadas BTC/XAU • hora y disponibilidad"))
         self.research_symbol=QComboBox();self.research_symbol.addItems(SYMBOLS);self.research_symbol.currentTextChanged.connect(self.render_research);l.addWidget(self.research_symbol)
         b=QPushButton("Actualizar fuentes");b.clicked.connect(lambda:self.research.tick(force=True));l.addWidget(b)
         self.research_text=QPlainTextEdit();self.research_text.setReadOnly(True);l.addWidget(self.research_text)
-        self.model_heat=Heat();l.addWidget(QLabel("CoinGlass: intensidad MODELADA de liquidaciones BTCUSDT Binance; no importes ni datos de oro"));l.addWidget(self.model_heat);self.tabs.addTab(a,"Investigación")
+        self.model_heat=Heat();l.addWidget(QLabel("CoinGlass: intensidad MODELADA de liquidaciones BTCUSDT Binance; no importes ni datos de oro"));l.addWidget(self.model_heat);self.tabs.addTab(scroll_page(a),"Investigación")
         a=QWidget();l=QVBoxLayout(a);self.chat=QPlainTextEdit();self.chat.setReadOnly(True);l.addWidget(self.chat)
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
         self.chat_library=QComboBox();l.addWidget(self.chat_library)
@@ -260,12 +283,12 @@ class Window(QMainWindow):
         self.lang.currentTextChanged.connect(self.refresh_voices);self.refresh_voices()
         self.partial_label=QLabel("");self.partial_label.setWordWrap(True);l.addWidget(self.partial_label);self.speech_partial.connect(self.partial_label.setText)
         b=QPushButton("Interrumpir audio");b.clicked.connect(self.interrupt_audio);l.addWidget(b)
-        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain();l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_state.connect(self.home_brain.set_state);self.audio_level.connect(self.brain.set_level);self.audio_level.connect(self.home_brain.set_level);self.call_turn.connect(self.on_call_turn)
+        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain(self.gestures);l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_state.connect(self.home_brain.set_state);self.audio_level.connect(self.brain.set_level);self.audio_level.connect(self.home_brain.set_level);self.call_turn.connect(self.on_call_turn)
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
         b=QPushButton("Color del cerebro en estado actual");b.clicked.connect(self.brain_color);l.addWidget(b)
         for k,v in self.options.get("brain_colors",{}).items():
-            if k in self.brain.colors and QColor(v).isValid():self.brain.colors[k]=v
+            if k in self.brain.colors and QColor(v).isValid():self.brain.colors[k]=v;self.home_brain.colors[k]=v
         a=QWidget();l=QVBoxLayout(a)
         self.profile_switches={}
         for s in SYMBOLS:
@@ -308,18 +331,18 @@ class Window(QMainWindow):
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(a);self.tabs.addTab(scroll,"Ajustes")
         a=QWidget();l=QVBoxLayout(a);b=QPushButton("Exportar diagnóstico XLSX");b.clicked.connect(self.export_xlsx);l.addWidget(b)
         b=QPushButton("Exportar diagnóstico PDF");b.clicked.connect(self.export_pdf);l.addWidget(b)
-        l.addWidget(QLabel("Canal estable: manifiesto, SHA256 y Authenticode. Instalación con confirmación y respaldo local."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);b=QPushButton("Preparar actualización Cleanroom firmada");b.clicked.connect(self.stage_update);l.addWidget(b);b=QPushButton("Instalar actualización preparada");b.clicked.connect(self.install_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(a,"Informes")
+        l.addWidget(QLabel("Canal estable: manifiesto, SHA256 y Authenticode. Instalación con confirmación y respaldo local."));b=QPushButton("Buscar actualizaciones firmadas");b.clicked.connect(self.check_updates);l.addWidget(b);b=QPushButton("Descargar actualización verificada (sin ejecutar)");b.clicked.connect(self.download_update);l.addWidget(b);b=QPushButton("Preparar actualización Cleanroom firmada");b.clicked.connect(self.stage_update);l.addWidget(b);b=QPushButton("Instalar actualización preparada");b.clicked.connect(self.install_update);l.addWidget(b);self.update_result=QPlainTextEdit();self.update_result.setReadOnly(True);l.addWidget(self.update_result);l.addStretch();self.tabs.addTab(scroll_page(a),"Informes")
         a=QWidget();l=QVBoxLayout(a);self.fin_period=QComboBox();self.fin_period.addItems(["1","7","30","90"]);self.fin_period.setCurrentText("7");l.addWidget(QLabel("Periodo móvil (días UTC)"));l.addWidget(self.fin_period)
         self.fin_symbol=QComboBox();self.fin_symbol.addItems(["Todos",*SYMBOLS]);l.addWidget(QLabel("Filtrar instrumento"));l.addWidget(self.fin_symbol)
         for name,fn in (("Consultar historial real MT5",self.fetch_financial),("Exportar Excel financiero",self.financial_xlsx),("Exportar PDF financiero",self.financial_pdf)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
         self.fin_text=QPlainTextEdit();self.fin_text.setReadOnly(True);l.addWidget(self.fin_text);b=QPushButton("Guardar referencia y comparar periodos equivalentes");b.clicked.connect(self.compare_financial);l.addWidget(b);
         b=QPushButton("Evaluar experiencia de AKIRA (90 días)");b.clicked.connect(self.learn_trades);l.addWidget(b);
-        self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter);self.tabs.addTab(a,"Rendimiento")
-        a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(a,"Registros")
+        self.experience_filter=QCheckBox("Omitir hipótesis con historial consistentemente negativo (muestra suficiente)");self.experience_filter.setChecked(self.options.get("experience_filter",False));self.experience_filter.toggled.connect(lambda _:self.save());l.addWidget(self.experience_filter);self.tabs.addTab(scroll_page(a),"Rendimiento")
+        a=QWidget();l=QVBoxLayout(a);b=QPushButton("Actualizar registros");b.clicked.connect(self.render_logs);l.addWidget(b);self.log_text=QPlainTextEdit();self.log_text.setReadOnly(True);l.addWidget(self.log_text);self.tabs.addTab(scroll_page(a),"Registros")
         a=QWidget();l=QVBoxLayout(a)
-        self.fps=QComboBox();self.fps.addItems(["5","10","15","20","30","60"]);self.fps.setCurrentText(str(self.options.get("fps",10)));l.addWidget(QLabel("FPS de los nodos"));l.addWidget(self.fps)
-        self.theme_choice=QComboBox();self.theme_choice.addItems(["Azul nocturno","Grafito","Claro"]);self.theme_choice.setCurrentText(self.options.get("theme","Azul nocturno"));l.addWidget(QLabel("Tema"));l.addWidget(self.theme_choice)
+        self.fps=QComboBox();self.fps.addItems(["5","10","15","20","30","60"]);self.fps.setCurrentText(str(self.options.get("fps",30)));l.addWidget(QLabel("FPS de los nodos"));l.addWidget(self.fps)
+        self.theme_choice=QComboBox();self.theme_choice.addItems(list(PRESETS));self.theme_choice.setCurrentText(normalize(self.options.get("studio",{"theme":self.options.get("theme","AKIRA Original")}))["theme"]);l.addWidget(QLabel("Tema"));l.addWidget(self.theme_choice)
         self.fps.currentTextChanged.connect(self.apply_appearance);self.theme_choice.currentTextChanged.connect(self.apply_appearance)
         self.privacy=QCheckBox("Ocultar identificadores en nuevo contexto IA y vista de registros");self.privacy.setChecked(self.options.get("privacy",False));l.addWidget(self.privacy);self.privacy.toggled.connect(lambda _:self.save());self.privacy.toggled.connect(lambda _:self.render_account())
         b=QPushButton("Configurar PIN de apertura");b.clicked.connect(self.configure_pin);l.addWidget(b)
@@ -338,6 +361,8 @@ class Window(QMainWindow):
         self.provider_key=QComboBox();self.provider_key.addItems(list(KEYS));l.insertWidget(0,self.provider_key)
         b=QPushButton("Guardar o retirar credencial (DPAPI)");b.clicked.connect(self.configure_provider);l.insertWidget(1,b)
         b=QPushButton("Medir recursos NVIDIA y RAM");b.clicked.connect(lambda:self.submit("telemetry",telemetry,lambda v:self.hardware_text.setPlainText(dump(v))));l.insertWidget(0,b)
+        self.appearance=Appearance(self);self.tabs.addTab(scroll_page(self.appearance),"Apariencia")
+        install_shell(self,base,layout,title)
         self.tray=QSystemTrayIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
@@ -414,11 +439,17 @@ class Window(QMainWindow):
         def done(data):
             if session==self.conversations.id:self.attachment=data;self.attachment_label.setText(data["name"]+" · "+data["note"])
         self.submit("attachment",run,done)
+    def navigate(self,name):
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i)==name:self.tabs.setCurrentIndex(i);return
     def show_activity(self,row):
         from datetime import datetime
         from zoneinfo import ZoneInfo
         stamp=datetime.fromtimestamp(row.get("time",time.time()),ZoneInfo(self.time_zone.currentText())).strftime("%H:%M:%S")
-        self.activity_text.appendPlainText(stamp+" · "+format_event(row))
+        line=stamp+" · "+format_event(row);self.activity_text.appendPlainText(line);self.home_activity.appendPlainText(line)
+        if row.get("stage")=="GATEWAY_RESULT":
+            reaction="Confirmado" if row.get("code")=="BROKER_ACCEPTED" else "Descartado"
+            self.home_brain.react(reaction);self.brain.react(reaction)
     def preview_markets(self):
         if "market-preview" in self.jobs:return
         snap=self.snapshot;profiles={s:self.core.profile(s) for s in SYMBOLS}
@@ -439,10 +470,21 @@ class Window(QMainWindow):
         self.research_text.setPlainText(dump(compact))
         cg=rows.get("CoinGlass modeled",{});self.model_heat.data=cg.get("data",{}) if cg.get("status")=="OK" else {};self.model_heat.update()
     def apply_appearance(self,*args,save=True):
-        fps=int(self.fps.currentText());self.brain.set_fps(fps);self.home_brain.set_fps(fps)
-        bg,fg,panel,accent,border={"Azul nocturno":("#111e2e","#deedf6","#0b1725","#16435d","#30556b"),"Grafito":("#202124","#eeeeee","#131416","#44464d","#666970"),"Claro":("#eef3f8","#172533","#ffffff","#d0e3f5","#9aafc3")}[self.theme_choice.currentText()]
-        self.setStyleSheet(f"QWidget {{background:{bg};color:{fg};font-size:13px;}} QTabWidget::pane {{border:1px solid {border};}} QPushButton {{background:{accent};padding:7px;border-radius:4px;}} QLineEdit,QPlainTextEdit,QDoubleSpinBox,QComboBox {{background:{panel};border:1px solid {border};}}")
+        raw=self.options.get("studio",{"theme":self.theme_choice.currentText()});pref=normalize(raw)
+        if self.sender() is self.theme_choice and pref["theme"]!=self.theme_choice.currentText():
+            pref=normalize({**pref,"theme":self.theme_choice.currentText(),"colors":{}})
+            if hasattr(self,"appearance"):self.appearance.value=pref;self.appearance.load_controls()
+        self.options["studio"]=pref
+        if self.theme_choice.currentText()!=pref["theme"]:
+            self.theme_choice.blockSignals(True);self.theme_choice.setCurrentText(pref["theme"]);self.theme_choice.blockSignals(False)
+        c=palette(pref);fps=int(self.fps.currentText())
+        for b in (self.brain,self.home_brain,self.appearance.preview):
+            b.set_fps(fps);b.configure(pref["autonomous"],pref["learn"],pref["motion"]/100,pref["speed"]/100,pref["glow"]/100,c["accent"],c["secondary"])
+        self.studio_surface.apply(pref);self.setStyleSheet(studio_style(pref))
+        for chart in [self.chart,*self.home_charts.values(),self.detached_chart]:
+            if chart is not None:chart.set_palette(c)
         if save:self.save()
+
     def configure_provider(self):
         key=self.provider_key.currentText();value,ok=QInputDialog.getText(self,"Credencial local",key+" (vacío elimina del vault; una variable de entorno externa puede seguir activa):",QLineEdit.EchoMode.Password)
         if not ok:return
@@ -472,7 +514,7 @@ class Window(QMainWindow):
     def brain_color(self):
         state=self.brain.state
         color=QColorDialog.getColor(QColor(self.brain.colors.get(state,"#7892a5")),self,"Color de "+state)
-        if color.isValid():self.brain.colors[state]=color.name();self.brain.update();self.save()
+        if color.isValid():self.brain.colors[state]=color.name();self.home_brain.colors[state]=color.name();self.appearance.preview.colors[state]=color.name();self.brain.update();self.home_brain.update();self.save()
     def emergency_cancel(self):
         self.emergency_pause()
         expected=tuple(self.snapshot.get("account_id",[]))
@@ -511,8 +553,10 @@ class Window(QMainWindow):
         if "call" not in self.jobs:
             if "chat" in self.jobs:state="Pensando"
             elif "voice" in self.jobs:state="Hablando"
+            elif any(k.startswith("auto-") or k in ("MT5","market-preview","idea-review","demo-order") for k in self.jobs):state="Analizando"
             else:state="En espera"
             self.brain.set_state(state);self.home_brain.set_state(state)
+        self.home_metrics["cycle"].setText("Analizando" if any(k.startswith("auto-") or k=="MT5" for k in self.jobs) else "En espera")
         if self.live.isChecked():
             status,rows=self.liquidations.snapshot();self.heat.data=realized_grid(rows,time.time());self.heat.update();self.liq.setPlainText(status+" | "+str(len(rows))+" eventos desde conexión\n"+dump(rows[-12:]))
     def protection_cycle(self):
@@ -555,6 +599,14 @@ class Window(QMainWindow):
         summary=dump({k:v.get(k) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
         self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+str(self.core.snapshot()["global_limit"])+" USD")
         self.home_markets.setPlainText(dump({s:{k:d.get(k) for k in ("bid","ask","tick_time","frame","error")} for s,d in v.get("symbols",{}).items()}))
+        def money(value):return f"{value:,.2f} {v.get('currency','')}" if isinstance(value,(int,float)) else "—"
+        for key in ("balance","equity","margin_free"):self.home_metrics[key].setText(money(v.get(key)))
+        self.home_metrics["floating"].setText(money(v["equity"]-v["balance"]) if isinstance(v.get("equity"),(int,float)) and isinstance(v.get("balance"),(int,float)) else "—")
+        self.home_metrics["limit"].setText(f"{self.core.snapshot()['global_limit']:,.2f} USD")
+        for s in SYMBOLS:
+            d=v.get("symbols",{}).get(s,{});bid=d.get("bid");fresh=time.time()-10<=d.get("tick_time",0)<=time.time()+2
+            self.home_prices[s].setText(f"{bid:,.2f} · BID"+("" if fresh else " · último dato") if isinstance(bid,(int,float)) else "Sin cotización")
+            self.home_charts[s].set_data(d.get("bars",[]),d.get("frame","M30"),"Precio")
         for table,rows,keys in ((self.position_table,v.get("positions",[]),("symbol","ticket","volume","open","sl","tp","profit")),(self.pending_table,v.get("orders",[]),("symbol","ticket","volume","entry","sl","tp"))):
             table.setRowCount(len(rows))
             for i,row in enumerate(rows):
@@ -564,6 +616,7 @@ class Window(QMainWindow):
                     table.setItem(i,j,item)
     def render(self):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
+        if self.view_frame.currentText() in FRAMES:data=data_for(data,self.view_frame.currentText())
         bars=data.get("bars",[]);self.chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText())
         levels=[]
         for r in self.snapshot.get("positions",[])+self.snapshot.get("orders",[]):
@@ -575,8 +628,8 @@ class Window(QMainWindow):
         if not bars:self.analysis.setPlainText(data.get("error","Sin datos"));return
         p,rev=self.core.profile(s);now=time.time()
         try:
-            ind=extra(bars,p.frame,now)
-            choices,diagnostic=([],{"code":"PAUSED"}) if self.core.snapshot()["paused"] else multi_ranked(s,p,rev,data,now)
+            ind=extra(bars,data.get("frame",p.frame),now)
+            choices,diagnostic=([],{"code":"PAUSED"}) if self.core.snapshot()["paused"] else multi_ranked(s,p,rev,self.snapshot.get("symbols",{}).get(s,{}),now)
             prop=choices[0].proposal if choices else None
             self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"calidad_heuristica":[{"propuesta":vars(x.proposal),"puntuacion":x.score,"evidencia":x.evidence} for x in choices],"diagnostico":diagnostic,"estado":"Puntuación heurística, no probabilidad; sin aprobación ni envío"}))
         except Exception as e:self.analysis.setPlainText(str(e))
@@ -1104,7 +1157,11 @@ def main():
     app=QApplication(sys.argv)
     if "--self-check" in sys.argv:
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==12;w.background.setChecked(False);w.close()
+            w=Window(d);assert w.tabs.count()==13;assert w.studio_surface.tile is not None;w.show();app.processEvents()
+            for i in range(w.tabs.count()):
+                w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
+            w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
+            w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
     path.mkdir(parents=True,exist_ok=True)
