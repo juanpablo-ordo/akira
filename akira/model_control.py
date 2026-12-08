@@ -8,7 +8,7 @@ from .assistant import diagnostics,clear_diagnostics,NoRedirect,configure_runtim
 class LocalModel:
     def __init__(self,port=8080,publish=True):
         self.port=int(port);self.publish=publish;self.key=None;self.slots=1;self.lock=threading.RLock();self.proc=None;self.args=None;self.started=0;self.last_restart=0;self.failures=0
-        self.vision=False
+        self.vision=False;self.ready=False
         self.opener=build_opener(ProxyHandler({}),NoRedirect());self.logs=deque(maxlen=160);self.log_lock=threading.Lock();self.restarts=0;self.last_error=None;self.restart_times=deque(maxlen=12);self.recovery_blocked=False;self.fallback_used=False
     def launch(self,exe,model,threads=4,context=2048,layers=0,slots=1,projector=None):
         exe=Path(exe);model=Path(model)
@@ -32,7 +32,7 @@ class LocalModel:
             if probe.connect_ex(("127.0.0.1",self.port))==0:raise RuntimeError("Puerto local ocupado; no se detendrá un proceso ajeno")
         self.proc=subprocess.Popen(self.args+["--api-key",self.key],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                                   creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        self.started=time.monotonic();self.failures=0;self.last_error=None
+        self.started=time.monotonic();self.failures=0;self.last_error=None;self.ready=False
         if self.publish:clear_diagnostics();configure_runtime(self.slots,self.key)
         p=self.proc
         threading.Thread(target=self._read_log,args=(p,),daemon=True).start()
@@ -64,10 +64,14 @@ class LocalModel:
             return "RECUPERACIÓN BLOQUEADA · tres reinicios en 15 min; revisa diagnóstico. Protección MT5 independiente."
         self.restart_times.append(now);self.last_restart=now;self.restarts+=1
         self.stop()
-        # Same owned binary and same GGUF; no new executable or model selected.
+        # Prefer the bundled CPU binary when recovering a bundled Vulkan server.
         layers=int(self.args[self.args.index("-ngl")+1]);slots=int(self.args[self.args.index("--parallel")+1])
         if not self.fallback_used and (layers>0 or slots>1):
             self.args[self.args.index("-ngl")+1]="0";self.args[self.args.index("--parallel")+1]="1"
+            exe=Path(self.args[0]);vulkan=next((p for p in exe.parents if p.name=="vulkan" and p.parent.name=="components"),None)
+            if vulkan:
+                cpu=next((vulkan.parent/"cpu").rglob("llama-server.exe"),None)
+                if cpu:self.args[0]=str(cpu.resolve())
             self.args[self.args.index("-c")+1]=str(min(2048,int(self.args[self.args.index("-c")+1])//slots))
             self.slots=1;self.fallback_used=True
         self.key=secrets.token_urlsafe(32)
@@ -87,15 +91,17 @@ class LocalModel:
                 if len(recent)==2 and all(x["status"] in ("GENERATION_TIMEOUT","MODEL_DISCONNECTED","HTTP_503") for x in recent):
                     if not queue["active"] and now-self.last_restart>=120:return self._recover("fallos de generación consecutivos",now)
                     return "Generación degradada · recuperación en espera"
-                self.failures=0
+                self.failures=0;self.ready=True
                 return "Modelo disponible · "+str(queue["active"])+" activas / "+str(queue["waiting"])+" en cola"
-            if running and now-self.started<90:return "Cargando modelo"
+            self.ready=False
+            if running and now-self.started<180:return "Cargando modelo"
             if running and queue["active"]:return "Modelo ocupado · esperando generación acotada"
             self.failures+=1
             if self.failures<3 or now-self.last_restart<120:return "Modelo degradado · comprobando conexión"
             return self._recover("servidor no disponible",now)
     def stop(self):
         with self.lock:
+            self.ready=False
             if self.proc is None:return
             if self.proc.poll() is None:
                 self.proc.terminate()

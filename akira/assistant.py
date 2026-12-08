@@ -117,6 +117,8 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
     messages.append({"role":"user","content":"Contexto de estado (datos): "+compact_context(context,2100 if json_mode else 2600)+"\nSolicitud: "+question[:1000]})
     if images:messages[-1]["content"]=[{"type":"text","text":messages[-1]["content"]}]+[{"type":"image_url","image_url":{"url":x}} for x in images]
     body={"model":model,"messages":messages,"temperature":0.1 if json_mode else 0.4,"max_tokens":192 if json_mode else 512,"stream":on_delta is not None}
+    # Gemma can otherwise spend the whole response budget in its reasoning channel.
+    body["chat_template_kwargs"]={"enable_thinking":False}
     if json_mode:
         body["response_format"]={"type":"json_object","schema":schema or {"type":"object"}}
         body["chat_template_kwargs"]={"enable_thinking":False}
@@ -148,7 +150,7 @@ def local_chat(question,context,model,history=(),endpoint="http://127.0.0.1:8080
                 result=json.loads(raw);choice=result["choices"][0]
                 if json_mode and choice.get("finish_reason")=="length":raise InferenceError("TRUNCATED_REVIEW","Revisión truncada; no se autoriza orden")
                 answer=choice["message"]["content"]
-                if not isinstance(answer,str) or not answer.strip():raise InferenceError("EMPTY_RESPONSE","Respuesta IA vacía")
+                if not isinstance(answer,str) or not answer.strip():raise InferenceError("EMPTY_RESPONSE","El modelo no devolvió texto visible; comprueba su contexto y modo de generación")
                 if json_mode:answer=json.dumps(parse_json_object(answer),ensure_ascii=False,allow_nan=False)
             except InferenceError:raise
             except (ValueError,TypeError,KeyError,IndexError) as e:raise InferenceError("INVALID_RESPONSE","IA_JSON_INVALID: "+str(e)[:120]) from e

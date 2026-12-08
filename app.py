@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,Signal,QLockFile
 from PySide6.QtGui import QPainter,QColor,QPen,QTextDocument
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog,QTableWidget,QTableWidgetItem,QHeaderView,QInputDialog)
+from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QPushButton,QCheckBox,QDoubleSpinBox,QComboBox,QTabWidget,QPlainTextEdit,QLineEdit,QFileDialog,QMessageBox,QSystemTrayIcon,QMenu,QStyle,QScrollArea,QColorDialog,QTableWidget,QTableWidgetItem,QHeaderView,QInputDialog,QButtonGroup,QGridLayout)
 from akira import VERSION
 from akira.core import Core,SYMBOLS,FRAMES
 from akira.diagnostics_ui import explain
@@ -49,7 +49,7 @@ from akira.research_replay import stress
 from akira.research_hub import ResearchHub,event_guard
 from akira.brain_widget import Brain
 from akira.gestures import GestureLibrary
-from akira.studio import Surface,Appearance,card,metric,scroll_page,style as studio_style,install_shell,install_brand
+from akira.studio import Surface,Appearance,card,metric,scroll_page,style as studio_style,install_shell,install_brand,compact_actions,compact_fields
 from akira.readable import readable,friendly_error,value as display_value
 from akira.connectivity import configure_terminal,network_probe
 from akira.credentials import get as credential
@@ -172,7 +172,7 @@ class Window(QMainWindow):
         except ValueError:self.options.pop("mt5_terminal",None)
         if not self.options.get("studio_054_migrated"):
             pref=normalize(self.options.get("studio",{}));pref["font"]="Rajdhani";pref["font_size"]=16;self.options["studio"]=pref;self.options["studio_054_migrated"]=True
-        self.mt5_connected=False;self.connection_badge=QLabel("MT5: esperando conexión");self.connection_badge.setWordWrap(True);self.internet_badge=QLabel("Internet: verificando");self.internet_badge.setWordWrap(True)
+        self.model_ready=False;self.mt5_connected=False;self.connection_badge=QLabel("MT5: esperando conexión");self.connection_badge.setWordWrap(True);self.internet_badge=QLabel("Internet: verificando");self.internet_badge.setWordWrap(True)
         try:load_credentials(root)
         except Exception:QMessageBox.warning(self,"Credenciales","No se pudo abrir el vault local; no se sobrescribirá automáticamente.")
         self.demo=DemoGateway(self.core,self.store);self.auto=Autopilot(self.core,self.demo,self.store);self.runtime=LocalModel();self.demo_proposals=[];self.idea_details={};self.pool=ThreadPoolExecutor(max_workers=3);self.trade_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='mt5');self.protect_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='protect');self.ai_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ai');self.auto_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='auto');self.jobs={};self.snapshot={};self.history=[];self.liquidations=Liquidations();self.voice=Voice();self.neural=NeuralVoice();self.speech=SpeechEngine();self.conversations=Conversations(root);self.attachment=None;self.history=list(self.conversations.turns);self.call=None;self.research=ResearchHub();self.updating=False;self.staged_upgrade=None;self.financial=None;self.experience=None;self.experience_at=0;self.experience_requested=0;self.macro_cache=None;self.macro_at=0;self.macro_requested=0
@@ -188,8 +188,8 @@ class Window(QMainWindow):
         for key,label in (("balance","Balance"),("equity","Patrimonio"),("floating","Flotante"),("margin_free","Margen libre"),("limit","Riesgo reservado / límite"),("cycle","Ciclo de análisis")):
             w,value=metric(label);r.addWidget(w,1);self.home_metrics[key]=value
         r=QHBoxLayout();l.addLayout(r,3);brain_card,brain_box=card("AKIRA  ·  AI TRADING ENGINE");r.addWidget(brain_card,5)
-        self.home_brain=Brain(self.gestures);brain_box.addWidget(self.home_brain,1);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);brain_box.addWidget(self.home_summary)
-        activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.home_activity=QPlainTextEdit();self.home_activity.setReadOnly(True);self.home_activity.document().setMaximumBlockCount(300);activity_box.addWidget(self.home_activity,1)
+        self.home_brain=Brain(self.gestures);self.home_brain.setMinimumHeight(280);brain_box.addWidget(self.home_brain,1);self.home_summary=QLabel("Sin conexión MT5");self.home_summary.setWordWrap(True);brain_box.addWidget(self.home_summary)
+        activity_card,activity_box=card("Actividad en tiempo real");r.addWidget(activity_card,5);self.home_activity=QPlainTextEdit();self.home_activity.setReadOnly(True);self.home_activity.document().setMaximumBlockCount(300);self.home_activity.setMinimumHeight(280);activity_box.addWidget(self.home_activity,1)
         actions,actions_box=card("Acciones rápidas");r.addWidget(actions,2)
         for name,fn in (("Nueva revisión",self.refresh),("Pausar entradas",lambda:self.pause.setChecked(True)),("Detener nuevas entradas",self.emergency_pause),("Gestión de riesgo",lambda:self.navigate("Ajustes")),("Ver informes",lambda:self.navigate("Informes")),("Ir a registros",lambda:self.navigate("Registros")),("Personalizar",lambda:self.navigate("Apariencia"))):
             b=QPushButton(name);b.clicked.connect(fn);actions_box.addWidget(b)
@@ -205,8 +205,12 @@ class Window(QMainWindow):
         a=QWidget();l=QVBoxLayout(a);l.setContentsMargins(3,3,3,3)
         toolbar,tools=card("Instrumento · Temporalidad · Indicadores");l.addWidget(toolbar)
         r=QHBoxLayout();tools.addLayout(r);self.symbol=QComboBox();self.symbol.addItems(SYMBOLS);r.addWidget(self.symbol)
-        self.view_frame=QComboBox();self.view_frame.addItems(["Perfil activo",*FRAMES]);r.addWidget(self.view_frame)
-        self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);r.addWidget(self.chart_mode)
+        self.view_frame=QComboBox();self.view_frame.addItems(["Perfil activo",*FRAMES]);self.view_frame.hide();frames_group=QButtonGroup(self);frames_group.setExclusive(True)
+        for frame in ("Perfil activo",*FRAMES):
+            b=QPushButton("Perfil" if frame=="Perfil activo" else frame);b.setCheckable(True);b.setChecked(frame=="Perfil activo");frames_group.addButton(b);b.clicked.connect(lambda checked=False,f=frame:self.view_frame.setCurrentText(f));r.addWidget(b)
+        self.chart_mode=QComboBox();self.chart_mode.addItems(["Precio","rsi14","macd","atr14","adx14_simple","volume_ratio","Volumen"]);self.chart_mode.hide();modes=QButtonGroup(self);modes.setExclusive(True)
+        for key,name in (("Precio","Precio"),("rsi14","RSI"),("macd","MACD"),("atr14","ATR"),("adx14_simple","ADX"),("volume_ratio","Vol. rel."),("Volumen","Volumen")):
+            b=QPushButton(name);b.setCheckable(True);b.setChecked(key=="Precio");modes.addButton(b);b.clicked.connect(lambda checked=False,k=key:self.chart_mode.setCurrentText(k));r.addWidget(b)
         b=QPushButton("Apariencia");b.clicked.connect(lambda:self.navigate("Apariencia"));r.addWidget(b)
         r=QHBoxLayout();l.addLayout(r,1)
         graph,graphbox=card("Gráfico · Velas cerradas de MT5");r.addWidget(graph,7);self.chart=Chart();self.detached_chart=None;self.detached_window=None;self.chart.setMinimumHeight(360);graphbox.addWidget(self.chart,1)
@@ -273,8 +277,8 @@ class Window(QMainWindow):
         self.recall_switch=QCheckBox("Recuperar chats relevantes");self.recall_switch.setChecked(self.options.get("recall",False));library.addWidget(self.recall_switch)
         self.personality=QComboBox();self.personality.addItems(["PROFESIONAL","AMIGABLE","CONCISO","HUMOR"]);self.personality.setCurrentText(self.options.get("personality","PROFESIONAL"));library.addWidget(QLabel("Personalidad"));library.addWidget(self.personality);library.addStretch()
         right,l=card("Chat con AKIRA");root_chat.addWidget(right,4)
-        self.chat_status=QLabel("Conversa con AKIRA. El motor local debe estar listo.");self.chat_status.setWordWrap(True);l.addWidget(self.chat_status)
-        self.chat=QPlainTextEdit();self.chat.setReadOnly(True);self.chat.setMinimumHeight(260);l.addWidget(self.chat,1)
+        self.chat_status=QLabel("Preparando el motor local…");self.chat_status.setWordWrap(True);l.addWidget(self.chat_status)
+        self.chat=QPlainTextEdit();self.chat.setReadOnly(True);self.chat.setProperty("conversation",True);self.chat.setMinimumHeight(260);l.addWidget(self.chat,1)
         for role,txt in self.history:self.chat.appendPlainText(("Tú: " if role=="user" else "AKIRA: ")+txt)
         self.attachment_label=QLabel("Sin adjunto");l.addWidget(self.attachment_label)
         r=QHBoxLayout();l.addLayout(r)
@@ -284,7 +288,7 @@ class Window(QMainWindow):
         r=QHBoxLayout();l.addLayout(r)
         for name,fn in (("Enviar",self.ask),("Llamar",lambda:self.navigate("IA y voz")),("Dictar",self.listen),("Escuchar respuesta",self.speak),("Detener voz",self.stop_voice)):
             b=QPushButton(name);b.clicked.connect(fn);r.addWidget(b)
-        self.tabs.addTab(scroll_page(a),"Chat")
+        self.tabs.addTab(a,"Chat")
         a=QWidget();voice_root=QVBoxLayout(a);voice_tabs=QTabWidget();voice_root.addWidget(voice_tabs)
         model_page=QWidget();l=QVBoxLayout(model_page);l=section(l,"Motor neuronal","Gemma y Qwen están incluidos en el instalador. AUTO elige según la memoria disponible.")
         self.model=QLineEdit(self.options.get("model",""));self.model.setPlaceholderText("Identificador del modelo local");l.addWidget(QLabel("Modelo activo"));l.addWidget(self.model)
@@ -292,7 +296,7 @@ class Window(QMainWindow):
         b=QPushButton("Iniciar servidor local propio (GGUF)");b.clicked.connect(self.launch_model);l.addWidget(b)
         b=QPushButton("Detener servidor propio");b.clicked.connect(lambda:self.submit("runtime-stop",self.runtime.stop,lambda _:self.status.setText("Servidor detenido")));l.addWidget(b)
         self.runtime_status=QLabel("Servidor no gestionado");l.addWidget(self.runtime_status)
-        self.preload=QCheckBox("Precargar IA local incluida al iniciar");self.preload.setChecked(self.options.get("preload",True));l.addWidget(self.preload);self.preload.toggled.connect(lambda _:self.save())
+        self.preload=QCheckBox("Precargar IA local incluida al iniciar");self.preload.setChecked(True);self.preload.setEnabled(False);self.preload.setText("IA incluida: inicio automático");l.addWidget(self.preload);self.preload.toggled.connect(lambda _:self.save())
         self.model_preference=QComboBox();self.model_preference.addItems(["AUTO","GEMMA","QWEN"]);self.model_preference.setCurrentText(self.options.get("model_preference","AUTO"));l.addWidget(QLabel("Modelo de inicio: AUTO / GEMMA / QWEN"));l.addWidget(self.model_preference)
         b=QPushButton("Iniciar modelo preferido");b.clicked.connect(self.start_preferred);l.addWidget(b)
         self.gpu_layers=QDoubleSpinBox();self.gpu_layers.setDecimals(0);self.gpu_layers.setRange(0,100);self.gpu_layers.setValue(int(self.options.get("gpu_layers",0)));l.addWidget(QLabel("Capas GPU (0 CPU; parcial con Vulkan)"));l.addWidget(self.gpu_layers)
@@ -303,8 +307,8 @@ class Window(QMainWindow):
         self.hardware_text=QPlainTextEdit();self.hardware_text.setReadOnly(True);self.hardware_text.setMaximumHeight(160);l.addWidget(self.hardware_text)
         for name,fn in (("Detectar hardware y ajustar",self.detect_hardware),("Iniciar IA incluida",self.bundled_model),("Reparar cerebro IA",self.repair_runtime),("Comprobar respuesta del modelo",self.probe_model),("Reparar archivo Gemma incluido",self.fetch_gemma),("Iniciar Gemma incluido",self.start_gemma),("Motivo y registro del modelo",self.model_log)):
             b=QPushButton(name);b.clicked.connect(fn);l.addWidget(b)
-        voice_tabs.addTab(scroll_page(model_page),"Motor neuronal")
-        audio_page=QWidget();audio_outer=QVBoxLayout(audio_page);l=section(audio_outer,"01 · Voz y dispositivos","Windows funciona sin servicios externos; Azure necesita credenciales. Comprueba el idioma y prueba el micrófono.")
+        compact_fields(l);compact_actions(l,3);l.addStretch();voice_tabs.addTab(scroll_page(model_page),"Motor neuronal")
+        audio_page=QWidget();audio_outer=QHBoxLayout(audio_page);l=section(audio_outer,"01 · Voz y dispositivos","Windows funciona sin servicios externos; Azure necesita credenciales. Comprueba el idioma y prueba el micrófono.")
         self.lang=QComboBox();self.lang.addItems(["es-ES","en-US","zh-CN","AUTO"]);self.lang.setCurrentText(self.options.get("voice_language","es-ES"));l.addWidget(QLabel("Idioma de reconocimiento"));l.addWidget(self.lang)
         self.neural_switch=QCheckBox("Voz neuronal Azure opcional (envía audio y texto al servicio, requiere clave y puede tener coste)");l.addWidget(self.neural_switch)
         self.duplex_switch=QCheckBox("Llamada simultánea Azure con auriculares (experimental, sin cancelación de eco)");l.addWidget(self.duplex_switch)
@@ -318,14 +322,15 @@ class Window(QMainWindow):
         self.lang.currentTextChanged.connect(self.refresh_voices);self.refresh_voices()
         self.partial_label=QLabel("");self.partial_label.setWordWrap(True);l.addWidget(self.partial_label);self.speech_partial.connect(self.partial_label.setText)
         b=QPushButton("Interrumpir audio");b.clicked.connect(self.interrupt_audio);l.addWidget(b)
+        compact_fields(l);compact_actions(l,2);l.addStretch()
         l=section(audio_outer,"02 · Conversación por voz","AKIRA escucha y responde con el micrófono autorizado. La llamada simultánea con Azure necesita auriculares.")
-        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain(self.gestures);l.addWidget(self.brain);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_state.connect(self.home_brain.set_state);self.audio_level.connect(self.brain.set_level);self.audio_level.connect(self.home_brain.set_level);self.call_turn.connect(self.on_call_turn)
+        self.call_label=QLabel("En espera");l.addWidget(self.call_label);self.brain=Brain(self.gestures);self.brain.setMinimumHeight(320);l.addWidget(self.brain,1);self.call_state.connect(self.call_label.setText);self.call_state.connect(self.brain.set_state);self.call_state.connect(self.home_brain.set_state);self.audio_level.connect(self.brain.set_level);self.audio_level.connect(self.home_brain.set_level);self.call_turn.connect(self.on_call_turn)
         b=QPushButton("Iniciar llamada por turnos");b.clicked.connect(self.start_call);l.addWidget(b)
         b=QPushButton("Terminar llamada");b.clicked.connect(self.end_call);l.addWidget(b)
         b=QPushButton("Color del cerebro en estado actual");b.clicked.connect(self.brain_color);l.addWidget(b)
         for k,v in self.options.get("brain_colors",{}).items():
             if k in self.brain.colors and QColor(v).isValid():self.brain.colors[k]=v;self.home_brain.colors[k]=v
-        voice_tabs.insertTab(0,scroll_page(audio_page),"Llamada y voz");voice_tabs.setCurrentIndex(0);self.tabs.addTab(a,"IA y voz")
+        compact_actions(l,2);voice_tabs.insertTab(0,scroll_page(audio_page),"Llamada y voz");voice_tabs.setCurrentIndex(0);self.tabs.addTab(a,"IA y voz")
         a=QWidget();settings_root=QVBoxLayout(a);settings_tabs=QTabWidget();settings_root.addWidget(settings_tabs)
         self.profile_switches={}
         for s in SYMBOLS:
@@ -414,7 +419,7 @@ class Window(QMainWindow):
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
         self.cycle=QTimer(self);self.cycle.setInterval(15000);self.cycle.timeout.connect(self.refresh);self.cycle.start()
         self.protect_timer=QTimer(self);self.protect_timer.setInterval(5000);self.protect_timer.timeout.connect(self.protection_cycle);self.protect_timer.start()
-        self.health_timer=QTimer(self);self.health_timer.setInterval(10000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.runtime_status.setText));self.health_timer.start()
+        self.health_timer=QTimer(self);self.health_timer.setInterval(3000);self.health_timer.timeout.connect(lambda:self.submit("health",self.runtime.watchdog,self.model_health));self.health_timer.start()
         self.research_timer=QTimer(self);self.research_timer.setInterval(3000);self.research_timer.timeout.connect(self.refresh_research);self.research_timer.start()
         self.apply_appearance(save=False)
         self.internet_timer=QTimer(self);self.internet_timer.setInterval(30000);self.internet_timer.timeout.connect(self.check_internet);self.internet_timer.start()
@@ -640,11 +645,14 @@ class Window(QMainWindow):
                 del self.jobs[key]
                 try:done(f.result())
                 except Exception as e:
-                    message=friendly_error(key,e);self.status.setText(message);self.store.event("error",{"task":key,"detail":str(e)[:300]})
+                    message=friendly_error(key,e);self.status.setText(message);self.store.event("error",{"task":key,"detail":str(e)[:300],"error_type":type(e).__name__,"error_code":getattr(e,"code","")})
                     if key=="MT5":
                         self.mt5_connected=False;self.connection_badge.setText("MT5 desconectado · reintentando");self.snapshot={};self.render_account();self.render()
                     if key in ("call","voice","audio-check"):self.partial_label.setText(message);self.call_label.setText("Error · "+message);self.call_state.emit("Error")
-                    if key=="chat":self.chat.appendPlainText("AKIRA: "+message);self.chat_status.setText(message)
+                    if key=="chat":
+                        self.chat.appendPlainText("AKIRA: "+message);self.chat_status.setText(message);self.model_ready=False
+                        # Preserve the failed input for a deliberate retry, without re-running an operation.
+                        if getattr(self,"last_chat_input","") and not self.prompt.text():self.prompt.setText(self.last_chat_input)
                     if key in ("runtime-start","runtime-repair","model-selection"):self.runtime_status.setText(message)
                     if key=="upgrade-install":self.updating=False;self.cycle.start();self.update_result.setPlainText(str(e))
         if "call" not in self.jobs:
@@ -859,9 +867,10 @@ class Window(QMainWindow):
         exe=next(iter((root/mode).rglob("llama-server.exe")),None)
         if not exe or not model.is_file():self.runtime_status.setText("Faltan archivos del modelo incluido. Reinstala AKIRA o utiliza Reparar archivo Gemma incluido.");return
         threads=int(self.cpu_threads.value());context=int(self.context_size.currentText());slots=int(self.parallel_slots.currentText())
-        self.model.setText(model.name);self.save()
-        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers,slots=slots),lambda _:self.runtime_status.setText("Gemma iniciado; comprobar respuesta"))
+        self.model_ready=False;self.model.setText(model.name);self.save();self.runtime_status.setText("Cargando Gemma…")
+        self.submit("runtime-start",lambda:self.runtime.launch(exe,model,threads=threads,context=context,layers=layers,slots=slots),lambda _:self.model_health("Cargando Gemma…"))
     def start_preferred(self):
+        if "runtime-start" in self.jobs or "model-selection" in self.jobs:return
         choice=self.model_preference.currentText();self.save()
         if self.demo.armed or any(k.startswith("auto-") or k in ("demo-order","call","chat") for k in self.jobs):
             self.runtime_status.setText("Desautoriza entradas y termina solicitudes de IA antes de cambiar el modelo.");return
@@ -1048,13 +1057,27 @@ class Window(QMainWindow):
             self.chat.appendPlainText("AKIRA: candidato preparado. Confirma la orden concreta; requiere revisión IA y validación MT5.")
             self.demo_choice.setCurrentIndex(0);self.send_demo()
         return True
+    def model_health(self,text):
+        self.runtime_status.setText(text)
+        self.model_ready=bool(self.runtime.ready and self.runtime.proc is not None)
+        self.model_badge.setText("IA: "+("Disponible" if self.model_ready else text.split(" · ")[0]))
+        if self.model_ready and self.runtime.args:
+            alias=self.runtime.args[self.runtime.args.index("--alias")+1]
+            if self.model.text()!=alias:self.model.setText(alias)
+        if "chat" not in self.jobs:self.chat_status.setText("AKIRA lista para conversar" if self.model_ready else text+" · puedes iniciar o reparar el motor en IA y voz")
+    def require_model(self,label):
+        if self.model_ready and self.runtime.ready and self.runtime.proc is not None and self.runtime.proc.poll() is None:return True
+        if "runtime-start" in self.jobs or "model-selection" in self.jobs or self.runtime.proc is not None:
+            label.setText("El modelo está cargando o recuperándose. El mensaje se conserva; vuelve a intentarlo cuando diga Disponible.")
+            return False
+        label.setText("Iniciando modelo incluido. Espera el estado Disponible.")
+        self.start_preferred();return False
     def ask(self):
         q=self.prompt.text().strip()
         if not q or "chat" in self.jobs:return
-        if not self.model.text().strip() and not parse_command(q):
-            self.chat_status.setText("Iniciando el modelo incluido. Conservé tu mensaje; envíalo cuando el motor esté listo.");self.start_preferred();return
+        if not parse_command(q) and not self.require_model(self.chat_status):return
         self.chat_status.setText("Solicitud enviada a AKIRA…")
-        self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
+        self.last_chat_input=q;self.prompt.clear();self.chat.appendPlainText("Tú: "+q)
         if q.lower().startswith("investiga:") or q.lower().startswith("busca en internet:"):
             self.ask_web(q.split(":",1)[1].strip(),q);return
         if self.command(q):return
@@ -1143,7 +1166,7 @@ class Window(QMainWindow):
     def start_call(self):
         if "call" in self.jobs or (self.call and self.call.running) or "voice" in self.jobs or getattr(self,"mic_test",None):return
         if not self.configure_audio():return
-        if not self.model.text().strip():self.partial_label.setText("Inicia primero el motor incluido; vuelve a llamar cuando esté listo.");self.start_preferred();return
+        if not self.require_model(self.partial_label):return
         neural=self.neural_switch.isChecked();duplex=self.duplex_switch.isChecked()
         if duplex and (not neural or self.lang.currentText()=="AUTO"):
             self.partial_label.setText("Modo simultáneo requiere Azure e idioma fijo.");return
@@ -1265,10 +1288,12 @@ def main():
         import MetaTrader5 as mt5
         assert np.array([1,2]).sum()==3 and hasattr(mt5,"initialize")
         with tempfile.TemporaryDirectory() as d:
-            w=Window(d);assert w.tabs.count()==14;assert w.studio_surface.tile is not None;assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
+            w=Window(d);assert w.tabs.count()==14;assert w.tabs.tabText(6)=="Chat";assert w.preload.isChecked();assert w.studio_surface.tile is not None;assert "Rajdhani" in __import__("PySide6.QtGui",fromlist=["QFontDatabase"]).QFontDatabase.families();w.show();app.processEvents()
             for i in range(w.tabs.count()):
                 w.tabs.setCurrentIndex(i);app.processEvents();assert not w.tabs.currentWidget().grab().isNull()
-            w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
+                if "--capture-ui" in sys.argv:
+                    target=Path(sys.argv[sys.argv.index("--capture-ui")+1]);target.mkdir(parents=True,exist_ok=True);assert w.grab().save(str(target/f"{i+1:02d}.png"))
+            w.prompt.setText("Hola");assert not w.model_ready;w.home_brain.set_state("Hablando");w.home_brain.set_level(.4);w.home_brain.advance();assert not w.home_brain.grab().isNull()
             w.background.setChecked(False);w.close()
         return 0
     path=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"AKIRA-CleanRoom-Preview"
@@ -1286,7 +1311,7 @@ def main():
                 if verify_pin(pin,options["pin"]):ok=True;break
             if not ok:return 1
         w=Window(path);w.show();QTimer.singleShot(100,w.refresh);QTimer.singleShot(300,w.check_internet)
-        if w.preload.isChecked():QTimer.singleShot(500,w.start_preferred)
+        QTimer.singleShot(500,w.start_preferred)
         return app.exec()
     finally:lock.unlock()
 if __name__=="__main__":sys.exit(main())

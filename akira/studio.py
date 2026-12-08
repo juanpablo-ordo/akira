@@ -4,7 +4,7 @@ import time,math
 from PySide6.QtCore import Qt,QTimer,QRectF
 from PySide6.QtGui import QColor,QPainter,QPixmap,QFont,QLinearGradient,QFontDatabase,QIcon
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QButtonGroup,QComboBox,QCheckBox,QSpinBox,QColorDialog,QFontComboBox,QFormLayout,QPlainTextEdit,QScrollArea,QMessageBox,QInputDialog,QSizePolicy)
+from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QButtonGroup,QComboBox,QCheckBox,QSpinBox,QColorDialog,QFontComboBox,QFormLayout,QPlainTextEdit,QScrollArea,QMessageBox,QInputDialog,QSizePolicy,QGridLayout,QStyle,QLineEdit,QDoubleSpinBox,QTabWidget)
 from .studio_palette import PRESETS,TEXTURES,normalize,palette,ORIGINAL
 from .gestures import CONTEXTS
 ASSETS=Path(__file__).resolve().parent/'assets'
@@ -56,17 +56,19 @@ def style(pref):
     QWidget {{color:{c['text']};font-family:"{font}","Segoe UI";font-size:{a['font_size']}px;}}
     QLabel {{background:transparent;}}
     QFrame[studioCard="true"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {c['panel']},stop:1 {c['bg']});border:1px solid {c['line']};border-radius:10px;}}
-    QLabel[sectionTitle="true"] {{color:{c['accent']};font-size:{a['font_size']+2}px;font-weight:700;}}
+    QLabel[sectionTitle="true"] {{color:{c['accent']};font-size:{a['font_size']+2}px;font-weight:700;padding-bottom:3px;}}
     QLabel[muted="true"] {{color:{c['muted']};}}
     QLabel[metric="true"] {{font-size:{a['font_size']+7}px;font-weight:700;}}
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
     QLabel#studioPage {{font-size:{a['font_size']+5}px;font-weight:700;}}
-    QPushButton {{background:{c['panel']};border:1px solid {c['line']};border-radius:6px;padding:7px 10px;text-align:center;}}
+    QPushButton {{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {c['card']},stop:1 {c['panel']});border:1px solid {c['line']};border-radius:7px;padding:6px 12px;text-align:center;min-height:20px;}}
     QPushButton:hover {{background:{c['card']};border-color:{c['accent']};}}
     QPushButton:pressed,QPushButton:checked {{background:{c['card']};color:{c['accent']};border:2px solid {c['accent']};}}
     QPushButton:disabled {{color:{c['muted']};border-color:{c['muted']};}}
     QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:10px 12px;}}
-    QPushButton[nav="true"]:checked {{border:1px solid {c['accent']};background:{c['card']};color:{c['accent']};font-weight:700;}}
+    QPushButton[nav="true"]:checked {{border:1px solid {c['accent']};border-left:4px solid {c['accent']};background:{c['card']};color:{c['accent']};font-weight:700;}}
+    QLabel[statusChip="true"] {{border:1px solid {c['line']};border-radius:6px;padding:5px 9px;background:{c['panel']};}}
+    QPlainTextEdit[conversation="true"] {{font-family:"Segoe UI";font-size:{a['font_size']}px;}}
     QPushButton[emergency="true"] {{border-color:{c['red']};color:{c['red']};}}
     QLineEdit,QPlainTextEdit,QDoubleSpinBox,QSpinBox,QComboBox,QFontComboBox,QTableWidget {{background:{c['panel']};border:1px solid {c['line']};border-radius:5px;padding:4px;selection-background-color:{c['card']};}}
     QPlainTextEdit {{padding:8px;}}
@@ -163,19 +165,43 @@ class Appearance(QWidget):
 def install_shell(window,base,layout,title):
     # Keep every existing tab widget and its signal connections. Navigation becomes vertical.
     title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION+"  /  STUDIO CLEANROOM")
-    layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(38,38));brand.addWidget(logo);brand.addWidget(title,1);layout.insertLayout(0,brand)
+    layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(38,38));brand.addWidget(logo);brand.addWidget(title);brand.addSpacing(18);layout.insertLayout(0,brand)
     window.tabs.tabBar().hide();layout.removeWidget(window.tabs)
     # Move the original header and live status widgets into compact rows.
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
-    header=QHBoxLayout();layout.addLayout(header);window.page_title=QLabel();window.page_title.setObjectName("studioPage");header.addWidget(window.page_title,1);header.addWidget(window.account_label,2)
-    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setMinimumWidth(192);rail.setMaximumWidth(235);body.addWidget(rail)
+    window.page_title=QLabel();window.page_title.setObjectName("studioPage");brand.addWidget(window.page_title,1);window.account_label.setProperty("statusChip",True);brand.addWidget(window.account_label)
+    body=QHBoxLayout();layout.addLayout(body,1);rail,nav=card("STUDIO · NAVEGACIÓN");rail.setMinimumWidth(200);rail.setMaximumWidth(245);body.addWidget(rail)
     group=QButtonGroup(window);group.setExclusive(True);window.nav_buttons=[]
-    icons=("⌂","▥","⇄","▤","≋","◎","◉","⚙","▧","↗","≡","◇","✦")
+    icons={"Inicio":"⌂","Mercado":"▥","Operaciones":"⇄","Cuenta MT5":"▤","Fuentes y liquidez":"≋","Investigación":"◎","Chat":"▣","IA y voz":"◉","Ajustes":"⚙","Informes":"▧","Rendimiento":"↗","Registros":"≡","Sistema y privacidad":"◇","Apariencia":"✦"}
     for i in range(window.tabs.count()):
-        label=window.tabs.tabText(i);b=QPushButton(icons[i%len(icons)]+"   "+label);b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
+        label=window.tabs.tabText(i);b=QPushButton(icons.get(label,"•")+"   "+label);b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
     group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();nav.addWidget(QLabel("REAL / DEMO\nAutorización por cuenta"));nav.addWidget(window.connection_badge);nav.addWidget(window.internet_badge);body.addWidget(window.tabs,1)
     def selected(i):
         if i<0:return
         window.nav_buttons[i].setChecked(True);window.page_title.setText(f"{i+1:02d}  /  {window.tabs.tabText(i).upper()}")
     window.tabs.currentChanged.connect(selected);selected(window.tabs.currentIndex())
-    footer,foot=card();foot.addWidget(window.status);layout.addWidget(footer)
+    footer,foot=card();line=QHBoxLayout();foot.addLayout(line);line.addWidget(QLabel("ESTADO DEL SISTEMA"));line.addWidget(window.status,2);window.model_badge=QLabel("IA: iniciando");window.model_badge.setProperty("statusChip",True);line.addWidget(window.model_badge);layout.addWidget(footer)
+
+def compact_actions(layout,columns=3):
+    """Reflow adjacent buttons, preserving the original widgets and connections."""
+    groups=[];run=[]
+    for i in range(layout.count()):
+        item=layout.itemAt(i);w=item.widget()
+        if isinstance(w,QPushButton):run.append(w)
+        else:
+            if len(run)>1:groups.append(run)
+            run=[]
+    if len(run)>1:groups.append(run)
+    for group in groups:
+        at=layout.indexOf(group[0]);grid=QGridLayout();grid.setHorizontalSpacing(8);grid.setVerticalSpacing(7)
+        for i,w in enumerate(group):
+            layout.removeWidget(w);grid.addWidget(w,i//columns,i%columns)
+        layout.insertLayout(at,grid)
+def compact_fields(layout):
+    """Pair existing labels with controls into a two-column form rather than full-width strips."""
+    pairs=[]
+    for i in range(layout.count()-1):
+        a=layout.itemAt(i).widget();b=layout.itemAt(i+1).widget()
+        if isinstance(a,QLabel) and isinstance(b,(QComboBox,QLineEdit,QDoubleSpinBox,QSpinBox,QFontComboBox)):pairs.append((a,b))
+    for a,b in pairs:
+        at=layout.indexOf(a);layout.removeWidget(a);layout.removeWidget(b);row=QHBoxLayout();a.setWordWrap(True);row.addWidget(a,2);row.addWidget(b,3);layout.insertLayout(at,row)

@@ -20,7 +20,10 @@ def main():
                 if not isinstance(parsed,dict) or parsed.get("ok") is not True:raise RuntimeError("Malformed generation: "+name)
                 return round(time.monotonic()-t,2)
             with ThreadPoolExecutor(max_workers=slots) as pool:times=list(pool.map(probe,range(slots)))
-            print(json.dumps({"model":name,"slots":slots,"latencies":times,"status":"GENERATION_OK"}),flush=True)
+            # Same conversational route used by the chat, not only structured trading reviews.
+            reply=local_chat("Hola, salúdame brevemente en español.",{"personality":"AMIGABLE"},name)
+            if not isinstance(reply,str) or not reply.strip():raise RuntimeError("Empty chat response: "+name)
+            print(json.dumps({"model":name,"slots":slots,"latencies":times,"chat_reply":reply[:160],"status":"GENERATION_OK"}),flush=True)
         except Exception:
             print(json.dumps({"model":name,"diagnostic":rt.diagnostic()},ensure_ascii=True),flush=True)
             raise
