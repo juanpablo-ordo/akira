@@ -185,6 +185,7 @@ class Window(QMainWindow):
         base=Surface();self.studio_surface=base;base.set_media_root(self.store.root);self.setCentralWidget(base);layout=QVBoxLayout(base);layout.setContentsMargins(9,8,9,8);layout.setSpacing(7)
         title=QLabel("AKIRA  /  0.5.2    •    NÚCLEO NUEVO");title.setStyleSheet("font-size:25px;font-weight:700;color:#6ee7ed")
         layout.addWidget(title);layout.addWidget(QLabel("MT5 • Detección automática DEMO / REAL · autorización por cuenta"))
+        self.brand_title=title
         self.account_label=QLabel("MT5: sin lectura · no autorizado");layout.addWidget(self.account_label)
         self.status=QLabel("Preparado");self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget();layout.addWidget(self.tabs)
@@ -434,7 +435,7 @@ class Window(QMainWindow):
         b=QPushButton("Medir recursos NVIDIA y RAM");b.clicked.connect(lambda:self.submit("telemetry",telemetry,lambda v:self.hardware_text.setPlainText(dump(v))));l.insertWidget(0,b)
         self.appearance=Appearance(self);self.tabs.addTab(scroll_page(self.appearance),"Apariencia")
         self.build_personal_page()
-        install_shell(self,base,layout,title)
+        install_shell(self,base,layout,self.brand_title)
         self.tray=QSystemTrayIcon(QApplication.instance().windowIcon(),self)
         menu=QMenu();menu.addAction("Abrir",self.show);menu.addAction("Pausar",lambda:self.pause.setChecked(True));menu.addAction("Salir",self.exit_all);self.tray.setContextMenu(menu);self.tray.activated.connect(lambda reason:self.show() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.exiting=False;self.timer=QTimer(self);self.timer.setInterval(250);self.timer.timeout.connect(self.poll);self.timer.start()
