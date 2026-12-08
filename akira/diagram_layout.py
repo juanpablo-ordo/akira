@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from PySide6.QtCore import Qt,QSize,QTimer,QPointF
 from PySide6.QtGui import QPainter,QPen,QColor,QPainterPath
-from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy,QGridLayout,QStyledItemDelegate,QStyleOptionViewItem
+from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy,QGridLayout,QStyledItemDelegate,QStyleOptionViewItem,QHeaderView
 from .studio_icons import icon
 
 
@@ -30,6 +30,9 @@ class VoiceWave(QWidget):
 class MarketToolbar(QWidget):
     def __init__(self,groups):
         super().__init__();self.groups=groups;self.grid=QGridLayout(self);self.grid.setContentsMargins(0,0,0,0);self.grid.setSpacing(8);self.wide=None
+        for i,group in enumerate(groups):
+            if i==2:self.grid.addWidget(group,1,0,1,3)
+            else:self.grid.addWidget(group,0,i if i<2 else 2)
     def resizeEvent(self,event):
         super().resizeEvent(event);wide=self.width()>=1020
         if wide==self.wide:return
@@ -92,6 +95,7 @@ def apply_reference_layout(window):
     window.home_activity.verticalHeader().setDefaultSectionSize(28)
     window.home_activity.setColumnHidden(1,True)
     window.home_activity.setItemDelegateForColumn(0,ActivityDelegate(window.home_activity))
+    window.home_activity.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Fixed);window.home_activity.setColumnWidth(0,90)
     # Compact reference toolbar, with a second line only on narrower windows.
     page=window.tabs.widget(1).widget()
     toolbar=page.layout().itemAt(0).widget();tools=toolbar.layout();top=tools.itemAt(1).layout()

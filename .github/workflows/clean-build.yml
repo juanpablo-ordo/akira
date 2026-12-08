@@ -59,6 +59,9 @@ jobs:
           path: .component-cache
           key: ${{ runner.os }}-akira-components-${{ hashFiles('tools/fetch_components.py') }}
           restore-keys: ${{ runner.os }}-akira-components-
+      - name: Current BTC and gold sources before packaging
+        if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
+        run: python -m tools.probe_sources
       - name: Prepare single EXE compiler
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh

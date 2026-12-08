@@ -110,6 +110,11 @@ class ReferenceController:
         bias='Alcista' if a is not None and b is not None and a>b else 'Bajista' if a is not None and b is not None and a<b else 'Sin dirección'
         values={'trend':bias+' · '+data.get('frame',''),'rsi':number('rsi14'),'atr':number('atr14'),'volume':number('volume_ratio')+' ×','support':number('support20'),'resistance':number('resistance20'),'vwap':number('vwap20'),'adx':number('adx14_simple')}
         for key,label in self.market_detail.items():label.setText(values.get(key,'—'))
+        stamp=ind.get('closed_at');self.market_meta.setText('MT5 · '+data.get('frame','')+' · Última vela cerrada: '+(datetime.fromtimestamp(stamp,timezone.utc).strftime('%d/%m %H:%M UTC') if stamp else '—'))
+    def market_clear(self,reason):
+        if not hasattr(self,'market_detail'):return
+        for label in self.market_detail.values():label.setText('Sin datos vigentes')
+        self.market_meta.setText(str(reason))
     def tick(self):
         w=self.w;s=w.snapshot;hidden=w.hide_amounts.isChecked();now=time.time()
         if hasattr(self,'voice_status'):self.voice_status.setText(w.chat_status.text())
@@ -168,7 +173,7 @@ def install_pages(w):
         panel,inner=card(name);box.addWidget(panel);form=QFormLayout();inner.addLayout(form)
         for key,text in entries:
             value=QLabel('Esperando datos');value.setWordWrap(True);form.addRow(text,value);c.market_detail[key]=value
-    box.addStretch();market_tabs.addTab(scroll_page(summary),'Resumen');market_tabs.addTab(w.analysis,'Detalle')
+    c.market_meta=QLabel('Esperando lectura de MT5');c.market_meta.setWordWrap(True);box.addWidget(c.market_meta);box.addStretch();market_tabs.addTab(scroll_page(summary),'Resumen');market_tabs.addTab(w.analysis,'Detalle')
     # Positions and orders live in Operations. Account remains a connection dashboard.
     old_ops=w.tabs.widget(2);old_account=page_widget(w,3);account_buttons=actions_from(old_account)
     ops=QWidget();outer=QVBoxLayout(ops);tabs=QTabWidget();outer.addWidget(tabs,1)

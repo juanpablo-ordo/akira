@@ -90,7 +90,7 @@ def section(layout,title,description=""):
 
 class Chart(QWidget):
     def __init__(self):
-        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio';self.digits=2; self.values={};self.cache_key=None;self.visible_bars=80;self.levels=[];self.palette_colors=palette({});self.setMinimumHeight(230)
+        super().__init__(); self.bars=[]; self.frame='M30'; self.mode='Precio';self.digits=2; self.values={};self.cache_key=None;self.visible_bars=80;self.levels=[];self.palette_colors=palette({});self.setMinimumHeight(230);self.display_zone='UTC';self.quote=None;self.quote_time=0
     def set_data(self,bars,frame,mode):
         key=(frame,tuple(bars[-130:]),mode)
         if self.cache_key!=key:
@@ -102,6 +102,7 @@ class Chart(QWidget):
     def wheelEvent(self,event):
         self.visible_bars=max(20,min(130,self.visible_bars+(-10 if event.angleDelta().y()>0 else 10)));self.update();event.accept()
     def set_levels(self,levels):self.levels=levels;self.update()
+    def set_quote(self,value,stamp):self.quote=value;self.quote_time=stamp;self.update()
     def paintEvent(self,event):
         p=QPainter(self); p.fillRect(self.rect(),QColor(self.palette_colors["bg"]))
         bars=self.bars[-self.visible_bars:]
@@ -115,7 +116,7 @@ class Chart(QWidget):
         low,high=min(vals),max(vals)
         if self.mode in ("rsi14","adx14_simple"):low,high=0,100
         elif self.mode in ("macd","Volumen","atr14"):low=min(low,0);high=max(high,0)
-        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-max(85,p.fontMetrics().horizontalAdvance(axis_label(high,self.mode,self.digits))+12));top=24;bottom=max(top+1,self.height()-25)
+        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-max(85,p.fontMetrics().horizontalAdvance(axis_label(high,self.mode,self.digits))+12));top=24;volume_height=min(76,int(self.height()*.17)) if self.mode=='Precio' else 0;bottom=max(top+1,self.height()-30-volume_height)
         def y(v):return bottom-(v-low)/rng*(bottom-top)
         step=max(1,(right-left)/len(bars))
         for frac in (0,.25,.5,.75,1):
@@ -139,6 +140,24 @@ class Chart(QWidget):
             for label,value,color in self.levels:
                 if low<=value<=high:
                     yy=y(value);pen=QPen(QColor(color),1);pen.setStyle(Qt.PenStyle.DashLine);p.setPen(pen);p.drawLine(QPointF(left,yy),QPointF(right,yy));p.drawText(left+3,int(yy)-2,label)
+            volume_top=bottom+8;volume_bottom=self.height()-27;maximum=max([b.v for b in bars]+[1])
+            for i,b in enumerate(bars):
+                color=QColor(self.palette_colors['green'] if b.c>=b.o else self.palette_colors['red']);color.setAlpha(140);height=max(1,(volume_bottom-volume_top)*b.v/maximum)
+                p.fillRect(QRectF(left+step*(i+.15),volume_bottom-height,step*.7,height),color)
+            if isinstance(self.quote,(int,float)) and low<=self.quote<=high:
+                color=QColor(self.palette_colors['green'] if 0<=time.time()-self.quote_time<=10 else self.palette_colors['muted']);yy=y(self.quote);pen=QPen(color,1);pen.setStyle(Qt.PenStyle.DashLine);p.setPen(pen);p.drawLine(QPointF(left,yy),QPointF(right,yy));p.fillRect(QRectF(right,yy-10,self.width()-right,21),color);p.setPen(QColor(self.palette_colors['bg']));p.drawText(right+3,int(yy)+5,axis_label(self.quote,'Precio',self.digits))
+            labels={'ema21':'EMA 21','ema50':'EMA 50','sma20':'SMA 20','bollinger_upper':'Bollinger (20, 2)','vwap20':'VWAP 20','support20':'S/R automáticos'}
+            p.fillRect(QRectF(left+2,top+3,165,128),QColor(1,10,18,205));row=0
+            for i,(key,seq) in enumerate(overlays.items()):
+                if key not in labels:continue
+                value=next((x for x in reversed(seq) if x is not None),None);yy=top+17+row*19;color=QColor(colors[i%len(colors)]);p.setPen(QPen(color,3));p.drawLine(left+7,yy-3,left+20,yy-3);p.setPen(QColor(self.palette_colors['text']));p.drawText(left+26,yy,labels[key]);p.setPen(color)
+                if value is not None and key not in ('support20','bollinger_upper'):p.drawText(left+82,yy,axis_label(value,'Precio',self.digits))
+                row+=1
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        p.setPen(QColor(self.palette_colors['muted']))
+        for i in range(6):
+            index=round((len(bars)-1)*i/5);label=datetime.fromtimestamp(bars[index].opened,ZoneInfo(self.display_zone)).strftime('%d %b' if i%2==0 else '%H:%M');x=left+step*(index+.5);p.drawText(QRectF(max(left,min(right-60,x-30)),self.height()-24,60,22),Qt.AlignmentFlag.AlignCenter,label)
         p.setPen(QColor("#c7e3f2"));p.drawText(left,15,self.mode+" · "+self.frame+" · MT5, velas cerradas · rueda: zoom")
 
 class Depth(QWidget):
@@ -883,6 +902,8 @@ class Window(QMainWindow):
         if self.day_scope!=tuple(v.get("account_id",[])):self.day_net_text="—"
         self.home_metrics["day_net"].setText("••••" if hidden else self.day_net_text)
         self.home_metrics["floating"].setText(money(v["equity"]-v["balance"]) if isinstance(v.get("equity"),(int,float)) and isinstance(v.get("balance"),(int,float)) else "—")
+        c=palette(self.options.get('studio',{}));floating=v.get('equity',0)-v.get('balance',0) if isinstance(v.get('equity'),(int,float)) and isinstance(v.get('balance'),(int,float)) else 0
+        self.home_metrics['floating'].setStyleSheet('color:'+c['green' if floating>=0 else 'red']+';');self.home_metrics['day_net'].setStyleSheet('color:'+c['red' if self.day_net_text.startswith('-') else 'green']+';');self.home_metrics['limit'].setStyleSheet('color:'+c['gold']+';')
         limits=self.core.snapshot();self.home_metrics["limit"].setText("••••" if hidden else f"{limits['reserved']:,.2f} / {limits['global_limit']:,.2f} USD")
         for s in SYMBOLS:
             d=v.get("symbols",{}).get(s,{});bid=d.get("bid");fresh=time.time()-10<=d.get("tick_time",0)<=time.time()+2
@@ -899,7 +920,9 @@ class Window(QMainWindow):
         s=self.symbol.currentText(); data=self.snapshot.get("symbols",{}).get(s,{})
         if self.view_frame.currentText() in FRAMES:data=data_for(data,self.view_frame.currentText())
         self.chart.digits=data.get("digits",2)
+        self.chart.display_zone=self.time_zone.currentText();self.chart.set_quote(data.get('bid'),data.get('tick_time',0))
         if self.detached_chart is not None:self.detached_chart.digits=self.chart.digits
+        if self.detached_chart is not None:self.detached_chart.display_zone=self.time_zone.currentText();self.detached_chart.set_quote(data.get('bid'),data.get('tick_time',0))
         bars=data.get("bars",[]);self.chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText())
         levels=[]
         for r in self.snapshot.get("positions",[])+self.snapshot.get("orders",[]):
@@ -908,7 +931,10 @@ class Window(QMainWindow):
                 if isinstance(r.get(k),(int,float)) and r[k]>0:levels.append((k.upper(),r[k],color))
         self.chart.set_levels(levels)
         if self.detached_chart is not None:self.detached_chart.set_data(bars,data.get("frame","M30"),self.chart_mode.currentText());self.detached_chart.set_levels(levels)
-        if not bars:self.analysis.setPlainText(data.get("error","Sin datos"));return
+        if not bars:
+            self.analysis.setPlainText(data.get("error","Sin datos"))
+            if hasattr(self,'reference_controller'):self.reference_controller.market_clear(data.get('error','Esperando lectura de MT5'))
+            return
         p,rev=self.core.profile(s);now=time.time()
         try:
             ind=extra(bars,data.get("frame",p.frame),now)
@@ -916,7 +942,9 @@ class Window(QMainWindow):
             prop=choices[0].proposal if choices else None
             if hasattr(self,'reference_controller'):self.reference_controller.market(data,ind,diagnostic)
             self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"calidad_heuristica":[{"propuesta":vars(x.proposal),"puntuacion":x.score,"evidencia":x.evidence} for x in choices],"diagnostico":diagnostic,"estado":"Puntuación heurística, no probabilidad; sin aprobación ni envío"}))
-        except Exception as e:self.analysis.setPlainText(str(e))
+        except Exception as e:
+            self.analysis.setPlainText(str(e))
+            if hasattr(self,'reference_controller'):self.reference_controller.market_clear(str(e))
     def toggle_auto(self,enabled):
         if not enabled:self.auto.stop();return
         if not self.demo.armed:

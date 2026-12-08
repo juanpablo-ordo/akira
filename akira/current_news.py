@@ -68,7 +68,10 @@ def public_news(query,diagnostic=None):
         if not isinstance(stamp,(int,float)) or not 0<=time.time()-stamp<=86400:continue
         if 'bitcoin' in key and 'gold' not in key and not re.search(r'\b(bitcoin|btc|crypto)\b',row.get('title',''),re.I):continue
         unique.setdefault(row['url'],row)
-    rows=sorted(unique.values(),key=lambda r:r.get('indexed_at') or r.get('published') or 0,reverse=True)[:8]
+    def rank(row):
+        title=row.get('title','');direct=(bool(re.search(r'\b(bitcoin|btc)\b',title,re.I)) if 'bitcoin' in key else False) or (bool(re.search(r'\b(gold|bullion|xau)\b',title,re.I)) if 'gold' in key else False)
+        return direct,row.get('indexed_at') or row.get('published') or 0
+    rows=sorted(unique.values(),key=rank,reverse=True)[:8]
     info={'counts':counts,'errors':errors}
     if diagnostic is not None:diagnostic.update(info)
     if not rows:raise RuntimeError('No se obtuvieron titulares actuales: '+str(info))
