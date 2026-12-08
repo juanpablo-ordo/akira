@@ -53,7 +53,7 @@ Run-Stage 'installed-gemma' $app @('--self-check-model') 180
 Run-Stage 'installed-voice' $app @('--self-check-voice') 180
 $repairLog = Install-Stage 'reuse' 600
 $repair = Get-Content -LiteralPath $repairLog -Raw
-foreach ($name in @('gemma-4-E2B-it-Q4_K_M.gguf','qwen2.5-1.5b-instruct-q4_k_m.gguf','ggml-small-q5_1.bin')) {
+foreach ($name in @('gemma-4-E2B-it-Q4_K_M.gguf','ggml-small-q5_1.bin')) {
     if (!$repair.Contains("MODEL_REUSED:$name")) { throw "Repair did not reuse verified $name" }
 }
 if ($repair.Contains('MODEL_REQUIRED:')) { throw 'Repair requested an already verified model' }

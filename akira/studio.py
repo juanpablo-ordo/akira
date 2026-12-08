@@ -240,8 +240,11 @@ class Appearance(QWidget):
             except OSError:self.library_info.setText("No se pudo escribir la biblioteca.")
 def install_shell(window,base,layout,title):
     # Keep every existing tab widget and its signal connections. Navigation becomes vertical.
-    title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION+" · STUDIO")
-    layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(38,38));brand.addWidget(logo);brand.addWidget(title);brand.addSpacing(18);layout.insertLayout(0,brand)
+    title.setObjectName("studioBrand");title.setStyleSheet("");title.setText("AKIRA "+__import__("akira").VERSION)
+    layout.removeWidget(title);brand=QHBoxLayout();logo=QLabel();logo.setPixmap(QIcon(str(ASSETS/"akira.ico")).pixmap(46,46));brand.addWidget(logo);identity=QVBoxLayout();identity.setSpacing(0);identity.addWidget(title);edition=QLabel("STUDIO · CLEANROOM EDITION");edition.setProperty("muted",True);identity.addWidget(edition);brand.addLayout(identity);brand.addSpacing(18);layout.insertLayout(0,brand)
+    for i in range(layout.count()):
+        widget=layout.itemAt(i).widget()
+        if isinstance(widget,QLabel) and widget.text().startswith("MT5 · Detección automática"):widget.hide()
     window.tabs.tabBar().hide();layout.removeWidget(window.tabs)
     # Move the original header and live status widgets into compact rows.
     layout.removeWidget(window.account_label);layout.removeWidget(window.status)
@@ -255,7 +258,8 @@ def install_shell(window,base,layout,title):
     group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();nav.addWidget(QLabel("REAL / DEMO\nAutorización por cuenta"));nav.addWidget(window.connection_badge);nav.addWidget(window.internet_badge);body.addWidget(window.tabs,1)
     def selected(i):
         if i<0:return
-        window.nav_buttons[i].setChecked(True);window.page_title.setText(f"{i+1:02d}  /  {window.tabs.tabText(i).upper()}")
+        page=window.tabs.tabText(i);detail={"Inicio":"Panel principal","Mercado":"Análisis técnico y de contexto","Operaciones":"Gestión y ejecución","Cuenta MT5":"Conexión y cuentas","Fuentes y liquidez":"Proveedores y calidad de mercado","Investigación":"Noticias y análisis avanzado","IA y voz":"Asistente inteligente","Ajustes":"Configuración","Informes":"Reportes y actividad","Rendimiento":"Métricas y evolución","Registros":"Eventos y auditoría","Sistema y privacidad":"Seguridad y datos","Apariencia":"Personalización"}.get(page,"")
+        window.nav_buttons[i].setChecked(True);window.page_title.setText(f"{i+1:02d} · {page.upper()}"+(" / "+detail if detail else ""));window.page_title.setWordWrap(True)
     window.tabs.currentChanged.connect(selected);selected(window.tabs.currentIndex())
     footer,foot=card();line=QHBoxLayout();foot.addLayout(line);line.addWidget(QLabel("ESTADO DEL SISTEMA"));line.addWidget(window.status,2);window.model_badge=QLabel("IA: iniciando");window.model_badge.setProperty("statusChip",True);line.addWidget(window.model_badge);layout.addWidget(footer)
     from .diagram_layout import apply_reference_layout

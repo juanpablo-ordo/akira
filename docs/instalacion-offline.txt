@@ -1,0 +1,10 @@
+AKIRA: instalador con IA incluida
+
+Gemma y el reconocimiento local Whisper se encuentran dentro de este EXE.
+No se necesita Internet para instalar estos modelos ni archivos BIN separados.
+Qwen es un motor alternativo del paquete en línea; esta edición incluye Gemma,
+como el instalador 0.5.1. Si Qwen ya está instalado, se conserva.
+
+Se requieren aproximadamente 10 GB libres durante la instalación y al menos
+4 GB de RAM disponibles para iniciar Gemma; 8 GB disponibles son recomendables.
+MT5, noticias y servicios externos requieren su propia conexión y configuración.

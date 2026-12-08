@@ -71,7 +71,7 @@ jobs:
           if (!(Test-Path $iscc)) { throw 'Inno Setup missing' }
           & $iscc installer\compiler-probe.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $iscc /O- /DCompilerProbe installer\akira.iss
+          & $iscc /O- /DCompilerProbe /DOfflineBundle installer\akira.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
@@ -113,13 +113,13 @@ jobs:
         run: |
           $iscc="${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { throw 'Inno Setup missing' }
-          & $iscc installer\akira.iss
+          & $iscc /DOfflineBundle installer\akira.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-ChildItem output -Filter '*.bin') { throw 'Single EXE contract violated' }
           if (!(Test-Path output/AKIRA-0.5.8-Setup.exe)) { throw 'Single installer missing' }
           $installerSize=(Get-Item output/AKIRA-0.5.8-Setup.exe).Length
           Write-Host "Single EXE bytes: $installerSize"
-          if ($installerSize -ge 1000000000) { throw 'Model exclusion contract violated' }
+          if ($installerSize -lt 3200000000 -or $installerSize -ge 4200000000) { throw 'Offline single EXE size contract violated' }
       - name: Record installer digest before installation
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh

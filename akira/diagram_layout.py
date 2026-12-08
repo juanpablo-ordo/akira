@@ -1,5 +1,7 @@
 """Reference composition using the existing live controls and their signals."""
 import math
+import sys
+from pathlib import Path
 from PySide6.QtCore import Qt,QSize,QTimer,QPointF
 from PySide6.QtGui import QPainter,QPen,QColor,QPainterPath
 from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy
@@ -26,6 +28,13 @@ class VoiceWave(QWidget):
 
 
 def apply_reference_layout(window):
+    if getattr(sys,'frozen',False) and not (Path(sys.executable).parent/'components'/'qwen2.5-1.5b-instruct-q4_k_m.gguf').is_file():
+        for label in window.findChildren(QLabel):
+            if 'Gemma y Qwen están incluidos' in label.text():label.setText('Gemma y Whisper incluidos en este instalador. Qwen es un motor alternativo no instalado.')
+        window.model_preference.model().item(2).setEnabled(False)
+        if window.model_preference.currentText()=='QWEN':window.model_preference.setCurrentText('GEMMA')
+        for button in window.findChildren(QPushButton):
+            if 'Comparar Gemma y Qwen' in button.text():button.setEnabled(False);button.setToolTip('Qwen no está instalado en esta edición.')
     # Reparenting retains the original brain, state label and all event connections.
     brain=window.home_brain;hero=brain.parentWidget();box=hero.layout()
     box.removeWidget(brain);box.removeWidget(window.home_summary)
