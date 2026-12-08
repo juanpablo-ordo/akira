@@ -2,6 +2,8 @@
 
 Base exacta: `8f7ea87ed26625565e3dbdde36c7589d269da63a`, rama `akira-0.5.2-cleanroom`, versión de origen 0.5.7. Esta revisión 0.5.8 continúa en estado engineering preview. No se certifica cumplimiento integral ni se presenta como instalador final.
 
+Este registro conserva evidencias en orden de desarrollo. El resultado vigente del paquete figura en la sección final «Candidata instalada verificada»; las limitaciones y resultados anteriores corresponden a sus respectivos commits.
+
 ## Cambios comprobables en código
 
 - Avatar procedural de cerebro siguiendo el concepto adjunto, con Samoyedo seleccionable, geometría determinista, nodos conectados y preferencia persistente. No usa imágenes ni GIF para los gestos.
@@ -83,3 +85,21 @@ Se cotejaron 77 muestras visuales cada cinco segundos de los tres MP4 adjuntos y
 | Distribución | Instalador único y reparación de modelos verificados en candidata anterior | Registrar evidencia exacta de esta candidata; firma, migración y rollback integral |
 
 No se habilitó el piloto ni se ejecutaron operaciones reales para validar esta revisión. Las brechas de la tabla impiden etiquetarla como versión definitiva sin fallos o equivalente en todo al boceto. El PR permanece borrador. Documentar estos resultados no debe lanzar otra compilación.
+
+## Instalación aislada y diagnóstico acotado
+
+La ejecución 48076492222 aprobó fuente, generación, reconocimiento sintético, binario e Inno, pero se canceló tras más de veinte minutos en la etapa instalada sin resultado ni registros de cada subetapa. Al finalizar quedaban procesos del instalador. No se atribuye la causa a red ni a la aplicación sin evidencia adicional; no cuenta como instalación aprobada. Su EXE de 88,051,480 bytes no llegó a publicarse porque el workflow anterior solo subía el artefacto después de todas las comprobaciones.
+
+La revisión f31f35f0da6b11cb9b0d0d28e97b3f83f0996183 separa los jobs candidate e installation. Conserva EXE y SHA256 antes de instalar, valida el digest al recuperarlo y permite repetir solo installation. Cada arranque tiene nombre, tiempo, salida, error y límite; el instalador conserva log y los diagnósticos se suben incluso al fallar. Se comprueba sintaxis PowerShell localmente. Este cambio de infraestructura requiere su propia validación; no modifica las estrategias ni se presenta como solución de una causa aún desconocida.
+
+## Candidata instalada verificada
+
+El commit f31f35f0da6b11cb9b0d0d28e97b3f83f0996183 aprobó los dos jobs de Windows 48081315564. Son 160 pruebas, 15 páginas Qt, dependencias nativas, generación real Qwen/Gemma, voz sintética, binario e instalador único. El job independiente recuperó y verificó el mismo EXE y aprobó instalación limpia (97.96 s), interfaz instalada (3.62 s), conversación Gemma instalada (9.53 s), voz sintética instalada (14.85 s), reutilización de los tres modelos (135.76 s) y reparación de Whisper deliberadamente dañado (137.67 s). Los tiempos corresponden al servidor CI. El log confirma la creación de Desktop/AKIRA.lnk. No se usaron micrófono, salida audible ni operaciones reales.
+
+- EXE: AKIRA-0.5.8-Setup.exe, 88,056,242 bytes.
+- SHA256 del EXE: af98ff9d09d4ee8ff013ef52762a9f2314e1f23af3f9df6945667dc57cfc9116.
+- Instalador y SHA256.txt: https://github.com/juanpablo-ordo/akira/actions/runs/48081315564/artifacts/16177722306.
+- Registros de instalación: https://github.com/juanpablo-ordo/akira/actions/runs/48081315564/artifacts/16178351868.
+- Primera instalación: Internet para unos 4.4 GB de modelos; actualizaciones y reparaciones reutilizan modelos con hash válido.
+
+La aprobación instalada resuelve la incertidumbre de distribución de esta candidata y valida la separación de jobs. No determina la causa del atasco de la ejecución cancelada. Permanecen abiertas la fidelidad integral al boceto, audio físico y naturalidad, rutas audiovisuales de adjuntos, MT5 demo, evaluación fuera de muestra, privacidad integral, migración, rollback y canal estable firmado. No se marca cumplimiento total ni se etiqueta estable.
