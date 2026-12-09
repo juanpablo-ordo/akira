@@ -895,7 +895,7 @@ class Window(QMainWindow):
         hidden=self.hide_amounts.isChecked()
         self.account_label.setText("Cuenta: "+mode);self.account_label.setToolTip(("AUTORIZADA" if authorized else "SIN AUTORIZAR")+" · Patrimonio: "+("••••" if hidden else str(v.get("equity","—"))+" "+str(v.get("currency",""))))
         summary=dump({k:("••••" if hidden and k in ("balance","equity","margin","margin_free","margin_level") else v.get(k)) for k in ("account_mode","balance","equity","margin","margin_free","margin_level","currency","trade_allowed")})
-        self.account_summary.setText(summary);self.home_summary.setText(self.account_label.text()+" · Límites configurados: "+("••••" if hidden else str(self.core.snapshot()["global_limit"])+" USD"))
+        self.account_summary.setText(summary)
         self.home_markets.setPlainText(dump({s:{k:d.get(k) for k in ("bid","ask","tick_time","frame","error")} for s,d in v.get("symbols",{}).items()}))
         def money(value):return "••••" if hidden else f"{value:,.2f} {v.get('currency','')}" if isinstance(value,(int,float)) else "—"
         for key in ("balance","equity"):self.home_metrics[key].setText(money(v.get(key)))
@@ -1283,7 +1283,8 @@ class Window(QMainWindow):
         return True
     def model_health(self,text):
         self.runtime_status.setText(text)
-        self.model_ready=bool(self.runtime.ready and self.runtime.proc is not None)
+        process=self.runtime.proc
+        self.model_ready=bool(self.runtime.ready and process is not None and process.poll() is None)
         self.model_badge.setText("IA: "+("Disponible" if self.model_ready else text.split(" · ")[0]))
         if self.model_ready and self.runtime.args:
             alias=self.runtime.args[self.runtime.args.index("--alias")+1]
@@ -1598,6 +1599,14 @@ def main():
                 assert w.home_brain.avatar_shape==shape and w.brain.avatar_shape==shape
                 assert not w.home_brain.grab().isNull()
             w.tabs.setCurrentIndex(0)
+            brain=w.home_brain
+            brain.set_state("Hablando");brain.set_level(0)
+            quiet=brain.grab().toImage()
+            assert brain.brain_surface.surface is not None and not brain.brain_surface.surface.isNull()
+            skin_key=brain.brain_surface.surface.cacheKey()
+            brain.set_level(.95);speaking=brain.grab().toImage()
+            assert quiet!=speaking and brain.brain_surface.surface.cacheKey()==skin_key
+            brain.set_state("En espera")
             for width in (900,1024,1440):
                 w.resize(width,900);app.processEvents();app.processEvents()
                 grid=w.home_metrics["balance"].parentWidget().parentWidget()

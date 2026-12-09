@@ -5,12 +5,14 @@ from PySide6.QtGui import QColor,QPainter,QPen,QBrush,QPainterPath,QRadialGradie
 from PySide6.QtWidgets import QWidget
 from .gestures import Motion
 from .avatar_geometry import geometry
+from .brain_surface import BrainSurface
 class Brain(QWidget):
     def __init__(self,library=None):
         super().__init__();self.motion=Motion(library);self.level=0.;self.state="En espera";self.setMinimumHeight(220)
         self.colors={"En espera":"#23ddf4","Escuchando":"#62c9ff","Pensando":"#ba9cff","Hablando":"#6de2bb","Error":"#fa7f88","Analizando":"#23ddf4","Confirmado":"#44e5b5","Descartado":"#ffc45a"}
         self.accent="#23ddf4";self.secondary="#ed58cc";self.glow=.65;self.timer=QTimer(self);self.timer.setInterval(33);self.timer.timeout.connect(self.advance)
         self.avatar_shape="Cerebro";self.nodes,self.edges,self.outline_count=geometry(self.avatar_shape);self.show_state=True
+        self.brain_surface=BrainSurface(self.nodes,self.edges)
     def set_shape(self,shape):
         if shape==self.avatar_shape:return
         self.nodes,self.edges,self.outline_count=geometry(shape);self.avatar_shape=shape;self.update()
@@ -35,6 +37,13 @@ class Brain(QWidget):
         self.motion.step();self.update()
     def paintEvent(self,e):
         p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.avatar_shape=="Cerebro":
+            self.brain_surface.paint(
+                p,self.width(),self.height(),self.state,self.motion,self.level,
+                QColor(self.accent),QColor(self.secondary),
+                QColor(self.colors.get(self.state,self.accent)),self.glow,self.show_state,
+            )
+            return
         w,h=self.width(),self.height();size=max(1.,min(w/2.65,h/2.55));cx=w*.5;cy=h*.47
         v=self.motion.values;t=self.motion.phase;primary=QColor(self.colors.get(self.state,self.accent));accent=QColor(self.accent);secondary=QColor(self.secondary)
         p.translate(cx,cy+size*(v["bounce"]+.026*math.sin(t*2.1)));p.rotate(math.degrees(v["tilt"])+2*math.sin(t*.9))

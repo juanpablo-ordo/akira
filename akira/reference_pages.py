@@ -12,6 +12,7 @@ from .studio import card,metric,scroll_page
 from .studio_views import table,fill
 from .studio_icons import icon
 from .studio_palette import palette
+from .readable import assistant_activity
 
 
 def page_widget(window,index):
@@ -118,7 +119,12 @@ class ReferenceController:
     def tick(self):
         w=self.w;s=w.snapshot;hidden=w.hide_amounts.isChecked();now=time.time()
         if hasattr(self,'voice_status'):self.voice_status.setText(w.chat_status.text())
-        w.home_summary.setText('Analizando mercados…' if any(k.startswith('auto-') or k=='MT5' for k in w.jobs) else 'Lista para conversar' if w.model_ready else 'Preparando inteligencia artificial…')
+        process=w.runtime.proc
+        w.home_summary.setText(assistant_activity(
+            w.jobs, w.home_brain.state, w.model_ready, process is not None and process.poll() is None,
+            w.runtime.recovery_blocked,
+        ))
+        w.home_summary.setToolTip(w.runtime_status.text())
         money=lambda value:'••••' if hidden else f'{value:,.2f} {s.get("currency","")}' if isinstance(value,(int,float)) else '—'
         identity=s.get('account_id',[])
         values={'connection':'Conectado' if w.mt5_connected else 'Sin conexión','server':str(identity[1]) if len(identity)>1 and not w.privacy.isChecked() else 'Oculto' if len(identity)>1 else '—','mode':s.get('account_mode','SIN LECTURA'),'sync':str(max(0,int(now-s['time'])))+' s' if s.get('time') else 'Sin lectura'}

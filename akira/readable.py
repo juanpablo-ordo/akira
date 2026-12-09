@@ -37,6 +37,28 @@ def readable(obj,max_lines=650):
     walk(obj)
     if len(lines)>=max_lines:lines.append("Vista resumida. El registro conserva el detalle técnico.")
     return "\n".join(lines)
+def assistant_activity(jobs, voice_state, ready, running, recovery_blocked):
+    """One observable operation for the home panel. An idle model is never called loading."""
+    if "call" in jobs:
+        return {"Escuchando":"Escuchando tu voz…", "Pensando":"Preparando la respuesta…",
+                "Hablando":"Hablando…", "Error":"Revisa el audio en IA y voz"}.get(voice_state, "Llamada en curso")
+    if "chat" in jobs:
+        return "Preparando la respuesta…"
+    if "voice" in jobs:
+        return "Audio en curso…"
+    if any(key.startswith("auto-") or key in ("idea-review", "market-preview") for key in jobs):
+        return "Analizando mercados…"
+    if "MT5" in jobs:
+        return "Leyendo datos de MT5…"
+    if recovery_blocked:
+        return "Revisar motor en IA y voz"
+    if ready and running:
+        return "Lista para conversar"
+    if running or any(key in jobs for key in ("model-selection", "runtime-start", "runtime-repair")):
+        return "Iniciando el modelo…"
+    return "Iniciar IA en IA y voz"
+
+
 def friendly_error(task,error):
     s=str(error).casefold()
     if task=='chat' and getattr(error,'code','') in ('CONTEXT_TOO_SMALL','CONTEXT_CHECK_FAILED','QUEUE_FULL','QUEUE_TIMEOUT','MODEL_CHANGED','GENERATION_TIMEOUT','EMPTY_RESPONSE'):

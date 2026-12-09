@@ -119,8 +119,8 @@ def style(pref):
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
     QLabel#studioPage {{font-size:{a['font_size']+4}px;font-weight:700;font-style:italic;}}
     QLabel#studioSubtitle {{font-size:{max(12,a['font_size']-1)}px;color:{c['muted']};}}
-    QLabel#heroName {{font-size:46px;font-weight:700;color:{c['text']};}}
-    QLabel#heroCaption {{font-size:13px;color:{c['muted']};}}
+    QLabel#heroName {{font-family:"Segoe UI",sans-serif;font-size:42px;font-weight:800;color:{c['text']};}}
+    QLabel#heroCaption {{font-family:"Segoe UI",sans-serif;font-size:12px;color:{c['text']};}}
     QFrame[hero="true"] {{border:0;background:transparent;}}
     QPushButton[quickAction="true"] {{text-align:left;}}
     QPushButton[chartMode="true"]:checked {{background:{c['accent']};color:{c['bg']};}}
@@ -128,7 +128,7 @@ def style(pref):
     QPushButton:hover {{background:{c['card']};border-color:{c['accent']};}}
     QPushButton:pressed,QPushButton:checked {{background:{c['card']};color:{c['accent']};border:2px solid {c['accent']};}}
     QPushButton:disabled {{color:{c['muted']};border-color:{c['muted']};}}
-    QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:5px 9px;min-height:20px;}}
+    QPushButton[nav="true"] {{border:1px solid transparent;background:transparent;text-align:left;padding:5px 9px;min-height:20px;font-weight:600;}}
     QPushButton[nav="true"]:checked {{border:1px solid {c['accent']};border-left:4px solid {c['accent']};background:{c['card']};color:{c['accent']};font-weight:700;}}
     QLabel[statusChip="true"] {{border:1px solid {c['line']};border-radius:6px;padding:5px 9px;background:{c['panel']};}}
     QTextBrowser[conversation="true"],QPlainTextEdit[conversation="true"] {{font-family:"Segoe UI";font-size:{a['font_size']}px;}}
