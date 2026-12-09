@@ -128,6 +128,8 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem output -File | Where-Object { $_.Extension -in ".exe",".bin" } | Get-FileHash -Algorithm SHA256 | Format-List | Out-File output\SHA256.txt
+          "Revisión de origen: $env:GITHUB_SHA" | Add-Content -LiteralPath output\SHA256.txt
+          "Ejecución de Windows: $env:GITHUB_RUN_ID" | Add-Content -LiteralPath output\SHA256.txt
           Get-Content output\SHA256.txt
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
@@ -179,6 +181,12 @@ jobs:
       - name: Install, probe and repair the same candidate
         shell: pwsh
         run: .\tools\install_check.ps1
+      - name: Captures from the installed application with its model running
+        uses: actions/upload-artifact@v4
+        with:
+          name: AKIRA-0.5.8-IA-INSTALADA
+          path: ${{ runner.temp }}/AKIRA-check-assistant-*.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
