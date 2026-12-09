@@ -1,46 +1,49 @@
-# IA conectada y pantallas Studio
+# AKIRA 0.5.8 · Verificación de la candidata de Windows
 
-Control del 8 de diciembre de 2026, Guatemala. Código del paquete: `94039dd00816d82d6a40606d0e8236652ab1d10a`. Los commits de documentación posteriores no modifican sus bytes.
+El proyecto conserva el nombre Akira 052. Esta candidata de la rama de desarrollo lleva la versión 0.5.8. El código de la aplicación coincide con la revisión visual y de IA `4a268ffe37914922dc83f5af69ab3b03f155b99c`. La ejecución de empaquetado añadió la identificación del origen en el archivo de comprobación y publicó las capturas del programa instalado.
 
 ## Instalador
 
-[Descargar la candidata y SHA256.txt](https://github.com/juanpablo-ordo/akira/actions/runs/48184297730/artifacts/16227868295). El ZIP de GitHub contiene `AKIRA-0.5.8-Setup.exe` y su comprobación SHA256. El instalador es un EXE único de 3,384,935,517 bytes, con Gemma y Whisper incluidos y sin BIN externos.
+[Descargar el instalador de Windows](https://github.com/juanpablo-ordo/akira/actions/runs/48231564414/artifacts/16250717042). El ZIP contiene `AKIRA-0.5.8-Setup.exe` y `SHA256.txt`. El EXE de 3,384,956,135 bytes incorpora Gemma y Whisper. Qwen queda disponible como opción para una instalación separada.
 
-SHA256 del EXE: `a32adeae6570c83d4272bc7be4bb1d00e5791380c80ce879315e04f85631371b`.
+| Identificación | Resultado |
+| --- | --- |
+| Revisión del paquete | `5c68950cd848444e2ab0608ca6c9c572095298d2` |
+| SHA256 del EXE | `39a5b9d5aa84daa1d09ead2630c40c836a6849f49faa9b01a7cda10ee6b0875b` |
+| Construcción y prueba instalada | [Ejecución de Windows](https://github.com/juanpablo-ordo/akira/actions/runs/48231564414) |
 
-## Conversación e Internet
+## IA e Internet
 
-El primer mensaje se conserva mientras carga el modelo y se envía al estar disponible. Editar el texto, cambiar de conversación o adjunto, o agotar su vigencia invalida la espera. El contexto se ajusta con la plantilla y el tokenizador del servidor real; conserva más turnos y prioriza la evidencia actual sin alterar el contrato JSON de revisión operativa.
+Gemma responde desde el equipo y el chat consulta fuentes web para actualidad de Bitcoin, oro y macroeconomía. El primer mensaje se conserva mientras carga el modelo. Los cambios de conversación, texto o adjunto invalidan la espera anterior. La plantilla y el tokenizador del servidor regulan el historial que cabe en cada turno. Las consultas automáticas usan temas públicos predefinidos. Los titulares llevan fecha y enlace. La ausencia de resultados vigentes se indica en la respuesta.
 
-Las preguntas naturales de actualidad sobre BTC, oro y macroeconomía consultan temas públicos fijos. No envían datos de cuenta ni el texto libre de la conversación a esos proveedores. GDELT, CoinDesk, Cointelegraph, Yahoo Finance y fuentes oficiales se usan según el tema. Los proveedores independientes se consultan en paralelo; se validan fecha y enlace, y se distinguen titulares de artículos leídos. Si no existen resultados verificables, la respuesta lo indica. El control de Internet se guarda como preferencia.
+Desde el ejecutable instalado, el primer mensaje obtuvo respuesta en 11.73 s en el equipo de pruebas. En el segundo turno la IA recordó el color indicado por el usuario. El tercero recuperó titulares recientes de Bitcoin y sus enlaces. El recorrido duró 34.95 s. El tiempo corresponde a este equipo de Windows. [Capturas de Inicio y Chat con Gemma activa](https://github.com/juanpablo-ordo/akira/actions/runs/48231564414/artifacts/16251420619) · [Registro de instalación](https://github.com/juanpablo-ordo/akira/actions/runs/48231564414/artifacts/16250743493).
 
-[Prueba de fuente con Gemma real](https://github.com/juanpablo-ordo/akira/actions/runs/48183281620): primer turno completado en 12.78 s desde arranque en el runner CPU; respuesta «Mi color es AZUL», siguiente respuesta «Tu color es AZUL» y tercera respuesta con titulares actuales y enlaces. El tiempo corresponde al runner de CI. Los proveedores alternativos resolvieron la consulta de BTC y oro cuando GDELT agotó el plazo y CoinDesk devolvió HTTP 429.
+## Interfaz, riesgo y resultados
 
-El mismo recorrido aprobó desde el programa instalado: primer turno en 10.7 s desde arranque y tres turnos en 33.7 s, incluido el acceso a titulares actuales. Son mediciones del runner CPU de Windows. [Registro instalado](https://github.com/juanpablo-ordo/akira/actions/runs/48184297730/artifacts/16228703307).
+La navegación presenta 13 apartados y conserva 15 vistas internas. El cerebro procedural de Inicio, IA y voz y Apariencia combina una superficie iluminada reutilizable, filamentos, expresiones y movimiento de boca ligado al nivel de voz. La prueba de Qt comprueba que cambia la imagen de la boca y que se reutiliza la misma capa al hablar. Inicio distingue lectura de MT5, análisis, respuesta, llamada, carga, disponibilidad y reparación. Las preferencias controlan los colores, gestos, movimiento y brillo.
 
-## Interfaz
+Mercado dibuja velas cerradas, leyenda de indicadores, volumen, fechas y precio. El panel muestra tendencia y confluencias con los datos disponibles. En Fuentes, la suscripción a Bybit y la recepción de eventos tienen estados distintos. La cuenta privada oculta también el volumen y el importe en el historial de Operaciones.
 
-La navegación agrupa 13 apartados y conserva 15 vistas internas. Operaciones concentra posiciones, pendientes, historial, estrategias y ejecución; Cuenta muestra conexión y cuenta vinculada. Ajustes y Sistema se organizan por categorías. IA y voz separa llamada de dispositivos y motor; Chat conserva sus controles y estados. Informes y Rendimiento usan el mismo informe confirmado por MT5, con histogramas y curva de neto realizado. No se presenta esa curva como patrimonio flotante ni se inventa una tasa de acierto.
+Rendimiento separa los flujos netos de la cuenta de las estadísticas de AKIRA. El panel de cierres muestra número de posiciones reconciliadas, porcentaje de cierres con resultado neto positivo y factor de beneficio en unidades de riesgo inicial. El cálculo usa las cuentas en USD que admite el módulo de historial. La muestra corresponde a las entradas identificadas en el diario y a los cierres completos del historial de MT5. Sin observaciones disponibles muestra un guion. El factor necesita pérdidas observadas para calcular su denominador.
 
-Inicio usa cerebro e identidad horizontalmente, actividad con marcadores, acciones e iconos BTC/oro. Mercado incorpora una barra adaptable, leyenda de indicadores, volumen, fechas, precio, resumen y confluencias. Las preferencias incluyen los cinco temas del boceto, paleta, fondos, tipografía y cerebro procedural.
+La prueba de riesgo reproduce importes mínimos de 38 y 51.05 USD con un límite de 25 USD, rechaza ambos y conserva el límite. Se han comprobado además la separación de perfiles BTC/XAU, propuestas caducadas, reservas concurrentes y la protección de posiciones con un bróker de prueba. [Pruebas de riesgo](https://github.com/juanpablo-ordo/akira/blob/5c68950cd848444e2ab0608ca6c9c572095298d2/tests/test_core.py).
 
-[Capturas Qt](https://github.com/juanpablo-ordo/akira/actions/runs/48184297730/artifacts/16228456857). Las capturas `fixture-*` contienen datos simulados claramente señalados y se producen únicamente en el self-check aislado; el arranque normal no genera esos precios ni operaciones.
+[Capturas de los apartados](https://github.com/juanpablo-ordo/akira/actions/runs/48231564414/artifacts/16249658061). Las imágenes con el prefijo `fixture-` están rotuladas como datos simulados. Las dos capturas de la prueba instalada proceden de la conversación con el modelo y las fuentes reales. La prueba usa un perfil temporal y mantiene la cuenta de trading desconectada.
 
-## Validación
+## Verificación y aceptación pendiente
 
-[Construcción y prueba instalada del mismo artefacto](https://github.com/juanpablo-ordo/akira/actions/runs/48184297730).
+| Prueba | Resultado |
+| --- | --- |
+| Pruebas automáticas y sintaxis | 175 aprobadas en Windows |
+| Qt, importación de MT5/NumPy, verificación del ejecutable empaquetado | Aprobadas |
+| Generación real CPU y fuentes actuales de BTC y oro | Aprobadas |
+| Instalación limpia y arranque del programa instalado | Aprobados |
+| Conversación de tres turnos, memoria y titulares actuales | Aprobados con el modelo incluido |
+| Síntesis y reconocimiento con audio de prueba | Aprobados |
+| Reinstalación con reutilización de modelos y reparación de Whisper dañado | Aprobadas con el mismo EXE |
 
-- 173 pruebas y sintaxis aprobadas.
-- Renderizado Qt, importación nativa MT5/NumPy e interfaz empaquetada aprobados.
-- Generación real CPU Qwen/Gemma y voz sintética aprobadas.
-- Fuentes actuales BTC/oro aprobadas antes de empaquetar.
-- Instalación limpia: 35.83 s; interfaz instalada: 3.28 s; Gemma instalada: 8.2 s.
-- Conversación GUI instalada con memoria e Internet: 34.69 s de proceso; resultado `GUI_ASSISTANT_OK` y `CURRENT_HEADLINES`.
-- Voz sintética instalada: 13.23 s, sin micrófono ni salida audible.
-- Reinstalación con reutilización de modelos: 76.2 s. Reparación de Whisper dañado: 76.86 s. Resultado `INSTALLED_CANDIDATE_OK`.
+La fidelidad visual completa sigue abierta. Persisten diferencias de tipografía, proporciones y controles frente a los bocetos. En Operaciones quedan por implementar los controles manuales de cierre de posiciones seleccionadas y cierre de todas. También quedan por comprobar la llamada con micrófono y salida audibles, el procesamiento de adjuntos con modelo visual, la privacidad en todas las vistas y exportaciones, el ciclo de órdenes en MT5 demo y la migración con vuelta a la versión anterior. El empaquetado encontró vacía la configuración de confianza del canal de publicación. El EXE carece del archivo público que necesita para activar las actualizaciones automáticas firmadas. Un aumento del acierto o de la rentabilidad requiere resultados fuera de muestra comparables después de costes.
 
-## Aceptación abierta
+La candidata anterior ya había validado la conversación con fuentes en línea antes de los cambios de diseño y rendimiento. [Registro anterior](https://github.com/juanpablo-ordo/akira/actions/runs/48184297730).
 
-Fidelidad visual integral frente a cada boceto; micrófono, salida audible y naturalidad de la llamada; rutas de imágenes y video con modelo visual/proyector; MT5 demo, evaluación fuera de muestra, privacidad integral, migración y rollback. No se certifican ausencia absoluta de errores, cumplimiento total de los videos ni rendimiento financiero.
-
-Las revisiones visuales y de IA se ejecutaron desde fuente sin generar instaladores. El paquete actual se construyó después de esas comprobaciones. La instalación y reparación reutilizan ese mismo EXE; una incidencia de esa etapa no exige reconstruirlo si sus bytes no cambian.
+Las dos revisiones desde código se probaron antes de generar el EXE. Para repetir instalación, conversación o reparación se reutiliza ese mismo archivo. Un cambio de documentación conserva el paquete. [Prueba visual](https://github.com/juanpablo-ordo/akira/actions/runs/48230119170) · [Prueba visual y de IA desde código](https://github.com/juanpablo-ordo/akira/actions/runs/48230758364).
