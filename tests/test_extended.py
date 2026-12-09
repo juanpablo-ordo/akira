@@ -3,11 +3,21 @@ from pathlib import Path
 from dataclasses import replace
 from akira.core import Core
 from akira.store import Store
-from akira.feeds import normalize_book,normalize_liquidations
+from akira.feeds import Liquidations,normalize_book,normalize_liquidations
 from akira.analytics import extra,replay
 from akira.market import Bar
 
 class Extended(unittest.TestCase):
+    def test_liquidation_connection_is_observed(self):
+        feed=Liquidations()
+        self.assertEqual(feed.connection_status(),"No conectado")
+        feed.status="Suscripción solicitada"
+        self.assertEqual(feed.connection_status(),"Suscripción solicitada")
+        feed.status="Degradado"
+        self.assertEqual(feed.connection_status(),"Degradado")
+        feed.stop()
+        self.assertEqual(feed.connection_status(),"Detenido")
+
     def test_store_separate_profiles(self):
         with tempfile.TemporaryDirectory() as d:
             s=Store(d);c,o=s.load();p,r=c.profile("BTCUSDm");c.apply("BTCUSDm",replace(p,risk_usd=25),r)
@@ -30,3 +40,4 @@ class Extended(unittest.TestCase):
         p,_=Core().profile("BTCUSDm");self.assertEqual(replay("BTCUSDm",p,bars,1)["closed"],0)
 
 if __name__=="__main__":unittest.main()
+

@@ -94,6 +94,17 @@ class BrainSurface:
             ):
                 halo(p, x, y, rx, ry, color, opacity * glow)
             spectrum = (accent, QColor('#8c7aff'), secondary, QColor('#ffbe65'), QColor('#4ea8ff'))
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+            # Intersecting strands across the dome catch the light above the face.
+            for i in range(21):
+                across = i / 20
+                path = QPainterPath(QPointF(-98 + 28 * across, 17 - 53 * across))
+                path.cubicTo(-67 + 27 * across, -98 + 25 * across,
+                             23 + 56 * across, -91 + 88 * across,
+                             100 - 39 * across, -22 + 69 * across)
+                color = spectrum[i % len(spectrum)]
+                stroke(p, path, tinted(color, 46 * glow), 2.4)
+                stroke(p, path, tinted(color, 90 + 65 * glow), .47)
             for i, path in enumerate(self.fibers):
                 color = spectrum[(i * 7 // 3) % len(spectrum)]
                 stroke(p, path, tinted(color, 34 * glow), 2.8)
@@ -107,6 +118,16 @@ class BrainSurface:
                 p.drawEllipse(point, radius * .66, radius * .66)
                 p.setBrush(QColor('#f6fcff'))
                 p.drawEllipse(point, radius * .28, radius * .28)
+            for i,(x,y) in enumerate(((-91,-20),(-63,-48),(-32,-60),(-8,-62),(18,-58),
+                                      (45,-52),(70,-41),(91,-20),(-75,12),(76,28),(-35,47))):
+                color = spectrum[(i * 3) % len(spectrum)]
+                halo(p, x, y, 13, 12, color, 250 * glow)
+                halo(p, x, y, 7, 1.2, '#edfbff', 220 * glow)
+                halo(p, x, y, 1.2, 7, '#edfbff', 220 * glow)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor('#ecfbff'))
+                p.drawEllipse(QPointF(x,y), .95, .95)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
             # The face is a dark curved surface. Its transparent rim leaves the cortex visible.
             p.translate(22, 5)
             p.scale(74, 43)

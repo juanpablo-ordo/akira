@@ -164,7 +164,7 @@ jobs:
       - name: Real model context and structured-review checks
         run: python -m tools.smoke_models
       - name: Real GUI cold-start, memory and Internet conversation
-        run: python app.py --self-check-assistant --component-root dist/AKIRA/components
+        run: python app.py --self-check-assistant --component-root dist/AKIRA/components --check-report assistant-check.json
   installation:
     needs: candidate
     if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))

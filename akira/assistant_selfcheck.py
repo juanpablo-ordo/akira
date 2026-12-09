@@ -34,7 +34,19 @@ def check(window_class,app):
             assert result['internet_status']=='CURRENT_HEADLINES','Live-source check failed: '+third
             assert not w.demo.armed and not w.auto.enabled and not w.snapshot
             result['status']='GUI_ASSISTANT_OK';result['seconds']=round(time.monotonic()-started,2)
-            if '--check-report' in sys.argv:Path(sys.argv[sys.argv.index('--check-report')+1]).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+            if '--check-report' in sys.argv:
+                report_path=Path(sys.argv[sys.argv.index('--check-report')+1])
+                w.show()
+                w.tabs.setCurrentIndex(0)
+                w.reference_controller.tick()
+                app.processEvents()
+                assert w.model_ready and w.home_summary.text()=='Lista para conversar'
+                for tab,caption in ((0,'inicio'),(6,'chat')):
+                    w.tabs.setCurrentIndex(tab)
+                    app.processEvents()
+                    target=report_path.with_name(report_path.stem+'-'+caption+'.png')
+                    assert w.grab().save(str(target)),str(target)
+                report_path.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
             print(json.dumps(result,ensure_ascii=True),flush=True)
             return result
         finally:

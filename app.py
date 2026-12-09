@@ -1574,6 +1574,15 @@ def main():
                     target=Path(sys.argv[sys.argv.index("--capture-ui")+1]);target.mkdir(parents=True,exist_ok=True);assert w.grab().save(str(target/f"{i+1:02d}.png"))
             w.hide_amounts.setChecked(True);assert w.home_metrics["balance"].text()=="••••";w.hide_amounts.setChecked(False)
             from unittest.mock import patch
+            sample={'days':90,'summary':{'n':4,'win_rate':.5,'profit_factor':1.25}}
+            with patch.object(w,'current_experience',return_value=sample),patch.object(w,'mt5_connected',True):
+                w.reference_controller.tick()
+                assert [label.text() for label in w.reference_controller.closed_stats]==['4','50.0%','1.25']
+                w.hide_amounts.setChecked(True);w.reference_controller.tick()
+                assert all(label.text()=='••••' for label in w.reference_controller.closed_stats)
+                w.hide_amounts.setChecked(False)
+            w.reference_controller.tick()
+            assert all(label.text()=='—' for label in w.reference_controller.closed_stats)
             with patch.object(w,'require_model',return_value=False):
                 w.prompt.setText('Mensaje durante la carga');w.ask();assert w.pending_chat is not None
                 w.prompt.setText('Mensaje editado');w.poll();assert w.pending_chat is None

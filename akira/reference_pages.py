@@ -142,7 +142,7 @@ class ReferenceController:
             rows=w.research.snapshot(w.research_symbol.currentText());good=sum(r['status']=='OK' for r in rows.values())
             fill(self.sources,[[name,r['status'],str(round(r.get('age_seconds',0) or 0))+' s' if r.get('age_seconds') is not None else '—',r.get('error','Datos disponibles' if r['status']=='OK' else 'Esperando consulta')] for name,r in rows.items()])
             for key,label in self.source_values.items():
-                label.setText(f'{good} / {len(rows)}' if key=='active' else ('Degradado' if good<len(rows) else 'Actualizado') if key=='quality' else ('Conectado' if w.live.isChecked() else 'Detenido') if key=='stream' else w.research_symbol.currentText())
+                label.setText(f'{good} / {len(rows)}' if key=='active' else ('Degradado' if good<len(rows) else 'Actualizado') if key=='quality' else (w.liquidations.connection_status() if w.live.isChecked() else 'Detenido') if key=='stream' else w.research_symbol.currentText())
             if hasattr(self,'headlines'):
                 news=[];macro=[];calendar=[]
                 for name,row in rows.items():
@@ -166,7 +166,23 @@ class ReferenceController:
                     value=summary.get(key)
                     label.setText('••••' if hidden and key!='deals' else str(value) if key=='deals' and value is not None else f'{value:,.2f} {currency}' if isinstance(value,(int,float)) else '—')
             for plot in self.plots:plot.set_report(None if hidden else data)
-            if hasattr(self,'deal_history'):fill(self.deal_history,[[datetime.fromtimestamp(r['time'],timezone.utc).strftime('%d/%m %H:%M'),r['symbol'],r['volume'],'••••' if hidden else f'{r["net"]:,.2f} {currency}'] for r in data.get('rows',[])])
+            if hasattr(self,'deal_history'):fill(self.deal_history,[[datetime.fromtimestamp(r['time'],timezone.utc).strftime('%d/%m %H:%M'),r['symbol'],'••••' if hidden else r['volume'],'••••' if hidden else f'{r["net"]:,.2f} {currency}'] for r in data.get('rows',[])])
+        if hasattr(self,'closed_stats'):
+            sample=w.current_experience() if w.mt5_connected else None
+            stats=(sample or {}).get('summary',{})
+            count=stats.get('n')
+            win=stats.get('win_rate')
+            factor=stats.get('profit_factor')
+            self.closed_scope.setText(
+                f"Cierres de AKIRA conciliados con MT5 · últimos {sample['days']} días"
+                if sample else "Cierres de AKIRA · esperando historial conciliado de MT5"
+            )
+            for label,value in zip(self.closed_stats,(
+                str(count) if count is not None else '—',
+                f'{win:.1%}' if win is not None else '—',
+                f'{factor:.2f}' if factor is not None else '—',
+            )):
+                label.setText('••••' if hidden else value)
     def start(self):self.tick();self.timer.start()
 
 
@@ -236,7 +252,17 @@ def install_pages(w):
     old_performance=w.tabs.widget(10);performance=QWidget();box=QVBoxLayout(performance);metrics=QHBoxLayout();box.addLayout(metrics)
     for key,name in (('net','Neto realizado'),('deals','Ejecuciones'),('commission','Comisiones'),('realized_flow_drawdown','Descenso realizado')):
         cell,value=metric(name);metrics.addWidget(cell);c.performance_values[key]=value
-    tabs=QTabWidget();box.addWidget(tabs,1);curve=QWidget();inner=QVBoxLayout(curve);inner.addWidget(QLabel('Resultado neto acumulado · flujos realizados confirmados por MT5'));plot=FinancialPlot();inner.addWidget(plot,1);c.plots.append(plot);action_row(inner,[button('Actualizar periodo de Informes',w.fetch_financial,'Ciclo de análisis'),button('Elegir periodo',lambda:w.navigate('Informes'),'Informes')]);tabs.addTab(curve,'Evolución');replace(w,10,performance);tabs.addTab(old_performance,'Detalle y aprendizaje');old_performance.show()
+    tabs=QTabWidget();box.addWidget(tabs,1);curve=QWidget();inner=QVBoxLayout(curve)
+    c.closed_scope=QLabel();inner.addWidget(c.closed_scope)
+    trade_metrics=QHBoxLayout();inner.addLayout(trade_metrics);c.closed_stats=[]
+    for name in ('Operaciones cerradas','Acierto histórico','Factor de beneficio (R)'):
+        cell,value=metric(name);trade_metrics.addWidget(cell);c.closed_stats.append(value)
+    c.closed_stats[1].setToolTip('Porcentaje de posiciones de AKIRA cerradas con resultado neto positivo, incluidos costes.')
+    c.closed_stats[2].setToolTip('Suma de resultados positivos en unidades de riesgo inicial dividida por las pérdidas en esas unidades. Requiere al menos una pérdida.')
+    inner.addWidget(QLabel('Resultado neto acumulado · flujos realizados confirmados por MT5'))
+    plot=FinancialPlot();inner.addWidget(plot,1);c.plots.append(plot)
+    action_row(inner,[button('Actualizar periodo de Informes',w.fetch_financial,'Ciclo de análisis'),button('Elegir periodo',lambda:w.navigate('Informes'),'Informes'),button('Consultar cierres de AKIRA',w.learn_trades,'Rendimiento')])
+    tabs.addTab(curve,'Evolución');replace(w,10,performance);tabs.addTab(old_performance,'Detalle y aprendizaje');old_performance.show()
     # System categories, with the updater now in the system section.
     tiles_page(w,12,[('Seguridad','PIN, credenciales cifradas y acceso','Sistema y privacidad',None),('Datos y caché','Configuración, respaldos e historial','Cuenta MT5',None),('Privacidad','Identificadores, importes y contexto IA','Sistema y privacidad',None),('Integraciones','Proveedores, Windows y herramientas','Fuentes y liquidez',None),('Actualizaciones','Instalación verificada y recuperación','Ciclo de análisis',None),('Sistema','Región, recursos y mantenimiento','Ajustes',None)],extra=update_card)
     # Appearance: themes and a compact palette above clear control groups.
