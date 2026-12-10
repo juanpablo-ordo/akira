@@ -1123,9 +1123,13 @@ class AkiraAssistant:
             aggressive=bool(cfg.get('aggressive_research',True))
             want_youtube=wants_video
             variants=self._research_variants(research_query,trading=trading,limit=int(cfg.get('research_query_variants',4) if deep else cfg.get('fast_research_variants',2)))
+            from classic_research import headline_topic, headlines
+            topic = headline_topic(research_query)
             jobs={}
-            workers=max(2,min(8,len(variants)*(2 if want_youtube else 1)))
+            workers=max(2,min(8,len(variants)*(2 if want_youtube else 1) + bool(topic)))
             with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='akira_chat_research') as pool:
+                if topic:
+                    jobs['web:recent'] = pool.submit(headlines, topic)
                 for i,query in enumerate(variants):
                     jobs['web:'+str(i)]=pool.submit(self._source_tool,'research_public_web',{'query':query})
                     if want_youtube and i<2:

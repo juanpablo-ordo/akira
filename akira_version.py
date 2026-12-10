@@ -10,7 +10,7 @@ UI_REVISION = "STUDIO_REV19"
 VERSION = "16.5.4"
 BASE_COMMIT = "d6049d8b73beaa37e766ac221ecf38ca4a29f7e3"
 LEGACY_REVISION = "Rev23"
-RELEASES = ("0.1.0","0.2.0","0.3.0","0.4.0","0.4.1","0.4.2","0.4.3","0.5.0","0.5.1")
+RELEASES = ("0.1.0","0.2.0","0.3.0","0.4.0","0.4.1","0.4.2","0.4.3","0.5.0","0.5.1","0.5.10")
 DATA_SCHEMA = 1610
 REPAIR_ID = "Fiabilidad de voz, MT5 y actualización"
 _BUILD_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -25,7 +25,7 @@ def _built_identity():
 
 _BUILT = _built_identity()
 RELEASE_VERSION = (_BUILT.get("version") if getattr(sys,"frozen",False)
-                   else os.environ.get("AKIRA_RELEASE_VERSION")) or RELEASES[0]
+                   else os.environ.get("AKIRA_RELEASE_VERSION")) or RELEASES[-1]
 if RELEASE_VERSION not in RELEASES:
     raise ValueError("Versión de entrega de AKIRA inválida.")
 DISPLAY_VERSION = RELEASE_VERSION[:-2] if RELEASE_VERSION.endswith(".0") else RELEASE_VERSION

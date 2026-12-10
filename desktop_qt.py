@@ -170,7 +170,7 @@ class StudioWindow(QMainWindow):
     def table(self,columns):
         table=DataTable(columns);self.tables.append(table);table.setHorizontalHeaderLabels([self.text(t) for t in columns]);return table
     def avatar(self,parent,height=160):
-        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget);return widget
+        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget);widget.enable_cortex();return widget
 
     def build_sidebar(self,outer):
         from PySide6.QtWidgets import QFrame
@@ -272,8 +272,24 @@ class StudioWindow(QMainWindow):
         budget.body.addWidget(self.btn('CAMBIAR LÍMITES',lambda:self.open_settings(1)));right.addWidget(budget)
         security=self.card('SEGURIDAD Y EJECUCIÓN','shield');self.security=QTextBrowser();security.body.addWidget(self.security,1);right.addWidget(security,2)
 
+    def observe_symbol(self):
+        symbol = self.observe_name.text().strip()
+        if symbol:
+            self.observe_result.setText('Consultando ' + symbol + ' en MT5…')
+            self.controller.request({'action':'observe_symbol', 'symbol':symbol})
+
     def build_analysis(self):
         _,layout=self.page();top=QHBoxLayout();self.timeframe=ChoiceBox();self.timeframe.addItems(['M1','M5','M15','M30','H1','H4','D1','W1']);self.timeframe.setCurrentText('H1');self.timeframe.currentTextChanged.connect(lambda:self.render_analysis());top.addWidget(self.timeframe);top.addStretch();top.addWidget(self.btn('ESTRATEGIAS',self.show_strategies,glyph='analysis'));top.addWidget(self.btn('ESTUDIO Y COMPARACIÓN',self.show_study,glyph='chart'));top.addWidget(self.btn('ACTUALIZAR',lambda:self.controller.request({'action':'refresh'}),glyph='refresh'));layout.addLayout(top)
+        scan = QHBoxLayout()
+        self.observe_name = QLineEdit()
+        self.observe_name.setPlaceholderText('Símbolo exacto de MT5, p. ej. EURUSDm')
+        self.observe_name.setMaxLength(32)
+        scan.addWidget(self.observe_name)
+        scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
+        layout.addLayout(scan)
+        self.observe_result = label('', 'muted')
+        self.observe_result.setWordWrap(True)
+        layout.addWidget(self.observe_result)
         self.applied_strategy=label('','muted');self.applied_strategy.setWordWrap(True);layout.addWidget(self.applied_strategy)
         control=self.card('CUENTA MT5, RIESGO Y ESTRATEGIA','shield')
         self.analysis_connection_status=label('Esperando cuenta y permisos de MT5','body')
@@ -497,7 +513,9 @@ class StudioWindow(QMainWindow):
             self.tr.change(locale,studio.get('language_pack',''));self.retranslate()
             if not self.controller.preview and locale.split('-')[0]!='es':self.translation_timer.start(600)
         self.chat_card.title.setText(self.text('CHAT CON AKIRA'))
-        for avatar in self.avatars:avatar.reduce_motion=bool(studio.get('reduce_motion')) or bool(desktop.get('low_resource_active'))
+        for avatar in self.avatars:
+            avatar.reduce_motion=bool(studio.get('reduce_motion')) or bool(desktop.get('low_resource_active'))
+            avatar.update_cortex()
         scale=int(studio.get('font_scale',100))/100
         for metric in [*self.metrics.values(),*self.pending_metrics.values()]:metric.setMinimumHeight(round(90*scale));metric.setMaximumHeight(round(130*scale))
         self.responsive()
@@ -671,6 +689,10 @@ class StudioWindow(QMainWindow):
             self.resource_line.setText(detail+'\n'+str(policy.get('resource_reason') or ''))
         elif kind=='command_result':
             cmd=data.get('command') or {}
+            if cmd.get('action') == 'observe_symbol':
+                if cmd.get('symbol') == self.observe_name.text().strip():
+                    self.observe_result.setText(str(data.get('detail') or data.get('error') or 'Sin datos'))
+                return
             if cmd.get('action')=='verify_pending' and 'require' in cmd and not data.get('ok'):self._review_overrides.pop(cmd.get('id'),None);self.pending_selected()
             details='\n'.join(str(r.get('symbol',''))+': '+str(r.get('detail','')) for r in data.get('results') or [])
             self.controller.notify('Resultado de solicitud',str(data.get('detail') or data.get('error') or data.get('note') or details or ('Solicitud procesada' if data.get('ok') else data)), 'info' if data.get('ok') else 'warning')
@@ -985,6 +1007,9 @@ class StudioWindow(QMainWindow):
                 bars=[*bars,forming]
                 overlays={name:[*series,None] for name,series in overlays.items()}
             levels=order_levels(info,orders,symbol)
+            report = info.get('movement_m5') or {}
+            if report and not stale and v.get('connected') and tf == 'M5':
+                levels.update({'Ruptura superior M5': report['high'], 'Ruptura inferior M5': report['low']})
             chart.set_data(bars,levels,overlays)
             series_guide=[f'{name}: {indicator_description(name.lower().replace(" ",""))}' for name in overlays]
             chart.setToolTip('\n'.join(series_guide+[f'{name}  {number(value)}' for name,value in levels.items()]))
@@ -993,6 +1018,7 @@ class StudioWindow(QMainWindow):
                 (' · datos vencidos' if last and stale else '')+
                 (' · vela en formación' if forming and not stale else '')+
                 (' · '+', '.join(overlays) if overlays else '')+
+                ('\n'+report['text'] if report and not stale and v.get('connected') else '')+
                 ('\nMT5 línea continua · solicitud discontinua · propuesta punteada' if levels else ''))
         bands=[]
         scope='historical_intensity' if self.heatmap_scope.currentText()=='Histórico' else 'current_intensity'
