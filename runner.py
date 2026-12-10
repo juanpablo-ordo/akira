@@ -184,7 +184,7 @@ def baseline_runner_candidates(symbol,frames,quote,cfg,context=None):
         from movement import movement
         m5 = frames.get('M5')
         impulse = movement(m5.bars, quote.time) if m5 else None
-        if impulse and impulse.side == plan.side:
+        if impulse and impulse.side and impulse.side == plan.side:
             from dataclasses import replace
             detail += ' · ruptura M5 cerrada en el mismo sentido'
             plan = replace(plan, reason=plan.reason+' · '+impulse.description())

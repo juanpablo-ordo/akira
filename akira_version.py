@@ -25,7 +25,7 @@ def _built_identity():
 
 _BUILT = _built_identity()
 RELEASE_VERSION = (_BUILT.get("version") if getattr(sys,"frozen",False)
-                   else os.environ.get("AKIRA_RELEASE_VERSION")) or RELEASES[-1]
+                   else os.environ.get("AKIRA_RELEASE_VERSION")) or RELEASES[0]
 if RELEASE_VERSION not in RELEASES:
     raise ValueError("Versión de entrega de AKIRA inválida.")
 DISPLAY_VERSION = RELEASE_VERSION[:-2] if RELEASE_VERSION.endswith(".0") else RELEASE_VERSION

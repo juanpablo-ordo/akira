@@ -444,6 +444,8 @@ def load_config(path):
     if not .25 <= cfg['runner']['loss_budget_trades'] <= 3:raise ValueError('Presupuesto de pérdidas runner debe ser 0.25 a 3 límites por operación')
     for key in ('preserve_pending_orders','allow_size_boost'):
         if type(cfg['runner'][key]) is not bool:raise ValueError('runner.'+key+' debe ser booleano')
+    if type(cfg['strategy']['studio_signals']) is not bool:
+        raise ValueError('La selección de señales Studio requiere verdadero o falso')
     if not cfg['symbols']:raise ValueError('Configura los símbolos de BTC u oro que ofrece MT5')
     for s,on in cfg['symbols'].items():
         if not isinstance(s,str) or not s.upper().startswith(('BTC','XAU')) or type(on) is not bool:raise ValueError('Solo símbolos BTC/XAU de MT5 y true/false')

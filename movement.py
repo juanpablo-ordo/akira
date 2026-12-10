@@ -70,7 +70,7 @@ def movement_pending(frames):
         return []
     stop = min(entry, last.open) - signal.unit if side == 1 else max(entry, last.open) + signal.unit
     target, reason = structural_target(frames, side, entry, stop, f.atr, 'PENDING')
-    if side * (target - entry) < 1.5 * abs(entry - stop):
+    if min(entry, stop, target) <= 0 or side * (target - entry) < 1.5 * abs(entry - stop):
         return []
     return [Setup(f'IMPULSE:M5:{side}:{signal.stamp}', side, 'PENDING', 'LIMIT',
                   entry, stop, target, clock.atr, 79., signal.stamp,
