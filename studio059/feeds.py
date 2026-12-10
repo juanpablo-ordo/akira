@@ -46,20 +46,20 @@ class Liquidations:
     def snapshot(self):
         with self.lock: return self.status,list(self.rows)
     def run(self):
-        import websocket
+        from websockets.sync.client import connect
         delay=1
         while not self.stop_event.is_set():
             ws=None
             try:
-                ws=websocket.create_connection("wss://stream.bybit.com/v5/public/linear",timeout=3)
+                ws=connect("wss://stream.bybit.com/v5/public/linear",open_timeout=3,close_timeout=3)
                 ws.send(json.dumps({"op":"subscribe","args":["allLiquidation.BTCUSDT"]}))
                 with self.lock: self.status="Suscripción solicitada"
                 delay=1; last=time.monotonic()
                 while not self.stop_event.is_set():
                     if time.monotonic()-last>15:
                         ws.send(json.dumps({"op":"ping"})); last=time.monotonic()
-                    try: data=json.loads(ws.recv())
-                    except websocket.WebSocketTimeoutException: continue
+                    try: data=json.loads(ws.recv(timeout=3))
+                    except TimeoutError: continue
                     if data.get("op")=="subscribe":
                         if not data.get("success"): raise RuntimeError("Suscripción rechazada")
                         with self.lock: self.status="Conectado; esperando eventos"

@@ -20,6 +20,8 @@ def break_even_stop(gateway, position, record, quote, side, candidate, atr):
     def net(stop):
         return gateway.profit(position.symbol, side, position.volume,
                               position.price_open, stop-side*slip) - costs
+    # Preserve the classic rounding of swing stops whenever that tick covers costs.
+    candidate = round(candidate/tick)*tick
     price = verified_stop(candidate, position.sl, quote.bid if side==1 else quote.ask,
                           side, tick, getattr(info,"digits",10), distance, max(atr, tick), 0., net)
     if price is None:

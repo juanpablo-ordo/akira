@@ -196,6 +196,9 @@ class PositionManager:
                         structural=swing-side*max(f.atr*g.cfg['management']['trail_atr'],noise)
                         if side*(structural-target)>0:target=structural
                 if side*(target-float(p.price_open))>=0:
+                    if side*(target-float(p.sl))<=0 and side*(float(p.sl)-float(p.price_open))>0:
+                        row['protection_state']='SL vigente en MT5; conserva la protección más favorable'
+                        continue
                     target=break_even_stop(g,p,row,q,side,target,f.atr if f else q.spread)
                 if side*(target-float(p.sl))>float(g.api.symbol_info(p.symbol).trade_tick_size or .01)*2:
                     if g.update_stop(p,target,reason=reason):

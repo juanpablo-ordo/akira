@@ -25,7 +25,7 @@ def detect():
 
 def select_model(hardware,gemma_present):
     available=hardware.get("available_ram_gib")
-    offline=bool(getattr(sys,'frozen',False) and not (Path(sys.executable).parent/'components'/'qwen2.5-1.5b-instruct-q4_k_m.gguf').is_file())
+    offline=bool(getattr(sys,'frozen',False) and not (Path(sys.executable).parent/'local_ai'/'qwen2.5-1.5b-instruct-q4_k_m.gguf').is_file())
     if offline and gemma_present:
         if available is None or available<4:raise RuntimeError('Gemma incluida requiere al menos 4 GB de RAM disponibles. Cierra aplicaciones antes de iniciar la IA.')
         return {"model":"gemma","threads":hardware["suggested_threads"],"context":2048 if available>=8 else 1024,"slots":1,"layers":hardware.get("suggested_gpu_layers",0) if available>=8 else 0,"reason":"Gemma incluida en instalador offline; Qwen no instalado"}

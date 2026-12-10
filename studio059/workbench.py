@@ -1161,7 +1161,7 @@ class Window(QMainWindow):
             self.cpu_threads.setValue(plan["threads"]);self.context_size.setCurrentText(str(plan["context"]));self.gpu_layers.setValue(plan["layers"]);self.parallel_slots.setCurrentText(str(plan["slots"]))
             self.save()
             if self.demo.armed:return
-            if present:self.start_gemma()
+            if plan["model"]=="gemma":self.start_gemma()
             else:self.bundled_model()
         self.submit("model-selection",detect_hardware,done)
     def detect_hardware(self):

@@ -12,14 +12,27 @@ def components():
     return root/'components'/'whisper'/'Release'/'whisper-cli.exe',root/'components'/MODEL
 
 
-def available():return all(p.is_file() for p in components())
+def available():
+    if all(p.is_file() for p in components()):
+        return True
+    from importlib.util import find_spec
+    return find_spec('faster_whisper') is not None
 
 
 def transcribe(wav,language,cancel,paths=None):
     if language not in LANGUAGES:raise ValueError('Idioma de reconocimiento no configurado')
     exe,model=paths or components()
-    if not exe.is_file() or not model.is_file():raise RuntimeError('Reconocimiento local no incluido; repara el paquete de AKIRA')
     if cancel.is_set():return ''
+    if paths is None and not (exe.is_file() and model.is_file()):
+        from faster_whisper.audio import decode_audio
+        from voice_session import recognition_model, transcribe_with_recovery
+        from windows_identity import application_root
+        audio=decode_audio(str(wav),sampling_rate=16000)
+        recognizer=recognition_model(application_root(),'small')
+        if cancel.is_set():return ''
+        text=transcribe_with_recovery(recognizer,audio,None if language=='AUTO' else LANGUAGES[language])
+        return '' if cancel.is_set() else text
+    if not exe.is_file() or not model.is_file():raise RuntimeError('Falta el reconocedor indicado.')
     target=Path(wav).with_name('recognized')
     args=[str(exe),'-m',str(model),'-f',str(wav),'-l',LANGUAGES[language],'-t',str(min(4,os.cpu_count() or 2)),'-otxt','-of',str(target),'-nt','-np']
     # Redirect diagnostics to a temporary file so a full stderr pipe cannot deadlock.
