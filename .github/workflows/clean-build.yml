@@ -17,6 +17,8 @@ permissions:
   contents: read
 jobs:
   candidate:
+    outputs:
+      installer_sha: ${{ steps.installer_digest.outputs.digest }}
     runs-on: windows-latest
     timeout-minutes: 100
     env:
@@ -46,7 +48,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: AKIRA-0.5.8-UI-VALIDATION
+          name: AKIRA-0.5.9-UI-VALIDATION
           path: ui-validation/
           if-no-files-found: error
       - name: Opt-in visual review from isolated self-check
@@ -78,7 +80,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package candidate
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --collect-all MetaTrader5 --collect-all numpy --icon akira/assets/akira.ico --add-data 'akira/assets;akira/assets' --name AKIRA app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all azure.cognitiveservices.speech --collect-all MetaTrader5 --collect-all numpy --icon installer/akira-051.ico --add-data 'akira/assets;akira/assets' --name AKIRA app.py
       - name: Include pinned CPU/Vulkan runtimes and Qwen/Gemma models
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         run: python tools/fetch_components.py
@@ -119,11 +121,12 @@ jobs:
           & $iscc /DOfflineBundle installer\akira.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-ChildItem output -Filter '*.bin') { throw 'Single EXE contract violated' }
-          if (!(Test-Path output/AKIRA-0.5.8-Setup.exe)) { throw 'Single installer missing' }
-          $installerSize=(Get-Item output/AKIRA-0.5.8-Setup.exe).Length
+          if (!(Test-Path output/AKIRA-0.5.9-Setup.exe)) { throw 'Single installer missing' }
+          $installerSize=(Get-Item output/AKIRA-0.5.9-Setup.exe).Length
           Write-Host "Single EXE bytes: $installerSize"
           if ($installerSize -lt 3200000000 -or $installerSize -ge 4200000000) { throw 'Offline single EXE size contract violated' }
-      - name: Record installer digest before installation
+      - id: installer_digest
+        name: Record installer digest before installation
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         shell: pwsh
         run: |
@@ -131,11 +134,13 @@ jobs:
           "Revisión de origen: $env:GITHUB_SHA" | Add-Content -LiteralPath output\SHA256.txt
           "Ejecución de Windows: $env:GITHUB_RUN_ID" | Add-Content -LiteralPath output\SHA256.txt
           Get-Content output\SHA256.txt
+          $digest=(Get-FileHash -LiteralPath output/AKIRA-0.5.9-Setup.exe -Algorithm SHA256).Hash
+          "digest=$digest" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-candidate]'))
         with:
-          name: AKIRA-0.5.8-ENGINEERING-PREVIEW-NOT-STABLE
-          path: output/
+          name: AKIRA-0.5.9-ENGINEERING-PREVIEW-NOT-STABLE
+          path: output/AKIRA-0.5.9-Setup.exe
           if-no-files-found: error
           compression-level: 0
   assistant_review:
@@ -176,21 +181,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: AKIRA-0.5.8-ENGINEERING-PREVIEW-NOT-STABLE
+          name: AKIRA-0.5.9-ENGINEERING-PREVIEW-NOT-STABLE
           path: output
       - name: Install, probe and repair the same candidate
+        env:
+          AKIRA_EXPECTED_INSTALLER_SHA: ${{ needs.candidate.outputs.installer_sha }}
         shell: pwsh
         run: .\tools\install_check.ps1
       - name: Captures from the installed application with its model running
         uses: actions/upload-artifact@v4
         with:
-          name: AKIRA-0.5.8-IA-INSTALADA
+          name: AKIRA-0.5.9-IA-INSTALADA
           path: ${{ runner.temp }}/AKIRA-check-assistant-*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AKIRA-0.5.8-INSTALLATION-LOGS
+          name: AKIRA-0.5.9-INSTALLATION-LOGS
           path: ${{ runner.temp }}/AKIRA-check-*
           if-no-files-found: warn
 

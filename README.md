@@ -1,4 +1,4 @@
-# AKIRA 0.5.8 en desarrollo
+# AKIRA 0.5.9 en desarrollo
 
 Aplicación Windows de análisis y ejecución BTCUSDm y XAUUSDm con interfaz Studio. Esta revisión continúa como **engineering preview**, con requisitos y pruebas pendientes en [control de desarrollo](docs/control-desarrollo-2026-12-08.md) y [puerta de liberación](docs/release-gate.md).
 
@@ -24,7 +24,7 @@ Con dependencias y fuentes instaladas, `python app.py --self-check --capture-ui 
 
 Push valida fuente e interfaz. Para construir una candidata Windows se ejecuta manualmente `AKIRA clean-room candidate Windows` con `build_installer=true` o se incluye `[build-candidate]` en el commit; conserva la misma revisión para los controles de fuente, EXE e instalación. Los componentes se reutilizan mediante caché y se verifican por SHA256 antes de incluirse.
 
-La candidata actual usa un único `AKIRA-0.5.8-Setup.exe`, sin archivos BIN externos, con Gemma y Whisper dentro del EXE. Verifica sus SHA256 y reutiliza los modelos válidos al reparar. Qwen es una alternativa no incluida en este paquete; se conserva si ya existe. Las consultas de actualidad utilizan Internet y proveedores alternativos con fecha y enlace. Se comprueban arranque, conversación y reconocimiento desde el directorio instalado, reutilización y reparación de un modelo dañado. Consultar la ejecución, el commit y el SHA256 en el registro de verificación. Publicación estable firmada y rollback integral siguen abiertos.
+La candidata actual usa un único `AKIRA-0.5.9-Setup.exe`, sin archivos BIN externos, con Gemma y Whisper dentro del EXE. Verifica sus SHA256 y reutiliza los modelos válidos al reparar. Qwen es una alternativa no incluida en este paquete; se conserva si ya existe. Las consultas de actualidad utilizan Internet y proveedores alternativos con fecha y enlace. Se comprueban arranque, conversación y reconocimiento desde el directorio instalado, reutilización y reparación de un modelo dañado. Consultar la ejecución, el commit y el SHA256 en el registro de verificación. Publicación estable firmada y rollback integral siguen abiertos.
 
 ## Resultados
 

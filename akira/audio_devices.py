@@ -8,7 +8,10 @@ class DevicePicker(QComboBox):
         super().__init__(parent);self.kind=kind;self.refresh(selected)
     def refresh(self,selected=None):
         selected=self.text() if selected is None else selected
-        self.blockSignals(True);self.clear();self.addItem("Predeterminado de Windows","")
+        self.blockSignals(True);self.clear()
+        default=QMediaDevices.defaultAudioInput() if self.kind=="input" else QMediaDevices.defaultAudioOutput()
+        self.addItem(("Predeterminado · "+default.description()) if not default.isNull() else
+                     ("Sin micrófono detectado" if self.kind=="input" else "Sin altavoz detectado"),"")
         devices=QMediaDevices.audioInputs() if self.kind=="input" else QMediaDevices.audioOutputs()
         for device in devices:self.addItem(device.description(),bytes(device.id()).decode('utf-8',errors='replace'))
         index=self.findData(selected)
@@ -18,7 +21,11 @@ class DevicePicker(QComboBox):
     def setPlaceholderText(self,text):self.setToolTip(text)
     def device(self):
         selected=self.text()
-        if not selected:return QMediaDevices.defaultAudioInput() if self.kind=="input" else QMediaDevices.defaultAudioOutput()
+        if not selected:
+            current=QMediaDevices.defaultAudioInput() if self.kind=="input" else QMediaDevices.defaultAudioOutput()
+            if current.isNull():
+                raise RuntimeError("Windows no detectó "+("un micrófono" if self.kind=="input" else "un altavoz"))
+            return current
         devices=QMediaDevices.audioInputs() if self.kind=="input" else QMediaDevices.audioOutputs()
         for device in devices:
             if bytes(device.id()).decode('utf-8',errors='replace')==selected:return device

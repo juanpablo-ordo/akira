@@ -36,18 +36,28 @@ def pcm_format():
     return fmt
 
 
+def device_format(device):
+    fmt=pcm_format()
+    return fmt if device.isFormatSupported(fmt) else device.preferredFormat()
+
+
+def microphone_converter(fmt):
+    from .pcm import MicrophonePCM
+    return MicrophonePCM(fmt.sampleRate(),fmt.channelCount(),fmt.sampleFormat().name)
+
+
 def capture(path,selected,cancel,on_level=lambda _:None):
     """Called from the audio worker; owns its Qt objects and event loop."""
     from PySide6.QtCore import QEventLoop,QTimer
     from PySide6.QtMultimedia import QAudioSource,QAudio
-    loop=QEventLoop();device=endpoint('input',selected);fmt=pcm_format()
-    if not device.isFormatSupported(fmt):raise RuntimeError('El micrófono no admite PCM mono a 16 kHz')
-    source=QAudioSource(device,fmt);source.setBufferSize(3200);stream=source.start()
+    loop=QEventLoop();device=endpoint('input',selected);fmt=device_format(device)
+    convert=microphone_converter(fmt)
+    source=QAudioSource(device,fmt);source.setBufferSize(max(3200,fmt.bytesForDuration(100000)));stream=source.start()
     if stream is None:source.stop();raise RuntimeError('No se pudo abrir el micrófono seleccionado')
     window=SpeechWindow();chunks=[];errors=[];received=0;started=time.monotonic();timer=QTimer()
     def read():
         nonlocal received
-        raw=bytes(stream.readAll())
+        raw=convert.feed(bytes(stream.readAll()))
         if raw:
             raw=raw[:max(0,448000-received)];received+=len(raw);chunks.append(raw)
             level=window.feed(raw);on_level(level)
@@ -75,8 +85,9 @@ def play(path,selected,cancel):
         if frames>16000*300:raise RuntimeError('Respuesta de voz demasiado larga')
         raw=src.readframes(frames)
     if cancel.is_set():return
-    loop=QEventLoop();device=endpoint('output',selected);fmt=pcm_format()
-    if not device.isFormatSupported(fmt):raise RuntimeError('El altavoz no admite PCM mono a 16 kHz')
+    from .pcm import speaker_pcm
+    loop=QEventLoop();device=endpoint('output',selected);fmt=device_format(device)
+    raw=speaker_pcm(raw,fmt.sampleRate(),fmt.channelCount(),fmt.sampleFormat().name)
     buffer=QBuffer();buffer.setData(QByteArray(raw));buffer.open(QIODevice.OpenModeFlag.ReadOnly)
     sink=QAudioSink(device,fmt);timer=QTimer();errors=[];started=time.monotonic()
     def tick():

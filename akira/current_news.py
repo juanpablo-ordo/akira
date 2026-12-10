@@ -33,7 +33,7 @@ def parse_feed(raw,source):
 
 
 def feed(url,source):
-    req=Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; AKIRA/0.5.8)','Accept':'application/rss+xml, application/xml, text/xml'})
+    req=Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; AKIRA/0.5.9)','Accept':'application/rss+xml, application/xml, text/xml'})
     with build_opener(PublicRedirect()).open(req,timeout=8) as response:raw=response.read(2_000_001)
     if len(raw)>2_000_000:raise ValueError('Fuente demasiado grande')
     return parse_feed(raw,source)

@@ -72,7 +72,7 @@ def friendly_error(task,error):
         if any(x in s for x in ("recognizer","reconocedor","recognition")):return "Windows no tiene un reconocedor compatible. Instala el paquete de voz del idioma o elige otro idioma."
         if any(x in s for x in ("micro","audio","device")):return "Comprueba micrófono, altavoces y permisos de Windows."
         if any(x in s for x in ("model","modelo","127.0.0.1","ia")):return "El modelo local no respondió. Comprueba IA y voz o repara el motor."
-        return "No se pudo completar la llamada. Prueba los dispositivos y consulta Registros."
+        return "La llamada se interrumpió. "+str(error).strip()[:180]
     if task in ("chat","runtime-start","runtime-repair","model-selection"):return "El modelo local no está listo o no respondió. Comprueba IA y voz; puedes reparar el motor."
     return "No se pudo completar la solicitud. Consulta Registros para ver el motivo técnico."
 

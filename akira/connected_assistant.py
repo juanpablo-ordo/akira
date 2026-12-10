@@ -59,6 +59,11 @@ def brief_context(context):
 def connected_answer(question,context,model,history=(),internet=True,on_delta=None,cancel=None,images=(),lookup=None,generate=None):
     lookup=lookup or public_news;generate=generate or local_chat
     base=brief_context(context);query=public_query(question) if internet and not images and not context.get('attachment') else None
+    market_words=r'\b(btc\w*|bitcoin|cripto\w*|xau\w*|oro|mercad\w*|cuenta|saldo|posicion\w*|orden\w*|riesgo|trad\w*|operacio\w*|precio\w*|grafico\w*|vela\w*|margin\w*|margen|fuente\w*|noticia\w*|tendencia\w*|inversi\w*|comprar|vender|finanz\w*|analisis|drawdown|stop|tp|sl|rendimiento|portafolio)\b'
+    recent=[text for role,text in list(history)[-4:] if role=="user"]
+    followup=len(question.split())<=8 and recent and re.search(market_words,normalized(recent[-1]))
+    if not query and not followup and not re.search(market_words,normalized(question)):
+        base={k:v for k,v in base.items() if k in ("personality","memory","recall","attachment","media","passages")}
     rows=[];source_error=None
     if cancel and cancel():return ''
     if query:

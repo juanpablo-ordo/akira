@@ -4,10 +4,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or !$env:RUNNER_TEMP) {
 }
 $env:QT_QPA_PLATFORM = 'offscreen'
 $target = Join-Path $env:RUNNER_TEMP 'AKIRA-cleanroom-smoke'
-$installer = (Resolve-Path 'output/AKIRA-0.5.8-Setup.exe').Path
-$manifest = Get-Content -LiteralPath 'output/SHA256.txt' -Raw
-$expected = [regex]::Match($manifest, '(?im)^Hash\s*:\s*([0-9a-f]{64})\s*$')
-if (!$expected.Success -or (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expected.Groups[1].Value) {
+$installer = (Resolve-Path 'output/AKIRA-0.5.9-Setup.exe').Path
+$expected = $env:AKIRA_EXPECTED_INSTALLER_SHA
+if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expected) {
     throw 'Candidate artifact digest mismatch'
 }
 

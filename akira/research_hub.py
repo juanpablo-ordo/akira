@@ -188,6 +188,12 @@ class ResearchHub:
                     continue
                 if (force or now>=self.next.get(name,0)) and len(self.pending)<4:
                     self.pending[name]=self.pool.submit(lambda task=fn:(time.time(),task()))
+    def clear_cache(self):
+        with self.lock:
+            self.rows.clear()
+            self.next.clear()
+            # Running requests keep their original ownership and time limits.
+
     def snapshot(self,symbol=None):
         with self.lock:
             now=time.time();out={}

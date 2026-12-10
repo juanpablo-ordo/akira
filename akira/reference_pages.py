@@ -63,13 +63,17 @@ def tiles_page(window,index,items,extra=None):
 class FinancialPlot(QWidget):
     """Realized deal cash flows. No synthetic equity or assumed trade win rate."""
     def __init__(self,bars=False):
-        super().__init__();self.rows=[];self.bars=bars;self.setMinimumHeight(235);self.currency='';self.colors=palette({})
-    def set_report(self,data):self.rows=list((data or {}).get('rows',[]));self.currency=(data or {}).get('currency','');self.update()
+        super().__init__();self.rows=[];self.bars=bars;self.empty_text='Conecta MT5 para consultar el historial del periodo.';self.setMinimumHeight(235);self.currency='';self.colors=palette({})
+    def set_report(self,data):
+        self.rows=list((data or {}).get("rows",[]))
+        self.currency=(data or {}).get("currency","")
+        self.empty_text="MT5 no registra ejecuciones para este instrumento y periodo." if data is not None else "Historial pendiente. Revisa la conexión con MT5 y el periodo."
+        self.update()
     def set_palette(self,value):self.colors=dict(value);self.update()
     def paintEvent(self,event):
         p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing);c=self.colors
         if not self.rows:
-            p.setPen(QColor(c['muted']));p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,'Consulta el historial de MT5 para ver resultados confirmados');return
+            p.setPen(QColor(c['muted']));p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,self.empty_text);return
         grouped={}
         for row in sorted(self.rows,key=lambda r:(r['time'],r['ticket'])):
             day=datetime.fromtimestamp(row['time'],timezone.utc).strftime('%d %b');grouped[day]=grouped.get(day,0)+row['net']
@@ -119,6 +123,22 @@ class ReferenceController:
     def tick(self):
         w=self.w;s=w.snapshot;hidden=w.hide_amounts.isChecked();now=time.time()
         if hasattr(self,'voice_status'):self.voice_status.setText(w.chat_status.text())
+        w.flush_terminal()
+        visible=w.tabs.tabText(w.tabs.currentIndex())
+        if visible in ("Informes","Rendimiento") and w.mt5_connected and w.snapshot.get("account_id"):
+            request=(tuple(w.snapshot["account_id"]),int(w.fin_period.currentText()),w.fin_symbol.currentText())
+            if w.report_attempt!=request or time.monotonic()-w.report_attempt_at>60:
+                if w.report_attempt!=request:w.financial=None
+                w.fetch_financial()
+        if visible=="Registros" and getattr(self,"last_audit",0)+4<now:
+            self.last_audit=now
+            w.render_logs()
+        if hasattr(self,"report_hint"):
+            if not w.mt5_connected:hint="Conecta MT5 para consultar el historial financiero. Puedes exportar el diagnóstico de esta sesión."
+            elif "financial" in w.jobs:hint="Leyendo las ejecuciones del periodo en MT5…"
+            elif w.financial is not None:hint=f"Historial consultado · {w.fin_period.currentText()} días · {w.fin_symbol.currentText()}."
+            else:hint=w.fin_text.toPlainText()[:220] or "Esperando la lectura del historial."
+            self.report_hint.setText(hint)
         process=w.runtime.proc
         w.home_summary.setText(assistant_activity(
             w.jobs, w.home_brain.state, w.model_ready, process is not None and process.poll() is None,
@@ -165,7 +185,7 @@ class ReferenceController:
                 for key,label in group.items():
                     value=summary.get(key)
                     label.setText('••••' if hidden and key!='deals' else str(value) if key=='deals' and value is not None else f'{value:,.2f} {currency}' if isinstance(value,(int,float)) else '—')
-            for plot in self.plots:plot.set_report(None if hidden else data)
+            for plot in self.plots:plot.set_report(None if hidden else w.financial)
             if hasattr(self,'deal_history'):fill(self.deal_history,[[datetime.fromtimestamp(r['time'],timezone.utc).strftime('%d/%m %H:%M'),r['symbol'],'••••' if hidden else r['volume'],'••••' if hidden else f'{r["net"]:,.2f} {currency}'] for r in data.get('rows',[])])
         if hasattr(self,'closed_stats'):
             sample=w.current_experience() if w.mt5_connected else None
@@ -237,8 +257,23 @@ def install_pages(w):
     voice_tabs=QTabWidget();box.addWidget(voice_tabs,1);call_page=QWidget();split=QHBoxLayout(call_page);brain_card,inner=card('Cerebro de AKIRA');split.addWidget(brain_card,2);inner.addWidget(w.brain,1);inner.addWidget(w.call_label)
     dialog,inner=card('Conversación natural');split.addWidget(dialog,3);inner.addWidget(QLabel('Habla con AKIRA, consulta el mercado o continúa tu conversación.'));inner.addWidget(w.partial_label);c.voice_status=QLabel(w.chat_status.text());c.voice_status.setWordWrap(True);inner.addWidget(c.voice_status)
     inner.addWidget(button('Hablar con AKIRA',w.start_call,'Llamar'));inner.addWidget(button('Terminar llamada',w.end_call,'Detener'));inner.addWidget(button('Dictar un mensaje',w.listen,'IA y voz'));inner.addWidget(button('Escuchar última respuesta',w.speak,'Reproducir'));inner.addStretch();voice_tabs.addTab(call_page,'Llamada');replace(w,7,voice);voice_tabs.addTab(old_voice,'Voces, dispositivos y motor');old_voice.show()
+    audio_tabs=old_voice.findChild(QTabWidget)
+    def devices():
+        voice_tabs.setCurrentIndex(1)
+        if audio_tabs is not None:
+            for i in range(audio_tabs.count()):
+                if 'voz' in audio_tabs.tabText(i).casefold() or 'audio' in audio_tabs.tabText(i).casefold():
+                    audio_tabs.setCurrentIndex(i);break
+    audio=QFormLayout()
+    inner.insertLayout(3,audio)
+    audio.addRow('Micrófono',w.mic_id);audio.addRow('Altavoz',w.speaker_id)
+    inner.insertWidget(4,button('Idioma, voz y prueba de audio',devices,'Ajustes'))
+    from PySide6.QtMultimedia import QMediaDevices
+    w.audio_endpoints=QMediaDevices(w)
+    w.audio_endpoints.audioInputsChanged.connect(w.mic_id.refresh)
+    w.audio_endpoints.audioOutputsChanged.connect(w.speaker_id.refresh)
     # Settings categories lead to the existing real controls.
-    tiles_page(w,8,[('Trading','Ejecución, estrategias, riesgo por activo','Operaciones',None),('Mercado','Símbolos, velas e indicadores','Mercado',lambda:w.navigate('Mercado')),('IA y voz','Conversación, voz y modelos','IA y voz',lambda:w.navigate('IA y voz')),('Interfaz','Apariencia, temas y tipografía','Apariencia',lambda:w.navigate('Apariencia')),('Notificaciones','Actividad, eventos y avisos','Notificaciones',w.show_notifications),('Integraciones','MT5, proveedores y credenciales','Fuentes y liquidez',lambda:w.navigate('Sistema y privacidad')),('Rendimiento','Historial y resultados confirmados','Rendimiento',lambda:w.navigate('Rendimiento')),('Avanzado','Sistema, privacidad y actualizaciones','Sistema y privacidad',lambda:w.navigate('Sistema y privacidad'))])
+    c.settings=tiles_page(w,8,[('Trading','Ejecución, estrategias, riesgo por activo','Operaciones',None),('Mercado','Símbolos, velas e indicadores','Mercado',lambda:w.navigate('Mercado')),('IA y voz','Conversación, voz y modelos','IA y voz',lambda:w.navigate('IA y voz')),('Interfaz','Apariencia, temas y tipografía','Apariencia',lambda:w.navigate('Apariencia')),('Notificaciones','Actividad, eventos y avisos','Notificaciones',w.show_notifications),('Integraciones','MT5, proveedores y credenciales','Fuentes y liquidez',lambda:w.navigate('Sistema y privacidad')),('Rendimiento','Historial y resultados confirmados','Rendimiento',lambda:w.navigate('Rendimiento')),('Avanzado','Sistema, privacidad y actualizaciones','Sistema y privacidad',lambda:w.navigate('Sistema y privacidad'))])
     # Reports use the same confirmed report as Performance. Exports remain actual files.
     old_reports=page_widget(w,9);report_buttons=actions_from(old_reports);update_card=w.update_result.parentWidget()
     reports=QWidget();box=QVBoxLayout(reports);toolbar,inner=card();box.addWidget(toolbar);row=QHBoxLayout();inner.addLayout(row);row.addWidget(QLabel('Periodo (días UTC)'));row.addWidget(w.fin_period);row.addWidget(QLabel('Instrumento'));row.addWidget(w.fin_symbol);row.addWidget(button('Consultar MT5',w.fetch_financial,'Ciclo de análisis'))
@@ -288,5 +323,6 @@ def install_pages(w):
     brain,inner=card('Cerebro procedural y gestos');panels.addWidget(brain,3);inner.addWidget(appearance.preview,1);form=QFormLayout();inner.addLayout(form)
     for text,control in (('Forma',appearance.avatar_shape),('Expresión',appearance.state),('Intensidad',appearance.motion),('Velocidad',appearance.speed),('Fluidez',appearance.fps)):form.addRow(text,control)
     inner.addWidget(appearance.auto);inner.addWidget(appearance.learn);inner.addWidget(appearance.library_info);inner.addWidget(appearance.library);action_row(inner,[button('Reproducir gesto',appearance.play_saved,'Reproducir'),button('Crear variación',appearance.generate,'IA y voz')])
-    # Every view reads the same controller snapshots; no extra network/MT5 workers.
+    from .workspace_views import add_operator_views
+    add_operator_views(w,c,button)
     c.start()

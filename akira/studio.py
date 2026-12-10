@@ -87,7 +87,7 @@ class Surface(QWidget):
             aspect=Qt.AspectRatioMode.KeepAspectRatioByExpanding if self.pref["background_fit"]=="Rellenar" else Qt.AspectRatioMode.KeepAspectRatio
             pix=self.media.scaled(self.size(),aspect,Qt.TransformationMode.SmoothTransformation);p.setOpacity(self.pref["background_opacity"]/100);p.drawPixmap((self.width()-pix.width())//2,(self.height()-pix.height())//2,pix)
         if self.tile:
-            p.setOpacity(.18+.32*self.pref["glow"]/100);p.drawTiledPixmap(self.rect(),self.tile)
+            p.setOpacity(.54+.36*self.pref["glow"]/100);p.drawTiledPixmap(self.rect(),self.tile)
         if self.pref["animated_background"]:
             p.setOpacity(.09);x=(self.phase/128)*self.width();g=QLinearGradient(x-130,0,x+130,0);g.setColorAt(0,Qt.GlobalColor.transparent);g.setColorAt(.5,QColor(c["accent"]));g.setColorAt(1,Qt.GlobalColor.transparent);p.fillRect(self.rect(),g)
 def card(title=""):
@@ -103,6 +103,12 @@ def style(pref):
     a=normalize(pref);c=palette(a);font=a["font"].replace('"','').replace("'","").replace(";","").replace("{","").replace("}","").replace("\\","")
     # Qt selectors use a named shell and semantic properties; normal child controls remain functional.
     pad={"Compacto":4,"Estándar":6,"Amplio":10}[a["density"]]
+    texture_names={"Circuito":"circuito","Nebulosa":"nebulosa","Ondas":"ondas","Hexagonal":"hexagonal","Grafito":"grafito"}
+    texture=texture_names.get(a["texture"])
+    texture_rule=('background-image:url("'+(ASSETS/"studio"/(texture+".svg")).as_posix()+'");background-repeat:repeat;') if texture and not a["background_enabled"] else ""
+    if a["background_enabled"]:
+        panel=QColor(c["panel"])
+        texture_rule=f"background-color:rgba({panel.red()},{panel.green()},{panel.blue()},168);"
     return f"""
     QMainWindow {{background:{c['bg']};}}
     QWidget {{color:{c['text']};font-family:"{font}","Segoe UI";font-size:{a['font_size']}px;}}
@@ -112,13 +118,17 @@ def style(pref):
     QPushButton[windowControl="true"]:hover {{background:{c['card']};}}
     QPushButton[settingsTile="true"] {{text-align:left;border:0;background:transparent;font-size:{a['font_size']+5}px;font-weight:700;}}
     QLabel {{background:transparent;}}
-    QFrame[studioCard="true"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {c['panel']},stop:1 {c['bg']});border:1px solid {c['line']};border-radius:10px;}}
+    QFrame[studioCard="true"] {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {c['panel']},stop:1 {c['bg']});border:1px solid {c['line']};border-radius:10px;{texture_rule}}}
     QLabel[sectionTitle="true"] {{color:{c['text']};font-size:{a['font_size']+2}px;font-weight:700;padding-bottom:3px;}}
     QLabel[muted="true"] {{color:{c['muted']};}}
     QLabel[metric="true"] {{font-size:{a['font_size']+7}px;font-weight:700;}}
     QLabel#studioBrand {{font-size:{a['font_size']+11}px;font-weight:800;color:{c['accent']};}}
     QLabel#studioPage {{font-size:{a['font_size']+4}px;font-weight:700;font-style:italic;}}
     QLabel#studioSubtitle {{font-size:{max(12,a['font_size']-1)}px;color:{c['muted']};}}
+    QPushButton[swatch="true"] {{padding:0;min-width:18px;min-height:18px;border-radius:9px;}}
+    QSlider::groove:horizontal {{height:5px;background:{c["card"]};border-radius:2px;}}
+    QSlider::sub-page:horizontal {{background:{c["accent"]};}}
+    QSlider::handle:horizontal {{background:{c["text"]};width:16px;margin:-5px 0;border-radius:6px;}}
     QLabel#heroName {{font-family:"Segoe UI",sans-serif;font-size:42px;font-weight:800;color:{c['text']};}}
     QLabel#heroCaption {{font-family:"Segoe UI",sans-serif;font-size:12px;color:{c['text']};}}
     QFrame[hero="true"] {{border:0;background:transparent;}}
@@ -156,9 +166,10 @@ class Appearance(QWidget):
         left,formbox=card("01 · Apariencia Studio");row.addWidget(left,2);form=QFormLayout();formbox.addLayout(form)
         self.theme=QComboBox();self.theme.addItems(list(PRESETS));form.addRow("Tema",self.theme)
         self.texture=QComboBox();self.texture.addItems(TEXTURES);form.addRow("Textura instalada",self.texture)
-        self.font=QFontComboBox();form.addRow("Tipografía",self.font)
+        self.font=QFontComboBox();self.font.setEditable(False);form.addRow("Tipografía",self.font)
         self.font_size=QSpinBox();self.font_size.setRange(12,24);form.addRow("Tamaño de letra",self.font_size)
-        self.glow=QSpinBox();self.glow.setRange(0,100);self.glow.setSuffix("%");form.addRow("Brillo",self.glow)
+        from PySide6.QtWidgets import QSlider
+        self.glow=QSlider(Qt.Orientation.Horizontal);self.glow.setRange(0,100);self.glow.setTracking(False);self.glow.setAccessibleName("Intensidad del brillo");form.addRow("Brillo",self.glow)
         self.background=QCheckBox("Destello ambiental animado");form.addRow(self.background)
         self.density=QComboBox();self.density.addItems(["Compacto","Estándar","Amplio"]);form.addRow("Densidad visual",self.density)
         self.media_enabled=QCheckBox("Activar fondo local personalizado");form.addRow(self.media_enabled)
@@ -264,7 +275,7 @@ def install_shell(window,base,layout,title):
     for i in range(window.tabs.count()):
         label=window.tabs.tabText(i);b=QPushButton(label);b.setIcon(navigation_icon(label,palette(window.options.get("studio",{}))["accent"]));b.setIconSize(QSize(21,21));b.setProperty("nav",True);b.setCheckable(True);group.addButton(b,i);nav.addWidget(b);window.nav_buttons.append(b)
         if i in (6,14):b.hide()
-    group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();window.hide_amounts.setText('Cuenta privada');nav.addWidget(window.hide_amounts);body.addWidget(window.tabs,1)
+    group.idClicked.connect(window.tabs.setCurrentIndex);nav.addStretch();window.hide_amounts.setText('Ocultar importes');nav.addWidget(window.hide_amounts);pin=QPushButton('PIN de cuenta');pin.setIcon(navigation_icon('Sistema y privacidad',palette(window.options.get('studio',{}))['accent']));pin.clicked.connect(window.configure_pin);nav.addWidget(pin);body.addWidget(window.tabs,1)
     def selected(i):
         if i<0:return
         page=window.tabs.tabText(i);detail={"Inicio":"Panel principal","Mercado":"Análisis técnico y de contexto","Operaciones":"Gestión y ejecución","Cuenta MT5":"Conexión y cuentas","Fuentes y liquidez":"Proveedores y calidad de mercado","Investigación":"Noticias y análisis avanzado","IA y voz":"Asistente inteligente","Ajustes":"Configuración","Informes":"Reportes y actividad","Rendimiento":"Métricas y evolución","Registros":"Eventos y auditoría","Sistema y privacidad":"Seguridad y datos","Apariencia":"Personalización"}.get(page,"")
