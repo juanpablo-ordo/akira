@@ -170,7 +170,23 @@ class StudioWindow(QMainWindow):
     def table(self,columns):
         table=DataTable(columns);self.tables.append(table);table.setHorizontalHeaderLabels([self.text(t) for t in columns]);return table
     def avatar(self,parent,height=160):
-        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget);widget.enable_cortex();return widget
+        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget)
+        widget.enable_cortex()
+        prefs = QSettings('AKIRA','ClassicStudio')
+        widget.cortex.setVisible(prefs.value('avatar/mode','cortex') == 'cortex')
+        widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        def choose(point):
+            menu = QMenu(widget)
+            use_classic = not widget.cortex.isHidden()
+            action = menu.addAction('Usar avatar clásico' if use_classic else 'Usar cerebro de Studio')
+            if menu.exec(widget.mapToGlobal(point)) == action:
+                prefs.setValue('avatar/mode','classic' if use_classic else 'cortex')
+                for avatar in self.avatars:
+                    avatar.cortex.setVisible(not use_classic)
+                    avatar.update_cortex()
+                    avatar.update()
+        widget.customContextMenuRequested.connect(choose)
+        return widget
 
     def build_sidebar(self,outer):
         from PySide6.QtWidgets import QFrame
@@ -272,6 +288,36 @@ class StudioWindow(QMainWindow):
         budget.body.addWidget(self.btn('CAMBIAR LÍMITES',lambda:self.open_settings(1)));right.addWidget(budget)
         security=self.card('SEGURIDAD Y EJECUCIÓN','shield');self.security=QTextBrowser();security.body.addWidget(self.security,1);right.addWidget(security,2)
 
+    def manage_fx(self):
+        from fx_markets import major
+        from settings import DEFAULT
+        symbol = self.observe_name.text().strip()
+        if not major(symbol):
+            self.show_error('Indicá un par mayor de USD de MT5, por ejemplo EURUSDm, GBPUSDm o USDJPYm.')
+            return
+        if self.cfg['mode'] == 'trade':
+            self.show_error('Pasá a Solo análisis antes de modificar la lista de divisas.')
+            return
+        active = self.cfg['symbols'].get(symbol,False)
+        if not active and getattr(self,'verified_fx',None) != symbol:
+            self.show_error('Primero analizá este símbolo M5 para comprobar el contrato del bróker.')
+            return
+        draft = copy.deepcopy(self.controller.cfg)
+        profile = draft['instrument_risk'].get(symbol) or copy.deepcopy(DEFAULT['instrument_risk']['BTCUSDm'])
+        previous = profile['risk_value'] if profile['risk_mode']=='money' else 0
+        currency = (self.controller.view.get('account') or {}).get('currency','')
+        cap, accepted = QInputDialog.getDouble(self,'Ciclo de '+symbol,
+            f'Riesgo máximo por operación ({currency}). Ingresá 0 para desactivar el par.',
+            previous,0,1000000,2)
+        if not accepted or cap==0 and not active:
+            return
+        if cap:
+            profile.update(risk_mode='money',risk_value=cap,lot_mode='automatic')
+            draft['instrument_risk'][symbol]=profile
+        draft['symbols'][symbol] = cap>0
+        draft.dirty_paths.add('symbols.'+symbol)
+        self.controller.save(draft)
+
     def observe_symbol(self):
         symbol = self.observe_name.text().strip()
         if symbol:
@@ -286,6 +332,7 @@ class StudioWindow(QMainWindow):
         self.observe_name.setMaxLength(32)
         scan.addWidget(self.observe_name)
         scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
+        scan.addWidget(self.btn('RIESGO Y CICLO DEL PAR', self.manage_fx, glyph='shield'))
         layout.addLayout(scan)
         self.studio_signals = QCheckBox('Incluir señales Studio de ruptura y retroceso en las órdenes')
         self.studio_signals.setToolTip('Experimental. Compiten con las candidatas clásicas bajo los límites vigentes. Guardá con APLICAR ESTRATEGIA.')
@@ -695,6 +742,7 @@ class StudioWindow(QMainWindow):
             cmd=data.get('command') or {}
             if cmd.get('action') == 'observe_symbol':
                 if cmd.get('symbol') == self.observe_name.text().strip():
+                    self.verified_fx = cmd['symbol'] if data.get('eligible_fx') else None
                     self.observe_result.setText(str(data.get('detail') or data.get('error') or 'Sin datos'))
                 return
             if cmd.get('action')=='verify_pending' and 'require' in cmd and not data.get('ok'):self._review_overrides.pop(cmd.get('id'),None);self.pending_selected()

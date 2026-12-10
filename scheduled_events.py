@@ -1,6 +1,9 @@
 """Known regular FOMC windows; no HTTP or forecasts in the trading loop.
 
-Dates: Federal Reserve calendar, checked 2026-10-28. Future dates are tentative.
+Dates checked 2026-12-10, including the Board's revision of November 12:
+https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
+October 26-27, 2027 is a strategy meeting without a scheduled rate decision.
+Future dates are tentative.
 Regular statement/presser times use 14:00/14:30 America/New_York. Coverage is
 explicitly limited; this is not a complete economic calendar or a profit signal.
 """
@@ -9,7 +12,7 @@ from functools import lru_cache
 from zoneinfo import ZoneInfo
 SOURCE='https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'
 MEETINGS={2026:((1,28),(3,18),(4,29),(6,17),(7,29),(9,16),(10,28),(12,9)),
-          2027:((1,27),(3,17),(4,28),(6,9),(7,28),(9,15),(10,27),(12,8))}
+          2027:((1,27),(3,17),(4,28),(6,9),(7,28),(9,15),(11,17))}
 
 
 @lru_cache(maxsize=1)
@@ -23,7 +26,7 @@ def schedule():
 def fomc_window(policy,now):
     enabled=bool(policy['enabled'] and policy['fomc_pause'])
     result={'enabled':enabled,'allowed':True,'reason':'','paused_until':None,
-        'source':SOURCE,'calendar_checked_on':'2026-10-28','coverage_years':list(MEETINGS),
+        'source':SOURCE,'calendar_checked_on':'2026-12-10','coverage_years':list(MEETINGS),
         'coverage':'Reuniones FOMC ordinarias conocidas; no cubre otros anuncios ni reuniones no programadas. Fechas futuras tentativas.'}
     if not enabled:return result
     pad=policy['event_pause_minutes']*60

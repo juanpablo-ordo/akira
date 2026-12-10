@@ -568,6 +568,10 @@ class ContextWorker:
                 ('XAUUSD gold technical analysis liquidity support resistance today',
                  'XAUUSD gold order blocks price action technical analysis today')
             )
+            from fx_markets import major
+            pair = major(symbol)
+            if pair:
+                queries=(pair+' forex technical analysis support resistance', pair+' central bank news')
             videos=[]
             for query in queries:
                 try:
@@ -773,12 +777,16 @@ class ContextWorker:
         for s,on in self.cfg['symbols'].items():
             if not on:continue
             q='Bitcoin BTC latest market news' if s.startswith('BTC') else 'gold XAUUSD latest market news'
+            from fx_markets import major
+            pair = major(s)
+            if pair: q=pair+' forex exchange rate central bank latest news'
             jobs['search:'+s]=(60,lambda query=q:market_search(query,limit=8))
             if s.startswith('BTC') and r.get('global_news',True):
                 jobs['event_news:'+s]=(120,lambda:market_search('Bitcoin BTC exchange security incident hack withdrawals Binance latest',limit=8))
             if r.get('technical_search',True):
                 tq=('Bitcoin BTC technical analysis support resistance today' if s.startswith('BTC')
                     else 'gold XAUUSD technical analysis support resistance today')
+                if pair: tq=pair+' forex technical analysis support resistance today'
                 jobs['technical:'+s]=(r.get('technical_search_seconds',45),lambda query=tq:market_search(query,limit=10))
             if s.startswith('BTC') and r.get('coinglass_public_fallback',True):
                 interval=max(30,float(r.get('public_derivatives_seconds',60)))

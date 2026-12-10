@@ -1208,6 +1208,19 @@ class Engine:
             if revision and revision<=getattr(self,'settings_revision',0):return {'ok':False,'settings_applied':False,'stale_settings':True,'error':'Se descartó una solicitud de ajustes anterior a la última ya aplicada.'}
             saved=validate_form(cmd['config']);rows=changes(self.cfg,saved)
             active={symbol for symbol,enabled in saved['symbols'].items() if enabled}
+            from fx_markets import major, confirm_contract
+            previous = {s for s,on in self.cfg['symbols'].items() if on and major(s)}
+            added_fx = {s for s in active if major(s)} - previous
+            removed_fx = previous - active
+            if (added_fx or removed_fx) and (saved['mode']=='trade' or self.cfg['mode']=='trade'):
+                return {'ok':False,'error':'Cambiá a Solo análisis antes de modificar los pares activos.'}
+            if removed_fx:
+                portfolio = self.g.snapshot()
+                if any(row.symbol in removed_fx for row in (*portfolio.orders,*portfolio.positions)):
+                    return {'ok':False,'error':'Hay órdenes o posiciones en el par. Se conserva su gestión.'}
+            for symbol in added_fx:
+                if not confirm_contract(g.api.symbol_info(symbol), symbol):
+                    return {'ok':False,'error':'MT5 no confirmó el contrato y las monedas de '+symbol}
             for symbol in active-self.planner.caches.keys():
                 if not self.g.api.symbol_select(symbol,True):
                     return {'ok':False,'settings_applied':False,'error':'MT5 no habilitó '+symbol+'. Revisa el símbolo en Observación del mercado.'}

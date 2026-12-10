@@ -290,9 +290,8 @@ class AvatarWidget(QWidget):
         if hasattr(self,'cortex'): self.cortex.setGeometry(self.rect())
         if hasattr(self,'_rescale') and self._current is not None:self._rescale.start()
     def enable_cortex(self):
-        from studio059.brain_widget import Brain
-        self.cortex = Brain()
-        self.cortex.setParent(self)
+        from classic_avatar import ClassicBrain
+        self.cortex = ClassicBrain(self)
         self.cortex.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.cortex.setMinimumSize(0, 0)
         self.cortex.setGeometry(self.rect())
@@ -313,7 +312,7 @@ class AvatarWidget(QWidget):
         brain.accent = options.get('accent', '#23ddf4')
         brain.secondary = options.get('secondary', '#ed58cc')
         brain.set_fps(8 if self.reduce_motion else 24)
-        if self.reduce_motion or not self.isVisible():
+        if self.reduce_motion or not brain.isVisible():
             brain.timer.stop()
         elif not brain.timer.isActive():
             brain.timer.start()
@@ -366,7 +365,7 @@ class AvatarWidget(QWidget):
             dot=QColor(base);dot.setAlpha(max(28,int(205*bright)));p.setBrush(dot);p.drawEllipse(node,size,size)
         p.end()
     def paintEvent(self,event):
-        if getattr(self,'cortex',None) is not None:
+        if getattr(self,'cortex',None) is not None and not self.cortex.isHidden():
             return
         if getattr(self,'neural_visual',False):
             self._neural_paint();return

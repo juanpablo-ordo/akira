@@ -41,5 +41,6 @@ def inspect_symbol(api, symbol, now):
     signal = movement(MarketCache.bars(data), now) if data is not None else None
     if not signal or tick is None or not 0 <= now-tick.time <= 60 or not 0 < tick.bid <= tick.ask:
         return {'ok': False, 'error': 'Faltan velas M5 continuas y cerradas o una cotización reciente de MT5.'}
-    return {'ok': True, 'detail': f'{symbol} · {event_message(now)}{signal.description()} '
+    from fx_markets import confirm_contract
+    return {'ok': True, 'eligible_fx': confirm_contract(info,symbol), 'detail': f'{symbol} · {event_message(now)}{signal.description()} '
             f'Spread observado: {tick.ask-tick.bid:g}. Consulta de solo lectura.'}

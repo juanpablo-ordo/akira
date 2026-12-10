@@ -536,6 +536,12 @@ class Gateway:
         if not editing and not automatic and abs(volume-lot)>1e-9:raise Blocked('Volumen distinto del lote fijo autorizado')
         if int(getattr(snap.account,'margin_mode',2))!=2 and any(p.symbol==plan.symbol for p in snap.positions):raise Blocked('Cuenta netting con posición: no se añade exposición combinada')
         info=self.valuation_call(evaluation,'symbol_info',plan.symbol);q=self.quote(plan.symbol,evaluation)
+        from fx_markets import major, confirm_contract
+        if major(plan.symbol):
+            if not self.cfg['symbols'].get(plan.symbol) or not confirm_contract(info, plan.symbol):
+                raise Blocked('Divisa desactivada o contrato del bróker sin verificar')
+            if plan.symbol not in self.cfg['instrument_risk']:
+                raise Blocked('Falta el límite de riesgo propio de la divisa')
         if info is None:raise Blocked('Símbolo no encontrado')
         if not hasattr(self,'broker_terms'):self.broker_terms={}
         self.broker_terms[plan.symbol]={k:getattr(info,k,None) for k in ('volume_min','volume_step','volume_max','trade_stops_level','trade_freeze_level','trade_tick_size','trade_contract_size')}
@@ -599,6 +605,8 @@ class Gateway:
         minimum_rr=float(cfg['pending_hard_min_rr'])
         if not runner and admission['enabled']:minimum_rr=max(minimum_rr,admission['minimum_rr'])
         if reward/risk+1e-9<minimum_rr:raise Blocked(f'R:R neto {reward/risk:.2f} inferior al mínimo {minimum_rr:g}')
+        if major(plan.symbol) and risk > self.trade_cap(snap,plan.symbol)+1e-9:
+            raise Blocked('La divisa excede el riesgo monetario autorizado')
         total=self.exposure_risk(snap,ignore_orders,evaluation)+risk
         if total>self.total_cap(snap)+1e-9:raise Blocked(f'Riesgo conjunto {total:.2f} supera {self.total_cap(snap):.2f}')
         if profile.get('exposure_cap',0) and risk>self.symbol_capacity(snap,plan.symbol,self.reservation_ledger(snap,ignore_orders,evaluation))+1e-9:
