@@ -12,6 +12,9 @@
 [Setup]
 AppId={{82CE3E25-3E61-4978-9E4F-83524975B9AA}
 AppName={#AppName}
+#if AppVersion == "1.0.0"
+AppVerName=Akira 1
+#endif
 AppVersion={#AppVersion}
 AppPublisher=AKIRA
 DefaultDirName={localappdata}\Programs\AKIRA
@@ -20,7 +23,11 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist_installer
+#if AppVersion == "1.0.0"
+OutputBaseFilename=Akira_1_Windows_x64_IA_INCLUIDA
+#else
 OutputBaseFilename=AKIRA_{#AppVersion}_Windows_x64_IA_INCLUIDA
+#endif
 UninstallDisplayIcon={app}\AKIRA.exe
 SetupIconFile=..\assets\akira.ico
 WizardImageFile=..\assets\installer_left.bmp

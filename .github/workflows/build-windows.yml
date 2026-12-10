@@ -7,7 +7,7 @@ on:
       version:
         description: Versión de entrega
         type: choice
-        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10']
+        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0']
         default: 'auto'
   push:
     branches:
@@ -26,6 +26,7 @@ on:
       - akira-0.4.2-correcciones-gustavo
       - akira-0.5-integral
       - akira-0.5.10-clasica
+      - akira-1-clasica
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ concurrency:
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
-  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
+  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1-clasica' && '1.0.0') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
 
 jobs:
   build-windows:

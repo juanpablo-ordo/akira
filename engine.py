@@ -1403,11 +1403,15 @@ class Engine:
             freshness={name:MarketDataFreshnessValidator.inspect(s,name,f,chart_time,self.cfg)
                        for name,f in c.frames.items()}
             transition=self.g.journal.data['intents'].get(s) or {}
-            from movement import movement, event_message
+            from movement import movement, event_message, event_scenarios
             m5 = c.frames.get('M5')
             impulse = movement(m5.bars, chart_time) if m5 and freshness.get('M5',{}).get('ready') else None
             movement_view = ({'high': impulse.high, 'low': impulse.low, 'side': impulse.side,
                               'text': event_message(chart_time) + impulse.description()} if impulse else {})
+            scenarios = event_scenarios(m5.bars, chart_time) if m5 else {}
+            if scenarios:
+                movement_view['event'] = scenarios
+                movement_view['text'] = scenarios['text']+' '+movement_view.get('text','')
             symbols[s]={'movement_m5': movement_view, 'bid':q.bid if q else None,'ask':q.ask if q else None,'spread':q.spread if q else None,
                         'quote_time':q.time if q else None,
                         'checked_at':self.last_checked.get(s),'last_analysis_at':self.last_scan.get(s),
