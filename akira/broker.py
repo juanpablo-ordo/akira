@@ -5,7 +5,10 @@ from .core import SYMBOLS, FRAMES
 from .account_policy import mode
 from .connectivity import initialize
 
+from .bar_history import ClosedHistory
+
 _LOCK=threading.Lock()
+_history = ClosedHistory()
 
 def market_snapshot(frames):
     import MetaTrader5 as mt5
@@ -20,29 +23,24 @@ def market_snapshot(frames):
             positions=mt5.positions_get(); orders=mt5.orders_get()
             if positions is None or orders is None: raise RuntimeError("No se pudo conciliar posiciones y pendientes")
             result={"time":time.time(),"account_id":[int(account.login),str(account.server),mode(mt5,account)],"account_mode":mode(mt5,account),"currency":account.currency,"balance":account.balance,"equity":account.equity,"margin":account.margin,"margin_free":account.margin_free,"margin_level":account.margin_level,"trade_allowed":bool(account.trade_allowed and account.trade_expert),
-                    "positions":[{"symbol":p.symbol,"ticket":p.ticket,"volume":p.volume,"open":p.price_open,"sl":p.sl,"tp":p.tp,"profit":p.profit} for p in positions],
+                    "positions":[{"symbol":p.symbol,"ticket":p.ticket,"identifier":getattr(p,"identifier",p.ticket),"magic":p.magic,"side":p.type,"volume":p.volume,"open":p.price_open,"sl":p.sl,"tp":p.tp,"profit":p.profit} for p in positions],
                     "orders":[{"symbol":p.symbol,"ticket":p.ticket,"volume":p.volume_current,"entry":p.price_open,"sl":p.sl,"tp":p.tp} for p in orders],
                     "symbols":{}}
+            _history.select_account(tuple(result["account_id"]))
             for symbol in SYMBOLS:
                 try:
                     if not mt5.symbol_select(symbol,True): raise RuntimeError("Símbolo no disponible")
                     requested=frames[symbol]
                     if isinstance(requested,str):requested=(requested,)
                     tf=requested[0]; span=FRAMES[tf]
-                    rate=mt5.copy_rates_from_pos(symbol,getattr(mt5,"TIMEFRAME_"+tf),1,240)
                     tick=mt5.symbol_info_tick(symbol); spec=mt5.symbol_info(symbol)
-                    if rate is None or tick is None or spec is None: raise RuntimeError("Datos no disponibles")
-                    bars=[Bar(int(r["time"]),float(r["open"]),float(r["high"]),float(r["low"]),float(r["close"]),float(r["tick_volume"])) for r in rate if int(r["time"])+span<=result["time"]]
-                    higher={}
-                    for frame in FRAMES:
-                        if frame==tf or (frame not in requested and frame not in ("H1","H4")):continue
-                        raw=mt5.copy_rates_from_pos(symbol,getattr(mt5,"TIMEFRAME_"+frame),1,180)
-                        if raw is not None:
-                            higher[frame]=[Bar(int(x["time"]),float(x["open"]),float(x["high"]),float(x["low"]),float(x["close"]),float(x["tick_volume"])) for x in raw if int(x["time"])+FRAMES[frame]<=result["time"]]
-                    histories={tf:bars,**higher}
+                    if tick is None or spec is None:raise RuntimeError("MT5 no devolvió la cotización o la ficha del instrumento")
+                    histories={frame:_history.read(mt5,symbol,frame,result["time"]) for frame in FRAMES}
+                    bars=histories[tf]
+                    higher={frame:rows for frame,rows in histories.items() if frame!=tf}
                     result["symbols"][symbol]={"histories":histories,"higher":{f:v for f,v in higher.items() if FRAMES[f]>span},"bars":bars,"frame":tf,"bid":tick.bid,"ask":tick.ask,"tick_time":tick.time,
                         "volume_min":spec.volume_min,"volume_step":spec.volume_step,"volume_max":spec.volume_max,
-                        "point":spec.point,"tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"swap_mode":getattr(spec,"swap_mode",None),"swap_long":getattr(spec,"swap_long",None),"swap_short":getattr(spec,"swap_short",None),"swap_rollover3days":getattr(spec,"swap_rollover3days",None),"trade_mode":getattr(spec,"trade_mode",None),"source":"MT5"}
+                        "digits":getattr(spec,"digits",2),"point":spec.point,"tick_size":spec.trade_tick_size,"tick_value":spec.trade_tick_value,"swap_mode":getattr(spec,"swap_mode",None),"swap_long":getattr(spec,"swap_long",None),"swap_short":getattr(spec,"swap_short",None),"swap_rollover3days":getattr(spec,"swap_rollover3days",None),"trade_mode":getattr(spec,"trade_mode",None),"source":"MT5","history_status":{f:len(rows) for f,rows in histories.items()}}
                 except Exception as e:
                     result["symbols"][symbol]={"error":str(e)}
             return result
@@ -113,3 +111,4 @@ def daily_closes(expected):
                 out[symbol]={datetime.fromtimestamp(int(r["time"]),timezone.utc).date().isoformat():float(r["close"]) for r in raw}
             return out
         finally:mt5.shutdown()
+

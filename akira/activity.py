@@ -19,6 +19,8 @@ def format_event(row):
     prefix=" · ".join(str(row[k]) for k in ("symbol","frame") if row.get(k))
     stage=row.get("stage")
     text={
+        "START":"AKIRA iniciada. Esperando la primera lectura de MT5.",
+        "READ":"Lectura de MT5 · "+str(row.get("message","")),
         "CYCLE_START":"Iniciando ciclo de análisis",
         "FRAME_START":"Analizando velas cerradas",
         "FRAME_RESULT":explain(row),
@@ -30,6 +32,7 @@ def format_event(row):
         "GATEWAY_RESULT":explain(row),
         "SKIP":explain(row),
         "CYCLE_END":"Ciclo finalizado",
+        "REVIEW":"Revisión de solo lectura · "+str(row.get("message","")),
         "SOURCE":"Fuente "+str(row.get("source",""))+" · "+str(row.get("status",""))+(" · consulta en curso" if row.get("fetching") else ""),
     }.get(stage,str(stage))
     if "count" in row:text+=" · "+str(row["count"])+" candidatas"
@@ -39,3 +42,4 @@ def format_event(row):
         for i,c in enumerate(row.get("candidates",[]),1):
             text+=f"\n  {i}. {c['frame']} {'BUY' if c['side']==1 else 'SELL'} {c['kind']} | entrada {c['entry']:.2f} | SL {c['stop']:.2f} | TP {c['target']:.2f} | puntuación {c['score']}"
     return (prefix+" · " if prefix and stage not in ("FRAME_RESULT","AI_RESULT","GATEWAY_RESULT","SKIP") else "")+text
+

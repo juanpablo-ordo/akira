@@ -1,0 +1,9 @@
+AKIRA instala la aplicacion y prepara automaticamente Gemma, Qwen y el reconocimiento local de voz.
+
+La primera instalacion necesita Internet para descargar aproximadamente 4.4 GB de modelos desde sus fuentes publicas. Cada archivo se comprueba mediante SHA256 antes de instalarse. Reserva al menos 10 GB libres para la instalacion y sus archivos temporales.
+
+Conserva la conexion hasta terminar. Si la descarga falla, vuelve a ejecutar este instalador. Las actualizaciones y reparaciones reutilizan los modelos instalados cuando su hash coincide, sin descargarlos de nuevo.
+
+No necesitas administrar archivos BIN ni instalar bibliotecas manualmente. Tras instalar los modelos, el chat y el reconocimiento local funcionan sin enviar el contenido al exterior. Las fuentes de mercado, MT5 y las integraciones externas necesitan sus propias conexiones. Azure Speech es opcional y requiere configuracion explicita.
+
+Esta candidata sigue en verificacion. No hay garantia de ausencia absoluta de errores ni de beneficios financieros.

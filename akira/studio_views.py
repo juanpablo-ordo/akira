@@ -35,7 +35,7 @@ def event_category(row):
     return "Análisis"
 class Sparkline(QWidget):
     def __init__(self):
-        super().__init__();self.bars=[];self.colors={"accent":"#23ddf4","green":"#44e5b5","red":"#ff6d89","bg":"#031326"};self.setMinimumHeight(58);self.setMaximumHeight(92)
+        super().__init__();self.asset="";self.bars=[];self.colors={"accent":"#23ddf4","green":"#44e5b5","red":"#ff6d89","bg":"#031326"};self.setMinimumHeight(58);self.setMaximumHeight(92)
     def set_palette(self,c):self.colors=dict(c);self.update()
     def set_data(self,bars,frame,mode):self.bars=list(bars[-90:]);self.update()
     def paintEvent(self,e):
@@ -47,4 +47,6 @@ class Sparkline(QWidget):
             x=6+w*i/(len(values)-1);y=7+h*(1-(v-lo)/span)
             if i==0:path.moveTo(x,y)
             else:path.lineTo(x,y)
-        p.setPen(QPen(QColor(self.colors["green"] if values[-1]>=values[0] else self.colors["red"]),2));p.drawPath(path)
+        color=self.colors.get("secondary",self.colors["accent"]) if self.asset=="XAUUSDm" else self.colors["green"]
+        p.setPen(QPen(QColor(color),2));p.drawPath(path)
+

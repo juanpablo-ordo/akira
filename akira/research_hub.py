@@ -151,8 +151,8 @@ SPECS=[
  ("Fed",BOTH,300,1800,lambda:rss("https://www.federalreserve.gov/feeds/press_all.xml","Federal Reserve")),
  ("BLS",BOTH,300,1800,lambda:rss("https://www.bls.gov/feed/bls_latest.rss","BLS")),
  ("BLS calendar",BOTH,1800,7200,bls_calendar),
- ("News BTC",("BTCUSDm",),600,1800,lambda:gdelt('(bitcoin OR "crypto market")')),
- ("News XAU",("XAUUSDm",),600,1800,lambda:gdelt('("gold price" OR "gold futures" OR "gold bullion")')),
+ ("News BTC",("BTCUSDm",),600,1800,lambda:__import__('akira.current_news',fromlist=['public_news']).public_news('bitcoin')),
+ ("News XAU",("XAUUSDm",),600,1800,lambda:__import__('akira.current_news',fromlist=['public_news']).public_news('"gold price"')),
  ("OKX open interest",("BTCUSDm",),90,300,okx_oi),
  ("OKX funding",("BTCUSDm",),120,600,okx_funding),
  ("OKX premium",("BTCUSDm",),90,300,okx_premium),
@@ -188,6 +188,12 @@ class ResearchHub:
                     continue
                 if (force or now>=self.next.get(name,0)) and len(self.pending)<4:
                     self.pending[name]=self.pool.submit(lambda task=fn:(time.time(),task()))
+    def clear_cache(self):
+        with self.lock:
+            self.rows.clear()
+            self.next.clear()
+            # Running requests keep their original ownership and time limits.
+
     def snapshot(self,symbol=None):
         with self.lock:
             now=time.time();out={}
@@ -228,3 +234,4 @@ def event_guard(symbol,evidence,now):
             if t is not None and 0<=now-t<=900 and any(k in item.get("title","").casefold() for k in terms):
                 return {"code":"RECENT_OFFICIAL_MACRO_RELEASE","source":name,"title":item["title"],"published":t}
     return None
+

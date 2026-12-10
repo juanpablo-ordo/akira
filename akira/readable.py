@@ -37,8 +37,32 @@ def readable(obj,max_lines=650):
     walk(obj)
     if len(lines)>=max_lines:lines.append("Vista resumida. El registro conserva el detalle técnico.")
     return "\n".join(lines)
+def assistant_activity(jobs, voice_state, ready, running, recovery_blocked):
+    """One observable operation for the home panel. An idle model is never called loading."""
+    if "call" in jobs:
+        return {"Escuchando":"Escuchando tu voz…", "Pensando":"Preparando la respuesta…",
+                "Hablando":"Hablando…", "Error":"Revisa el audio en IA y voz"}.get(voice_state, "Llamada en curso")
+    if "chat" in jobs:
+        return "Preparando la respuesta…"
+    if "voice" in jobs:
+        return "Audio en curso…"
+    if any(key.startswith("auto-") or key in ("idea-review", "market-preview") for key in jobs):
+        return "Analizando mercados…"
+    if "MT5" in jobs:
+        return "Leyendo datos de MT5…"
+    if recovery_blocked:
+        return "Revisar motor en IA y voz"
+    if ready and running:
+        return "Lista para conversar"
+    if running or any(key in jobs for key in ("model-selection", "runtime-start", "runtime-repair")):
+        return "Iniciando el modelo…"
+    return "Iniciar IA en IA y voz"
+
+
 def friendly_error(task,error):
     s=str(error).casefold()
+    if task=='chat' and getattr(error,'code','') in ('CONTEXT_TOO_SMALL','CONTEXT_CHECK_FAILED','QUEUE_FULL','QUEUE_TIMEOUT','MODEL_CHANGED','GENERATION_TIMEOUT','EMPTY_RESPONSE'):
+        return str(error)
     if task=="MT5":
         if any(x in s for x in ("numpy","multiarray","dll load")):return "No se pudo cargar el conector MT5. Reinstala el paquete corregido; revisa Registros."
         if "sin cuenta" in s:return "Abre MetaTrader 5 e inicia sesión en una cuenta real o demo. AKIRA volverá a intentar conectarse."
@@ -48,6 +72,7 @@ def friendly_error(task,error):
         if any(x in s for x in ("recognizer","reconocedor","recognition")):return "Windows no tiene un reconocedor compatible. Instala el paquete de voz del idioma o elige otro idioma."
         if any(x in s for x in ("micro","audio","device")):return "Comprueba micrófono, altavoces y permisos de Windows."
         if any(x in s for x in ("model","modelo","127.0.0.1","ia")):return "El modelo local no respondió. Comprueba IA y voz o repara el motor."
-        return "No se pudo completar la llamada. Prueba los dispositivos y consulta Registros."
+        return "La llamada se interrumpió. "+str(error).strip()[:180]
     if task in ("chat","runtime-start","runtime-repair","model-selection"):return "El modelo local no está listo o no respondió. Comprueba IA y voz; puedes reparar el motor."
     return "No se pudo completar la solicitud. Consulta Registros para ver el motivo técnico."
+

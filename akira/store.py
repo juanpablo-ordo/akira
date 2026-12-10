@@ -31,6 +31,13 @@ class Store:
     def event(self,kind,payload):
         with self.lock, closing(sqlite3.connect(self.db)) as c, c:
             c.execute("INSERT INTO events(stamp,kind,payload) VALUES(?,?,?)",(time.time(),kind,json.dumps(payload,ensure_ascii=False,allow_nan=False)))
+    def record_batch(self, entries):
+        """One transaction for the terminal events produced together by a cycle."""
+        with self.lock, closing(sqlite3.connect(self.db)) as c, c:
+            c.executemany("INSERT INTO events(stamp,kind,payload) VALUES(?,?,?)",
+                          [(stamp,kind,json.dumps(payload,ensure_ascii=False,allow_nan=False))
+                           for stamp,kind,payload in entries])
+
     def history(self, limit=500):
         with self.lock,closing(sqlite3.connect(self.db)) as c, c:
             rows=c.execute("SELECT stamp,kind,payload FROM events ORDER BY id DESC LIMIT ?",(max(1,min(limit,10000)),)).fetchall()
@@ -41,3 +48,4 @@ class Store:
         with self.lock,closing(sqlite3.connect(self.db)) as c,c:
             rows=c.execute("SELECT stamp,kind,payload FROM events WHERE kind IN ("+",".join("?" for _ in kinds)+") ORDER BY id",tuple(kinds)).fetchall()
         return [{"time":t,"kind":k,"payload":json.loads(p)} for t,k,p in rows]
+

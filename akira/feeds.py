@@ -37,8 +37,12 @@ class Liquidations:
         self.status="No conectado"; self.thread=None
     def start(self):
         if self.thread and self.thread.is_alive(): return
-        self.stop_event.clear(); self.thread=threading.Thread(target=self.run,daemon=True); self.thread.start()
+        self.stop_event.clear()
+        with self.lock: self.status="Conectando…"
+        self.thread=threading.Thread(target=self.run,daemon=True); self.thread.start()
     def stop(self): self.stop_event.set()
+    def connection_status(self):
+        with self.lock: return self.status if not self.stop_event.is_set() else "Detenido"
     def snapshot(self):
         with self.lock: return self.status,list(self.rows)
     def run(self):
@@ -77,3 +81,4 @@ def news():
     with urlopen(Request(url,headers={"User-Agent":"AKIRA/0.5.2"}),timeout=6) as r:
         root=ElementTree.fromstring(r.read(2_000_000))
     return [{"title":i.findtext("title",""),"published":i.findtext("pubDate",""),"link":i.findtext("link",""),"source":"Federal Reserve"} for i in root.findall(".//item")[:12]]
+

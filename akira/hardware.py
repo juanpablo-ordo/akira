@@ -1,5 +1,6 @@
 """Conservative automatic hardware recommendations. No GPU capacity guessed."""
-import os,subprocess,ctypes
+import os,subprocess,ctypes,sys
+from pathlib import Path
 def detect():
     ram=None;available=None;gpu=None
     if os.name=="nt":
@@ -24,6 +25,10 @@ def detect():
 
 def select_model(hardware,gemma_present):
     available=hardware.get("available_ram_gib")
+    offline=bool(getattr(sys,'frozen',False) and not (Path(sys.executable).parent/'components'/'qwen2.5-1.5b-instruct-q4_k_m.gguf').is_file())
+    if offline and gemma_present:
+        if available is None or available<4:raise RuntimeError('Gemma incluida requiere al menos 4 GB de RAM disponibles. Cierra aplicaciones antes de iniciar la IA.')
+        return {"model":"gemma","threads":hardware["suggested_threads"],"context":2048 if available>=8 else 1024,"slots":1,"layers":hardware.get("suggested_gpu_layers",0) if available>=8 else 0,"reason":"Gemma incluida en instalador offline; Qwen no instalado"}
     gpu=hardware.get("nvidia") or {};free=gpu.get("free_mib",0)
     # Conservative sizing, not a measured throughput comparison.
     strong=bool(gemma_present and available is not None and available>=8 and hardware["logical_cpu"]>=4)
@@ -50,3 +55,4 @@ def telemetry():
     result["cpu_temperature_c"]=None
     result["note"]="NVIDIA telemetry when exposed by driver; CPU temperature not available from this adapter"
     return result
+

@@ -7,8 +7,10 @@ from .broker import _LOCK
 from .account_policy import mode
 from .order_journal import audit
 from .adaptive import train as fit_predictor
+from .connectivity import initialize
 
 def metrics(rows):
+    if any(type(x.get("net_r")) not in (int,float) or not isfinite(x["net_r"]) or type(x.get("net")) not in (int,float) or not isfinite(x["net"]) for x in rows):raise ValueError("Resultados históricos inválidos")
     r=[x["net_r"] for x in rows];n=len(r)
     if not n:return {"n":0,"status":"NO_SAMPLE"}
     mu=mean(r);sd=stdev(r) if n>1 else None
@@ -33,6 +35,8 @@ def attribute(intents,results,deals,live_ids,entry_in,entry_out,trade_types,magi
         candidates={d.position_id for ds in by_pos.values() for d in ds if d.entry==entry_in and d.magic==magic and d.symbol==rec["symbol"] and ((order and d.order==order) or (result.get("deal") and d.ticket==result["deal"]))}
         if len(candidates)!=1:excluded[ident]="ENTRY_NOT_UNIQUE";continue
         pos=next(iter(candidates));ds=sorted(by_pos[pos],key=lambda d:(d.time,d.ticket))
+        if any(not all(type(getattr(d,k)) in (int,float) and isfinite(getattr(d,k)) for k in ("volume","price","time")) or d.volume<=0 or d.price<=0 for d in ds):
+            excluded[ident]="INVALID_DEAL";continue
         if pos in live_ids:excluded[ident]="OPEN";continue
         ins=[d for d in ds if d.entry==entry_in];outs=[d for d in ds if d.entry in entry_out]
         if len(ins)+len(outs)!=len(ds) or any(d.order!=order for d in ins) or not ins or not outs or any(d.symbol!=rec["symbol"] for d in ds):
@@ -40,7 +44,7 @@ def attribute(intents,results,deals,live_ids,entry_in,entry_out,trade_types,magi
         if abs(sum(d.volume for d in ins)-sum(d.volume for d in outs))>1e-7:
             excluded[ident]="INCOMPLETE_VOLUME";continue
         risk=result.get("risk",{}).get("risk")
-        if not isinstance(risk,(float,int)) or not isfinite(risk) or risk<=0:
+        if type(risk) not in (float,int) or not isfinite(risk) or risk<=0:
             excluded[ident]="ORIGINAL_RISK_UNKNOWN";continue
         fields={k:sum(float(getattr(d,k)) for d in ds) for k in ("profit","commission","swap","fee")}
         net=sum(fields.values())
@@ -57,7 +61,7 @@ def learn(store,expected,days=90):
     import MetaTrader5 as m
     if days not in (30,90,180):raise ValueError("Periodo inválido")
     with _LOCK:
-        if not m.initialize(timeout=4000):raise RuntimeError("MT5 desconectado")
+        if not initialize(m):raise RuntimeError("MT5 desconectado")
         try:
             a=m.account_info()
             if not a or (a.login,a.server,mode(m,a))!=tuple(expected):raise RuntimeError("Cuenta cambió")
@@ -69,6 +73,8 @@ def learn(store,expected,days=90):
             ds=m.history_deals_get(start,end);positions=m.positions_get()
             if ds is None or positions is None:raise RuntimeError("Historial MT5 incompleto")
             live_ids={getattr(p,"identifier",p.ticket) for p in positions}
+            current=m.account_info()
+            if not current or (current.login,current.server,mode(m,current),current.currency)!=(a.login,a.server,mode(m,a),a.currency):raise RuntimeError("Cuenta cambió durante el aprendizaje")
         finally:m.shutdown()
     rows,excluded=attribute(intents,results,ds,live_ids,m.DEAL_ENTRY_IN,(m.DEAL_ENTRY_OUT,m.DEAL_ENTRY_OUT_BY),(m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL),502026)
     groups={}
@@ -95,3 +101,4 @@ def experience_for(report,symbol,frame,kind,strategy):
             return {k:row.get(k) for k in ("n","expectancy_r","net_r","mean_interval_approx")}
         return {"status":"OBSERVED" if g["sample_sufficient"] else "INSUFFICIENT_SAMPLE","train":short(g["train"]),"holdout":short(g["holdout"]),"consistent_negative":g["consistent_negative"],"note":"Historical descriptive evidence, not a probability or guarantee"}
     return {"status":"NO_MATCHING_HISTORY"}
+
