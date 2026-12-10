@@ -49,7 +49,7 @@ def reconcile(m,store,account,magic):
         ticket=x["ticket"];kind=x["operation"]
         if kind=="cancel":
             done=not any(o.ticket==ticket for o in orders) and any(o.ticket==ticket and getattr(o,"state",None) in {getattr(m,"ORDER_STATE_CANCELED",-12),getattr(m,"ORDER_STATE_EXPIRED",-13),getattr(m,"ORDER_STATE_FILLED",-14)} for o in history)
-        elif kind=="partial":
+        elif kind in ("partial","close"):
             matching=[d for d in deals if getattr(d,"position_id",None)==x["position_id"] and getattr(d,"comment",None)==x["comment"] and getattr(d,"magic",None)==magic and getattr(d,"entry",None)==getattr(m,"DEAL_ENTRY_OUT",-1)]
             done=bool(matching and 0<sum(d.volume for d in matching)<=x["volume"]+1e-7)
         else:
@@ -67,3 +67,4 @@ def begin_mutation(store,account,ticket,operation,**fields):
     return ident
 def finish_mutation(store,account,ident,resolved,code):
     store.event("mutation_result",{"id":ident,"account":list(account),"resolved":bool(resolved),"code":code})
+

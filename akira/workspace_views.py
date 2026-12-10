@@ -1,7 +1,7 @@
 """Operator shortcuts, live terminal, and source cache controls for Studio."""
 import time
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QLabel, QPushButton, QTabWidget,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QTabWidget,
                                QVBoxLayout, QWidget)
 from .studio import card
 

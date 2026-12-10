@@ -3,7 +3,7 @@ import math
 import sys
 from pathlib import Path
 from PySide6.QtCore import Qt,QSize,QTimer,QPointF
-from PySide6.QtGui import QPainter,QPen,QColor,QPainterPath
+from PySide6.QtGui import QPainter,QPen,QColor,QPainterPath,QPixmap
 from PySide6.QtWidgets import QLabel,QHBoxLayout,QVBoxLayout,QWidget,QPushButton,QSizePolicy,QGridLayout,QStyledItemDelegate,QStyleOptionViewItem,QHeaderView
 from .studio_icons import icon
 
@@ -23,7 +23,7 @@ class VoiceWave(QWidget):
         level=self.brain.level if active else 0.
         for i in range(39):
             x=self.width()*(i+1)/40;envelope=math.sin(math.pi*(i+1)/40)**2
-            height=2+envelope*(3+level*34)*(0.4+0.6*abs(math.sin(i*1.8+self.brain.motion.phase*4)))
+            height=2+envelope*((4 if active else 14)+level*34)*(0.4+0.6*abs(math.sin(i*1.8+self.brain.motion.phase*4)))
             p.drawLine(QPointF(x,24-height/2),QPointF(x,24+height/2))
 
 
@@ -69,8 +69,10 @@ def apply_reference_layout(window):
     row=QHBoxLayout();row.setSpacing(8);box.addLayout(row,1)
     brain.setMinimumHeight(200);brain.setMinimumWidth(0);row.addWidget(brain,8)
     identity=QVBoxLayout();identity.setSpacing(4);row.addLayout(identity,4);identity.addStretch()
-    name=QLabel('AKIRA');name.setObjectName('heroName');identity.addWidget(name)
-    caption=QLabel('AI  TRADING  ENGINE');caption.setObjectName('heroCaption');identity.addWidget(caption)
+    name=QLabel();name.setAccessibleName('AKIRA AI Trading Engine')
+    mark=QPixmap(str(Path(__file__).parent/'assets'/'studio'/'wordmark.png'))
+    name.setPixmap(mark.scaledToWidth(155,Qt.TransformationMode.SmoothTransformation))
+    name.setAlignment(Qt.AlignmentFlag.AlignCenter);identity.addWidget(name)
     identity.addWidget(VoiceWave(brain));window.home_summary.setProperty('statusChip',True)
     identity.addWidget(window.home_summary);identity.addStretch()
     hero.setProperty('hero',True)

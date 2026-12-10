@@ -224,7 +224,13 @@ def install_pages(w):
         if name=='Órdenes':
             cancel=next((b for b in account_buttons if b.text().startswith('Retirar pendiente')),None)
             if cancel:box.addWidget(cancel)
-        else:box.addWidget(button('Gestión de riesgo y runners',lambda:w.navigate('Ajustes'),'Patrimonio'))
+        else:
+            from PySide6.QtWidgets import QAbstractItemView
+            widget.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+            action_row(box,[button('Cerrar seleccionadas',lambda:w.close_positions(False),'Detener'),
+                            button('Cerrar todas de AKIRA',lambda:w.close_positions(True),'Detener'),
+                            button('Gestión de riesgo y runners',lambda:w.open_risk(),'Patrimonio')])
         tabs.addTab(page,name)
     history_page=QWidget();box=QVBoxLayout(history_page);c.deal_history=table(['Fecha UTC','Símbolo','Volumen','Neto confirmado']);box.addWidget(c.deal_history,1);box.addWidget(button('Consultar historial MT5',w.fetch_financial,'Informes'));tabs.addTab(history_page,'Historial')
     strategies=QWidget();box=QVBoxLayout(strategies);box.addWidget(QLabel('Estrategias y ejecución independientes para Bitcoin y oro'))

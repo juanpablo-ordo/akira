@@ -243,7 +243,7 @@ class Window(QMainWindow):
         for symbol in SYMBOLS:
             w,box=card();r.addWidget(w,1);heading=QHBoxLayout();box.addLayout(heading);symbol_icon=QLabel();symbol_icon.setPixmap(navigation_icon(symbol,"#f7931a" if symbol=="BTCUSDm" else "#ffd34f").pixmap(30,30));heading.addWidget(symbol_icon);symbol_name=QLabel(symbol+" · MT5");symbol_name.setProperty("sectionTitle",True);heading.addWidget(symbol_name,1)
             price_row=QHBoxLayout();box.addLayout(price_row);value=QLabel("Sin cotización");value.setProperty("metric",True);value.setWordWrap(True);price_row.addWidget(value,1);self.home_prices[symbol]=value
-            chart=Sparkline();price_row.addWidget(chart,2);self.home_charts[symbol]=chart
+            chart=Sparkline();chart.asset=symbol;price_row.addWidget(chart,2);self.home_charts[symbol]=chart
         self.home_markets=QPlainTextEdit();self.home_markets.setReadOnly(True);self.home_markets.setMaximumHeight(100);self.home_markets.hide()
         self.tabs.addTab(scroll_page(a),"Inicio")
         self.analysis=QPlainTextEdit();self.analysis.setReadOnly(True)
@@ -580,7 +580,7 @@ class Window(QMainWindow):
         except OSError:self.status.setText("No se pudo abrir el terminal. Selecciona su ejecutable nuevamente.")
     def uninstall(self):
         if not getattr(sys,"frozen",False):self.status.setText("Desinstalación disponible en la aplicación instalada.");return
-        if self.demo.armed or self.demo.uncertain or any(k.startswith("auto-") or k in ("protection","demo-order","demo-arm","demo-disarm","cancel-owned") for k in self.jobs):self.status.setText("Desautoriza MT5 y resuelve las solicitudes en curso antes de desinstalar.");return
+        if self.demo.armed or self.demo.uncertain or any(k.startswith("auto-") or k in ("protection","demo-order","demo-arm","demo-disarm","cancel-owned","position-close") for k in self.jobs):self.status.setText("Desautoriza MT5 y resuelve las solicitudes en curso antes de desinstalar.");return
         root=Path(sys.executable).resolve().parent;candidates=sorted(root.glob("unins*.exe"))
         if len(candidates)!=1:self.status.setText("Abre Aplicaciones instaladas de Windows y selecciona AKIRA.");return
         if QMessageBox.question(self,"Desinstalar AKIRA","¿Cerrar AKIRA y abrir su desinstalador? Las operaciones del bróker no se cierran. El desinstalador preguntará si deseas borrar chats, ajustes y modelos descargados.")!=QMessageBox.StandardButton.Yes:return
@@ -813,7 +813,7 @@ class Window(QMainWindow):
         self.options={**self.options,"hide_amounts":self.hide_amounts.isChecked(),"voice_language":self.lang.currentText(),"mic_id":self.mic_id.text(),"speaker_id":self.speaker_id.text(),"fps":int(self.fps.currentText()),"theme":self.theme_choice.currentText(),"privacy":self.privacy.isChecked(),"recall":self.recall_switch.isChecked(),"region":self.region.text()[:80],"timezone":self.time_zone.currentText(),"model":self.model.text(),"commission":self.demo_commission.value(),"slip":self.demo_slip.value(),"background":self.background.isChecked(),"brain_colors":dict(self.brain.colors),"personality":self.personality.currentText(),"experience_filter":self.experience_filter.isChecked(),"preload":self.preload.isChecked(),"model_preference":self.model_preference.currentText(),"gpu_layers":int(self.gpu_layers.value()),"parallel_slots":int(self.parallel_slots.currentText()),"context_size":int(self.context_size.currentText()),"cpu_threads":int(self.cpu_threads.value())};self.store.save(self.core,self.options)
     def submit(self,key,fn,done):
         if key not in self.jobs:
-            pool=self.protect_pool if key=="protection" else self.trade_pool if key in ("MT5","demo-arm","demo-disarm","cancel-owned","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
+            pool=self.protect_pool if key=="protection" else self.trade_pool if key in ("MT5","demo-arm","demo-disarm","cancel-owned","position-close","financial") else self.auto_pool if key.startswith("auto-") else self.ai_pool if key in ("demo-order","chat","call","idea-review") else self.pool
             self.jobs[key]=(pool.submit(fn),done)
     def poll(self):
         if self.pending_chat:
@@ -969,10 +969,37 @@ class Window(QMainWindow):
             choices,diagnostic=([],{"code":"PAUSED"}) if self.core.snapshot()["paused"] else multi_ranked(s,p,rev,self.snapshot.get("symbols",{}).get(s,{}),now)
             prop=choices[0].proposal if choices else None
             if hasattr(self,'reference_controller'):self.reference_controller.market(data,ind,diagnostic)
-            self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","balance":self.snapshot.get("balance"),"equity":self.snapshot.get("equity"),"bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"calidad_heuristica":[{"propuesta":vars(x.proposal),"puntuacion":x.score,"evidencia":x.evidence} for x in choices],"diagnostico":diagnostic,"estado":"Puntuación heurística, no probabilidad; sin aprobación ni envío"}))
+            self.analysis.setPlainText(dump({"instrumento":s,"fuente":"MT5","bid":data["bid"],"ask":data["ask"],"indicadores":ind,"hipotesis":vars(prop) if prop else None,"calidad_heuristica":[{"propuesta":vars(x.proposal),"puntuacion":x.score,"evidencia":x.evidence} for x in choices],"diagnostico":diagnostic,"estado":"Puntuación heurística, no probabilidad; sin aprobación ni envío"}))
         except Exception as e:
             self.analysis.setPlainText(str(e))
             if hasattr(self,'reference_controller'):self.reference_controller.market_clear(str(e))
+    def close_positions(self,all_owned):
+        from akira.manual_close import close_confirmed
+        from akira.demo import MAGIC
+        if "position-close" in self.jobs:return
+        if not self.demo.armed or self.demo.uncertain:
+            self.status.setText("Autoriza la cuenta detectada en Motor y ejecución antes de cerrar posiciones.")
+            return
+        selected={self.position_table.item(index.row(),1).data(Qt.ItemDataRole.UserRole)
+                  for index in self.position_table.selectionModel().selectedRows()
+                  if self.position_table.item(index.row(),1) is not None}
+        rows={row["ticket"]:dict(row) for row in self.snapshot.get("positions",[])
+              if row.get("magic")==MAGIC and row["symbol"] in SYMBOLS and (all_owned or row["ticket"] in selected)}
+        if not rows:
+            self.status.setText("No hay posiciones de AKIRA en la selección.")
+            return
+        identity=tuple(self.snapshot.get("account_id",()))
+        if identity!=(*self.demo.armed,self.demo.armed_mode):return
+        permit=self.demo.authorization
+        details="\n".join(f"{v['symbol']} · {v['volume']} lotes" for v in rows.values())
+        if QMessageBox.question(self,"Cerrar posiciones · "+self.demo.armed_mode,
+                f"¿Enviar al bróker el cierre de {len(rows)} posiciones en la cuenta {self.demo.armed_mode}?\n"+details,
+                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
+        def done(messages):
+            self.refresh()
+            QMessageBox.information(self,"Resultado de los cierres","\n".join(messages) or "Solicitud cancelada.")
+        self.submit("position-close",lambda:close_confirmed(self.demo,identity,rows,permit),done)
+
     def toggle_auto(self,enabled):
         if not enabled:self.auto.stop();return
         if not self.demo.armed:

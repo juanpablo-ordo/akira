@@ -26,8 +26,12 @@ def check(window_class,app):
             w.prompt.setText('¿Cuál era mi color? Responde con el color que te dije, sin inventar otro.');w.ask()
             second=wait_turn(4);assert 'azul' in normalized(second),second
             result['memory_reply']=second[:250]
+            w.prompt.setText('¿Cuál es la capital de Japón? Responde sólo con el nombre de la ciudad.');w.ask()
+            general=wait_turn(6)
+            assert any(word in normalized(general) for word in ('tokio','tokyo')),general
+            result['general_reply']=general[:180]
             w.internet_assistant.setChecked(True);w.prompt.setText('Consulta las noticias de Bitcoin de hoy. Distingue titulares y datos confirmados.');w.ask()
-            third=wait_turn(6)
+            third=wait_turn(8)
             assert 'Fuentes consultadas:' in third or 'sin resultados verificables' in third,third
             result['internet_status']='CURRENT_HEADLINES' if 'Fuentes consultadas:' in third else 'DEGRADED_EXPLICIT'
             result['internet_reply']=third[-900:]
