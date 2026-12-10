@@ -30,8 +30,8 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: requirements.txt
-      - name: Calendar timezone data
-        run: python -m pip install tzdata==2025.2
+      - name: Install pinned dependencies for calendar and PCM tests
+        run: python -m pip install --constraint requirements.txt tzdata numpy
       - name: Core syntax and unit tests
         run: |
           python -m compileall -q akira app.py tests
