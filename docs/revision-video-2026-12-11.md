@@ -29,6 +29,12 @@ La prueba local ampliada completó veinte turnos consecutivos con el modelo real
 
 La ejecución Windows `48793725086` aprobó 1,905 pruebas y se detuvo en una prueba de presupuesto temporal. La prueba llamaba directamente a una función interna dos veces, reutilizando el plazo del primer turno y comparándolo con un plazo nuevo de 150 segundos. Se aislaron los turnos y se controlaron los dos relojes de la prueba. Ahora comprueba exactamente 150 segundos y 146.375 segundos después de un avance simulado de 3.625 segundos, en ambos perfiles. No se cambió el presupuesto ni el código de producción, ni se eliminaron comprobaciones de compilación.
 
+La ejecución Windows `48797350427` aprobó 1,905 pruebas y 280 subcasos, lectura pública desde fuente y ejecutable, recuperación, veinte turnos reales, revisión exacta de órdenes, llamada automatizada y perfiles de recursos. En los veinte turnos Windows, la memoria máxima fue 3,682.7 MiB, interfaz p95 30.0 ms y motor simulado p95 25.8 ms. La instalación limpia se detuvo después en la medida de bienvenida compacta: el mismo ejecutable había aprobado esa medida antes de instalarse.
+
+Se complementa la espera fija del verificador con una espera acotada hasta que los controles estén mapeados, legibles, dentro de los mismos límites y con geometría estable. No se cambian las condiciones de aceptación ni los controles de producción. Una regresión comprueba un mapeo retrasado y rechaza un recorte persistente; el informe conserva los estados de mapeo y el diagnóstico de la interfaz instalada.
+
+La comprobación rápida Windows `48813516788`, revisión `30c503c`, aprobó las escalas 1.0, 1.5 y 2.0 desde carpetas nuevas, 15 pruebas y 5 subcasos, la construcción del ejecutable y tres comprobaciones desde una copia instalada con perfiles nuevos. No descarga modelos ni envía órdenes. Esa comprobación permite detectar problemas de dibujo antes de repetir las fases largas. La compilación completa del instalador todavía debe comprobar la revisión que incorpora este cambio.
+
 ## Límites de la verificación
 
 No se ha conectado este entorno a Exness demo ni a la cuenta del usuario. No se ha comprobado su micrófono, salida física, credencial Azure, comparación visual completa de cada ajuste, canal de actualización firmado o rentabilidad fuera de muestra. El nuevo código no demuestra mejoras de beneficios. Las pruebas con bróker y audio simulados deben distinguirse de una sesión real.
