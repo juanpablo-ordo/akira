@@ -8,6 +8,8 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'CERRAR SELECCIONADA':'CLOSE SELECTED POSITION',
+    'CERRAR TODAS LAS DE AKIRA':'CLOSE ALL AKIRA POSITIONS',
     'AVATAR PROCEDURAL':'PROCEDURAL AVATAR',
     'Forma del avatar':'Avatar shape',
     'Fluidez del avatar (FPS)':'Avatar frame rate (FPS)',
