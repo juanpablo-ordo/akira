@@ -25,6 +25,10 @@ La ejecución Windows `48786079625` aprobó 1,903 pruebas y 278 subcasos, y se d
 
 La repetición local en Linux con el mismo GGUF verificado aprobó los ocho casos de recuperación, conversación y lectura de subtítulos. El modelo devolvió el dato presente en la fuente. Con dos CPU disponibles, el consumo máximo conjunto fue 3,702.7 MiB, la demora p95 de interfaz 6.65 ms y el ciclo p95 del motor simulado 19.3 ms. Son medidas del entorno de prueba, con bróker simulado y transcripción sintética; no son mediciones del equipo del usuario ni de Exness.
 
+La prueba local ampliada completó veinte turnos consecutivos con el modelo real, sin reiniciarlo entre respuestas: 3,700.4 MiB máximos, interfaz p95 6.78 ms y motor simulado p95 16.5 ms. La revisión neuronal de dos órdenes sintéticas devolvió dictámenes REJECT vinculados a sus datos exactos, sin solicitudes al bróker. Estos resultados verifican la ruta neuronal y la simultaneidad, no la calidad de una estrategia ni su rentabilidad.
+
+La ejecución Windows `48793725086` aprobó 1,905 pruebas y se detuvo en una prueba de presupuesto temporal. La prueba llamaba directamente a una función interna dos veces, reutilizando el plazo del primer turno y comparándolo con un plazo nuevo de 150 segundos. Se aislaron los turnos y se controlaron los dos relojes de la prueba. Ahora comprueba exactamente 150 segundos y 146.375 segundos después de un avance simulado de 3.625 segundos, en ambos perfiles. No se cambió el presupuesto ni el código de producción, ni se eliminaron comprobaciones de compilación.
+
 ## Límites de la verificación
 
 No se ha conectado este entorno a Exness demo ni a la cuenta del usuario. No se ha comprobado su micrófono, salida física, credencial Azure, comparación visual completa de cada ajuste, canal de actualización firmado o rentabilidad fuera de muestra. El nuevo código no demuestra mejoras de beneficios. Las pruebas con bróker y audio simulados deben distinguirse de una sesión real.
