@@ -21,6 +21,10 @@ La compilación anterior `48740340425` falló al instalar Azure Speech: el SHA-2
 
 Las regresiones nuevas verifican gráficos simultáneos, igualdad con las fórmulas del motor, marcadores SL/TP, voz neuronal con proveedores simulados, selección de dispositivos y cierre sobre un bróker simulado. Los resultados Windows y el instalador corresponden únicamente a la ejecución de CI del commit que contiene este documento.
 
+La ejecución Windows `48786079625` aprobó 1,903 pruebas y 278 subcasos, y se detuvo después en la lectura de subtítulos con Gemma real. El historial podía agotar el presupuesto antes de incorporar la fuente. Se reserva espacio para la evidencia, se mantienen partes del diálogo reciente y se explica al modelo que puede leer los subtítulos recibidos sin afirmar haber visto fotogramas. La regresión usa documentos y contenidos diferentes del caso que falló; no incorpora una respuesta especial para una pregunta. La siguiente ejecución debe volver a comprobar el modelo real y el instalador. El modelo descargado se conserva en caché solo tras verificar su huella; una restauración sigue pasando por la comprobación de integridad.
+
+La repetición local en Linux con el mismo GGUF verificado aprobó los ocho casos de recuperación, conversación y lectura de subtítulos. El modelo devolvió el dato presente en la fuente. Con dos CPU disponibles, el consumo máximo conjunto fue 3,702.7 MiB, la demora p95 de interfaz 6.65 ms y el ciclo p95 del motor simulado 19.3 ms. Son medidas del entorno de prueba, con bróker simulado y transcripción sintética; no son mediciones del equipo del usuario ni de Exness.
+
 ## Límites de la verificación
 
 No se ha conectado este entorno a Exness demo ni a la cuenta del usuario. No se ha comprobado su micrófono, salida física, credencial Azure, comparación visual completa de cada ajuste, canal de actualización firmado o rentabilidad fuera de muestra. El nuevo código no demuestra mejoras de beneficios. Las pruebas con bróker y audio simulados deben distinguirse de una sesión real.

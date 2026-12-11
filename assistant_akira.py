@@ -1270,6 +1270,10 @@ class AkiraAssistant:
         if grounding:
             sys='CONTRASTE OBLIGATORIO CON LAS FUENTES: '+grounding['instruction']+'\n'+sys
             current=neutral_question(current,grounding)
+        if urls and any(row.get('text') and row.get('read_status') in ('read','transcript','vision_sampled','partial') for row in source_rows):
+            sys=('La aplicación ya leyó contenido textual de la URL y lo incluye en EVIDENCIA. '
+                 'Contesta usando ese texto recibido. Si son subtítulos, puedes leerlos aunque no hayas visto los fotogramas. '
+                 'Indica el alcance del fragmento cuando corresponda. No niegues acceso al texto que está en el contexto.\n'+sys)
         if source_rows and re.search(r'(?i)\bqu[eé]\s+opinas\s+(?:de|sobre)\b',current):
             current=re.sub(r'(?i)\bqu[eé]\s+opinas\s+(?:de|sobre)\b','Analiza',current)
             current+='\nExplica el contenido y evalúa sus aspectos concretos con la evidencia recibida.'

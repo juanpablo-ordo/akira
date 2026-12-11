@@ -17,13 +17,16 @@ class SpeechEngine:
         cfg=sdk.SpeechConfig(subscription=key,region=region);cfg.speech_recognition_language=language
         cfg.speech_synthesis_voice_name=voice if voice in VOICES[language] else VOICES[language][0]
         return sdk,cfg
-    def _begin(self,obj,kind):
+    def _begin(self,obj,kind,cancelled=lambda:False):
         with self.lock:
+            if cancelled():return False
             if self.busy:raise RuntimeError("Audio neuronal ocupado")
             self.busy=True;self.cancel.clear();self.active=(obj,kind)
+            return True
     def _end(self):
         with self.lock:self.active=None;self.busy=False
-    def listen(self,language,on_partial=lambda _:None):
+    def listen(self,language,on_partial=lambda _:None,cancelled=lambda:False):
+        if cancelled():return ""
         sdk,cfg=self._config(language)
         audio=sdk.audio.AudioConfig(device_name=self.input_id) if self.input_id else sdk.audio.AudioConfig(use_default_microphone=True)
         if language=="AUTO":
@@ -43,18 +46,22 @@ class SpeechEngine:
             done.set()
         recog.recognizing.connect(lambda evt:on_partial(evt.result.text[:500]) if not self.cancel.is_set() else None)
         recog.recognized.connect(recognized);recog.canceled.connect(canceled);recog.session_stopped.connect(lambda _:done.set())
-        self._begin(recog,"listen")
+        with self.lock:
+            if not self._begin(recog,"listen",cancelled):return ""
+            try:starting=recog.start_continuous_recognition_async()
+            except Exception:self._end();raise
         try:
-            recog.start_continuous_recognition_async().get()
+            starting.get()
             deadline=time.monotonic()+25
-            while not done.wait(.1) and not self.cancel.is_set() and time.monotonic()<deadline:pass
-            if self.cancel.is_set():return ""
+            while not done.wait(.1) and not self.cancel.is_set() and not cancelled() and time.monotonic()<deadline:pass
+            if self.cancel.is_set() or cancelled():return ""
             if errors:raise RuntimeError(errors[0])
             return " ".join(results)
         finally:
             try:recog.stop_continuous_recognition_async().get()
             finally:self._end()
-    def speak(self,text,language,voice=None,rate=0,volume=100,on_level=lambda _:None):
+    def speak(self,text,language,voice=None,rate=0,volume=100,on_level=lambda _:None,cancelled=lambda:False):
+        if cancelled():return
         import html
         if language=="AUTO":language=self.last_language
         sdk,cfg=self._config(language,voice)
@@ -62,14 +69,17 @@ class SpeechEngine:
         cfg.set_speech_synthesis_output_format(sdk.SpeechSynthesisOutputFormat.Raw24Khz16BitMonoPcm)
         synth=sdk.SpeechSynthesizer(speech_config=cfg,audio_config=audio)
         from .audio_level import rms
-        synth.synthesizing.connect(lambda evt:on_level(rms(evt.result.audio_data)))
+        synth.synthesizing.connect(lambda evt:on_level(rms(evt.result.audio_data)) if not cancelled() else None)
         voice_name=cfg.speech_synthesis_voice_name
         rate=max(-20,min(20,int(rate)))
         ssml='<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="'+language+'"><voice name="'+voice_name+'"><prosody volume="'+str(max(0,min(100,int(volume))))+'" rate="'+str(rate)+'%">'+html.escape(text[:4000])+'</prosody></voice></speak>'
-        self._begin(synth,"speak")
+        with self.lock:
+            if not self._begin(synth,"speak",cancelled):return
+            try:starting=synth.speak_ssml_async(ssml)
+            except Exception:self._end();raise
         try:
-            result=synth.speak_ssml_async(ssml).get()
-            if not self.cancel.is_set() and result.reason!=sdk.ResultReason.SynthesizingAudioCompleted:raise RuntimeError("Síntesis neuronal no completada")
+            result=starting.get()
+            if not self.cancel.is_set() and not cancelled() and result.reason!=sdk.ResultReason.SynthesizingAudioCompleted:raise RuntimeError("Síntesis neuronal no completada")
         finally:self._end()
     def stop(self):
         self.cancel.set()

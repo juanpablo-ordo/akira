@@ -179,6 +179,13 @@ jobs:
           python qa_sources_rev10.py --report diagnostics/PUBLIC_SOURCES_SOURCE_REV10.json
           if ($LASTEXITCODE -ne 0) { throw 'No se verificaron las lecturas públicas reales; revisar cobertura y diagnóstico antes de compilar.' }
 
+      - name: Recuperar el modelo incluido de la caché
+        id: model-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gemma-4-E2B-it-Q4_K_M.gguf
+          key: akira-model-${{ runner.os }}-${{ hashFiles('bundled_model.py') }}
+
       - name: Comprobar recuperación y diálogo real antes de compilar
         shell: pwsh
         timeout-minutes: 45
@@ -194,12 +201,20 @@ jobs:
           if ($null -eq $server) { throw 'Falta llama-server.exe.' }
           python -c "import os; from pathlib import Path; from bundled_model import MODEL_NAME; from installer.smoke_local_ai import get_model; get_model(Path(os.environ['RUNNER_TEMP'])/MODEL_NAME)"
           if ($LASTEXITCODE -ne 0) { throw 'No se verificó el modelo incluido.' }
+          Add-Content $env:GITHUB_ENV 'AKIRA_MODEL_VERIFIED=true'
           python qa_conversation_rev18.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/REAL_CHAT_REV18.json
           if ($LASTEXITCODE -ne 0) { throw 'La recuperación o el diálogo real falló; no compilar un instalador defectuoso.' }
           python qa_conversation_rev19.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/REAL_CHAT_REV19.json
           if ($LASTEXITCODE -ne 0) { throw 'No se completaron veinte turnos de Rev19.' }
           python qa_execution_review_rev19.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/EXACT_REVIEW_REV19.json
           if ($LASTEXITCODE -ne 0) { throw 'La revisión neuronal exacta falló.' }
+
+      - name: Conservar el modelo con su huella verificada para siguientes compilaciones
+        if: ${{ always() && env.AKIRA_MODEL_VERIFIED == 'true' && steps.model-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/gemma-4-E2B-it-Q4_K_M.gguf
+          key: akira-model-${{ runner.os }}-${{ hashFiles('bundled_model.py') }}
 
       - name: Obtener referencia Rev13 para comparar la interfaz
         uses: actions/checkout@v4

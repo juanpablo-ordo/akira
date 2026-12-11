@@ -103,6 +103,13 @@ class NeuralControls(unittest.TestCase):
             s._run()
             self.assertTrue(s.stop_event.is_set());self.assertFalse(s.started)
 
+    def test_cancelled_audio_cannot_rearm_the_backend_after_stop(self):
+        from studio059.speech_engine import SpeechEngine
+        engine=SpeechEngine();engine.stop()
+        self.assertFalse(engine._begin(object(),'speak',cancelled=lambda:True))
+        self.assertFalse(engine.busy);self.assertIsNone(engine.active)
+        self.assertTrue(engine.cancel.is_set())
+
 
 class WindowsDependencyLock(unittest.TestCase):
     def test_every_pinned_archive_has_a_complete_sha256(self):

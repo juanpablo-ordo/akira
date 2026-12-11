@@ -52,7 +52,8 @@ class NeuralSession(VoiceSession):
                     self.stop_event.wait(.1);continue
                 self.event('state',text='Escuchando')
                 revision=self._revision
-                text=self.listener.listen(self.input_language,lambda s:self.event('partial',text=s))
+                text=self.listener.listen(self.input_language,lambda s:self.event('partial',text=s),
+                    cancelled=lambda:self.stop_event.is_set() or self.paused.is_set() or revision!=self._revision)
                 self.language=self.listener.last_language
                 if text and revision==self._revision and not self.stop_event.is_set() and not self.paused.is_set():
                     self.awaiting.set();self.last_text=text
@@ -77,7 +78,8 @@ class NeuralSession(VoiceSession):
                 self.speaker.speak(clean_speech(text),self.language,
                     selected,round((self.options.get('rate',160)-160)/4),
                     volume=100*float(self.options.get('volume',1)),
-                    on_level=lambda value:self.event('playback_level',level=value))
+                    on_level=lambda value:self.event('playback_level',level=value),
+                    cancelled=lambda:self.stop_event.is_set() or epoch!=self._speech_epoch or self.interrupt_event.is_set())
             except Exception as exc:
                 if not self.stop_event.is_set():self.event('error',text=str(exc),stage='synthesis')
             finally:
@@ -87,8 +89,8 @@ class NeuralSession(VoiceSession):
         self._threads.append(thread);thread.start()
 
     def interrupt(self):
-        self.speaker.stop()
         super().interrupt()
+        self.speaker.stop()
 
     def pause(self):
         super().pause()
