@@ -82,6 +82,10 @@ def check_installed_ai(root, *, log_path=None):
         studio_report=Path(temporary)/'studio.json'
         result=subprocess.run([str(files['application']),'--self-check',str(studio_report),'--app-root',temporary],timeout=120,capture_output=True,text=True,encoding='utf-8',errors='replace')
         actual=json.loads(studio_report.read_text(encoding='utf-8')) if studio_report.is_file() else {}
+        if log_path is not None:
+            diagnostic=Path(log_path).with_suffix('.ui.json')
+            diagnostic.parent.mkdir(parents=True,exist_ok=True)
+            diagnostic.write_text(json.dumps(actual,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         if result.returncode or actual.get('status')!='PASSED':raise RuntimeError('La interfaz del programa instalado no pasó: '+str(actual.get('error') or result.stderr[-500:]))
         require_studio_check(actual)
         visual_report=Path(temporary)/'sprites.json'
