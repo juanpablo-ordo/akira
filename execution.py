@@ -751,6 +751,25 @@ class Gateway:
         req.update(self.market_fields(p.symbol,side))
         return self._send(p.symbol,req,'close',reason=reason,before=self.fingerprint(p,'position'),before_volume=float(p.volume))
 
+    def close_owned_position(self,expected):
+        """Close only the exact owned position the operator confirmed."""
+        snap=self.snapshot();self.permissions(snap,entry=False);self.reconcile(snap)
+        p=next((x for x in snap.positions if int(x.ticket)==expected.get('ticket')),None)
+        if p is None:return False
+        if not self.owned(p):raise Blocked('La posición no pertenece a Akira.')
+        if self.fingerprint(p,'position')!=expected:
+            raise Blocked('La posición cambió desde la confirmación. Actualiza y selecciona de nuevo.')
+        side=-1 if int(p.type)==BUY else 1
+        req={'action':DEAL,'symbol':p.symbol,'position':int(p.ticket),'volume':float(p.volume),
+             'type':BUY if side==1 else SELL,'magic':int(p.magic),'comment':'AKR-user-exit'}
+        req.update(self.market_fields(p.symbol,side))
+        result=self._send(p.symbol,req,'close',reason='Cierre confirmado por el usuario',
+                          before=expected,before_volume=float(p.volume),operator_confirmed=True)
+        if result:return True
+        if p.symbol in self.journal.data['intents']:
+            raise Blocked('Cierre sin confirmación. Revisa MT5 y espera la conciliación antes de reintentar.')
+        raise Blocked(self.last_rejection.get(p.symbol,'MT5 no aceptó el cierre. Actualiza antes de reintentar.'))
+
     def live_order(self,order):
         snap=self.snapshot();self.permissions(snap,entry=False)
         found=next((o for o in snap.orders if int(o.ticket)==int(order.ticket)),None)
@@ -864,7 +883,7 @@ class Gateway:
                 target_only=equal_sl and float(found.tp)>0 and side*(float(request.get('tp',0))-float(found.tp))>0 and self.cfg['management'].get('extend_targets',False) and self.managed_runner(found)
                 if side*(float(request['sl'])-float(found.sl))<=0 and not target_only:raise Blocked('Nunca ampliar un SL existente')
             if operation=='close':
-                if not self.managed_runner(found) or float(request.get('volume',0))!=float(found.volume) or int(request.get('type',-1))==int(found.type):raise Blocked('Cierre runner inválido')
+                if (not self.managed_runner(found) and meta.get('operator_confirmed') is not True) or float(request.get('volume',0))!=float(found.volume) or int(request.get('type',-1))==int(found.type):raise Blocked('Cierre de posición inválido')
         if operation in ('open','modify_order') and plan is not None:
             guard=getattr(self,'pending_review_guard',None)
             if guard is None:raise Blocked('Revisión IA obligatoria: el revisor de ejecución no está disponible')

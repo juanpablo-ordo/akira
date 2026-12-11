@@ -41,7 +41,10 @@ def history(api, symbol, frame, now):
     rows=[{k:float(row[k]) for k in fields} for row in raw if float(row['time'])+spans[frame]<=now]
     if any(not all(isfinite(v) for v in row.values()) for row in rows):
         return {'ok':False,'error':'El historial contiene valores inválidos.'}
+    if any(a['time']>=b['time'] for a,b in zip(rows,rows[1:])):
+        return {'ok':False,'error':'El historial no está ordenado cronológicamente.'}
     return {'ok':True,'bars':rows,'symbol':symbol,'frame':frame,'received':len(rows),
+            'account_key':key(before),
             'note':'Velas cerradas recibidas de la cuenta actual de MT5.'}
 
 
@@ -59,7 +62,8 @@ def ticks(api,symbol,now):
         ms=int(r['time_msc']);bid=float(r['bid']);ask=float(r['ask'])
         if all(isfinite(x) for x in (ms,bid,ask)) and 0<bid<=ask and now-86400<=ms/1000<=now:
             result.append((ms,bid,ask))
-    return {'ok':True,'ticks':result,'coverage':'Hasta 30,000 ticks del último día. El informe cubre únicamente los ticks recibidos.'}
+    return {'ok':True,'ticks':result,'account_key':(before.login,before.server),
+            'coverage':'Hasta 30,000 ticks del último día. El informe cubre únicamente los ticks recibidos.'}
 
 
 def study(bridge,symbol,frame,mode,spread,slip,commission):
@@ -69,12 +73,17 @@ def study(bridge,symbol,frame,mode,spread,slip,commission):
     from studio059.learning_lab import walk_forward,rolling_study
     response=bridge.request({'action':'study_history','symbol':symbol,'frame':frame})
     if not response.get('ok'):raise RuntimeError(response.get('error','Historial no disponible.'))
+    account_key=response.get('account_key')
+    def same_account(data):
+        if not account_key or tuple(data.get('account_key') or ())!=tuple(account_key):
+            raise RuntimeError('La cuenta cambió entre las lecturas. Ejecuta de nuevo el estudio.')
     bars=[Bar(int(r['time']),r['open'],r['high'],r['low'],r['close'],r['tick_volume']) for r in response['bars']]
     profile=Profile(frame=frame)
     if mode=='Replay de ticks':
         from studio059.tick_lab import Tick,replay_ticks
         data=bridge.request({'action':'study_ticks','symbol':symbol})
         if not data.get('ok'):raise RuntimeError(data.get('error','Ticks no disponibles.'))
+        same_account(data)
         result=replay_ticks(symbol,profile,bars,[Tick(*t) for t in data['ticks']],slip,commission)
         result['coverage']=data['coverage']
     elif mode=='Correlaciones macro':
@@ -83,6 +92,7 @@ def study(bridge,symbol,frame,mode,spread,slip,commission):
         for name in ('BTCUSDm','XAUUSDm'):
             data=bridge.request({'action':'study_history','symbol':name,'frame':'D1'})
             if data.get('ok'):
+                same_account(data)
                 history_map[name]={datetime.fromtimestamp(int(r['time']),timezone.utc).date().isoformat():r['close'] for r in data['bars']}
         result={}
         for title,code in (('Dólar','DTWEXBGS'),('Rendimiento real','DFII10'),('S&P 500','SP500')):

@@ -44,7 +44,7 @@ DEFAULT={
     'brand_name':'AKIRA','language_ui':'es','language_chat':'auto','language_voice_in':'es','language_voice_out':'es',
  'translate_input':False,'translate_output':False,'language_pack':'','save_call_transcripts':False,'personality':'balanced',
  'theme':'AKIRA Original','accent':'#00ddff','secondary':'#ff2585','font':'Rajdhani','font_scale':100,'font_bold':False,'theme_profiles':{},'theme_profile_name':'',
- 'call_backend':'local','azure_input':'','azure_output':'',
+ 'call_backend':'local','azure_input':'','azure_output':'','azure_voice':'',
  'avatar_shape':'Samoyedo','avatar_fps':24,'avatar_autonomous':True,'avatar_learn':True,
  'glow':65,'panel_texture':'Neon grid','reduce_motion':False,'background_color':'',
  'wallpaper':{'kind':'default','file':'','fit':'cover','rotation':0,'offset_x':0,'offset_y':0,'opacity':65,'fps':30,'quality':70,'max_memory_mb':128,'max_cpu_percent':10,'crop_left':0,'crop_right':0,'crop_top':0,'crop_bottom':0,'enabled':False,'loop':True,'vsync':True,'zoom':100},

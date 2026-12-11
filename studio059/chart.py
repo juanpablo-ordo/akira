@@ -1,5 +1,5 @@
 """Studio market renderer shared with the classic desktop."""
-import time
+import time,math
 from PySide6.QtCore import Qt,QPointF,QRectF
 from PySide6.QtGui import QPainter,QColor,QPen
 from PySide6.QtWidgets import QWidget
@@ -31,10 +31,13 @@ class Chart(QWidget):
         bars=(self.bars+([forming] if forming is not None else []))[-self.visible_bars:]
         if not bars:
             p.setPen(QColor("#a8c7d8")); p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,self.empty_reason);return
-        overlays={k:[*v,None] for k,v in self.values.items()} if forming is not None else self.values
+        values=getattr(self,'overrides',None) or self.values
+        overlays={k:[*v,None] for k,v in values.items()} if forming is not None else values
         if self.mode=="Volumen":overlays={"Volumen":[b.v for b in self.bars]}
         vals=[v for seq in overlays.values() for v in seq[-self.visible_bars:] if v is not None]
-        if self.mode=="Precio":vals += [v for b in bars for v in (b.l,b.h)]
+        if self.mode=="Precio":
+            vals += [v for b in bars for v in (b.l,b.h)]
+            vals += [v for _,v,_ in self.levels if isinstance(v,(int,float)) and math.isfinite(v) and v>0]
         if not vals:
             p.setPen(QColor(self.palette_colors["muted"]))
             p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,"MT5 devolvió "+str(len(bars))+" velas. El indicador aún necesita historial.")
@@ -42,10 +45,11 @@ class Chart(QWidget):
         low,high=min(vals),max(vals)
         if self.mode in ("rsi14","adx14_simple"):low,high=0,100
         elif self.mode in ("macd","Volumen","atr14"):low=min(low,0);high=max(high,0)
-        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-max(85,p.fontMetrics().horizontalAdvance(axis_label(high,self.mode,self.digits))+12));top=24;volume_height=min(76,int(self.height()*.17)) if self.mode=='Precio' else 0;bottom=max(top+1,self.height()-30-volume_height)
+        show_time_axis=getattr(self,'show_time_axis',True)
+        rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-getattr(self,'axis_width',max(85,p.fontMetrics().horizontalAdvance(axis_label(high,self.mode,self.digits))+12)));top=24;volume_height=min(76,int(self.height()*.17)) if self.mode=='Precio' else 0;bottom=max(top+1,self.height()-(30 if show_time_axis else 8)-volume_height)
         def y(v):return bottom-(v-low)/rng*(bottom-top)
         step=max(1,(right-left)/len(bars))
-        for frac in (0,.25,.5,.75,1):
+        for frac in ((0,.5,1) if self.height()<140 else (0,.25,.5,.75,1)):
             p.setPen(QPen(QColor("#294459"),1));yy=top+(bottom-top)*frac;p.drawLine(QPointF(left,yy),QPointF(right,yy))
             p.setPen(QColor("#a8c7d8"));p.drawText(right+3,int(yy)+4,axis_label(high-frac*rng,self.mode,self.digits))
         if self.mode=="Precio":
@@ -60,20 +64,26 @@ class Chart(QWidget):
                 if v is None:prev=None;continue
                 cur=QPointF(left+step*(i+.5),y(v))
                 if self.mode=="Volumen":p.fillRect(QRectF(cur.x()-step*.3,cur.y(),step*.6,max(1,bottom-cur.y())),color)
+                elif self.mode=='macd' and getattr(self,'overrides',None):
+                    color=QColor(self.palette_colors['green'] if v>=0 else self.palette_colors['red'])
+                    p.fillRect(QRectF(cur.x()-step*.3,min(y(0),cur.y()),step*.6,max(1,abs(y(0)-cur.y()))),color)
                 elif prev is not None:p.drawLine(prev,cur)
                 prev=cur
         if self.mode=="Precio":
             for label,value,color in self.levels:
                 if low<=value<=high:
-                    yy=y(value);pen=QPen(QColor(color),1);pen.setStyle(Qt.PenStyle.DashLine);p.setPen(pen);p.drawLine(QPointF(left,yy),QPointF(right,yy));p.drawText(left+3,int(yy)-2,label)
-            volume_top=bottom+8;volume_bottom=self.height()-27;maximum=max([b.v for b in bars]+[1])
+                    yy=y(value);pen=QPen(QColor(color),1);pen.setStyle(Qt.PenStyle.DashLine);p.setPen(pen);p.drawLine(QPointF(left,yy),QPointF(right,yy));p.drawText(left+3,int(yy)-2,label+' '+axis_label(value,'Precio',self.digits))
+            volume_top=bottom+8;volume_bottom=self.height()-(27 if show_time_axis else 5);maximum=max([b.v for b in bars]+[1])
             for i,b in enumerate(bars):
                 color=QColor(self.palette_colors['green'] if b.c>=b.o else self.palette_colors['red']);color.setAlpha(140);height=max(1,(volume_bottom-volume_top)*b.v/maximum)
                 p.fillRect(QRectF(left+step*(i+.15),volume_bottom-height,step*.7,height),color)
             if isinstance(self.quote,(int,float)) and low<=self.quote<=high:
                 color=QColor(self.palette_colors['green'] if 0<=time.time()-self.quote_time<=10 else self.palette_colors['muted']);yy=y(self.quote);pen=QPen(color,1);pen.setStyle(Qt.PenStyle.DashLine);p.setPen(pen);p.drawLine(QPointF(left,yy),QPointF(right,yy));p.fillRect(QRectF(right,yy-10,self.width()-right,21),color);p.setPen(QColor(self.palette_colors['bg']));p.drawText(right+3,int(yy)+5,axis_label(self.quote,'Precio',self.digits))
             labels={'ema21':'EMA 21','ema50':'EMA 50','sma20':'SMA 20','bollinger_upper':'Bollinger (20, 2)','vwap20':'VWAP 20','support20':'S/R automáticos'}
-            p.fillRect(QRectF(left+2,top+3,165,128),QColor(1,10,18,205));row=0
+            labels.update({key:key for key in overlays if key.startswith(('EMA ','BB ','VWAP '))})
+            if self.height()<180:labels={}
+            if labels:p.fillRect(QRectF(left+2,top+3,225,min(190,len(labels)*19+10)),QColor(1,10,18,205))
+            row=0
             for i,(key,seq) in enumerate(overlays.items()):
                 if key not in labels:continue
                 value=next((x for x in reversed(seq) if x is not None),None);yy=top+17+row*19;color=QColor(colors[i%len(colors)]);p.setPen(QPen(color,3));p.drawLine(left+7,yy-3,left+20,yy-3);p.setPen(QColor(self.palette_colors['text']));p.drawText(left+26,yy,labels[key]);p.setPen(color)
@@ -82,7 +92,10 @@ class Chart(QWidget):
         from datetime import datetime
         from zoneinfo import ZoneInfo
         p.setPen(QColor(self.palette_colors['muted']))
-        for i in range(6):
+        for i in range(6 if show_time_axis else 0):
             index=round((len(bars)-1)*i/5);label=datetime.fromtimestamp(bars[index].opened,ZoneInfo(self.display_zone)).strftime('%d %b' if i%2==0 else '%H:%M');x=left+step*(index+.5);p.drawText(QRectF(max(left,min(right-60,x-30)),self.height()-24,60,22),Qt.AlignmentFlag.AlignCenter,label)
-        p.setPen(QColor("#c7e3f2"));p.drawText(left,15,self.mode+" · "+self.frame+" · MT5"+(" · última vela en formación" if forming is not None else " · velas cerradas")+" · rueda: zoom")
+        title={'rsi14':'RSI 14 · Wilder','macd':'MACD · histograma 12/26/9','atr14':'ATR 14','adx14_simple':'ADX 14','volume_ratio':'Volumen relativo'}.get(self.mode,self.mode)
+        # Studio's standalone MACD is a line; the classic adapter supplies its histogram.
+        if self.mode=='macd' and not getattr(self,'overrides',None):title='MACD · línea 12/26'
+        p.setPen(QColor("#c7e3f2"));p.drawText(left,15,title+" · "+self.frame+" · MT5"+(" · última vela en formación" if forming is not None else " · velas cerradas")+" · rueda: zoom")
 

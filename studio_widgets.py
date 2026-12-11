@@ -213,12 +213,20 @@ class CandleChart(QWidget):
         from studio059.chart import Chart
         self.plot = Chart()
         self.plot.setParent(self)
+        self.plot.setMinimumHeight(0)
         self.plot.hide()
+        self.indicator_plots = {}
+        for key in ('rsi14', 'macd', 'atr14'):
+            pane = Chart()
+            pane.setParent(self)
+            pane.setMinimumHeight(0)
+            pane.hide()
+            self.indicator_plots[key] = pane
         self.plot_mode = 'Precio'
         self.plot_frame = 'H1'
         self.setMinimumHeight(180);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
-    def set_data(self,bars,levels=None,series=None):
-        bars=list(bars or [])[-95:];valid=[]
+    def set_data(self,bars,levels=None,series=None,indicator_values=None):
+        bars=list(bars or [])[-320:];valid=[]
         for row in bars:
             try:
                 values=tuple(float(row.get(key,0)) for key in ('open','high','low','close'))
@@ -227,7 +235,9 @@ class CandleChart(QWidget):
             except (AttributeError,ValueError,TypeError):continue
         levels=dict(levels or {});series={name:tuple(values) for name,values in (series or {}).items()}
         signature=(tuple(valid),tuple((r.get('time'),r.get('tick_volume',r.get('volume'))) for r in bars),
-                   tuple(sorted(levels.items())),tuple(series.items()),self.plot_mode,self.plot_frame)
+                   tuple(sorted(levels.items())),tuple(series.items()),self.plot_mode,self.plot_frame,
+                   tuple(sorted((indicator_values or {}).items())))
+        self.indicator_values=dict(indicator_values or {})
         self.bars=bars
         if signature!=self._signature:
             self._valid_bars=valid;self.levels=levels;self.series=series;self._signature=signature;self._chart_cache=None;self.update()
@@ -264,12 +274,41 @@ class CandleChart(QWidget):
                 if row.get('closed',True):bars.append(bar)
                 else:forming=bar
             except (ValueError,TypeError,KeyError):continue
-        self.plot.resize(self.size())
-        self.plot.set_data(bars,self.plot_frame,self.plot_mode)
+        combined = self.plot_mode == 'Completo'
+        self.plot.resize(self.width(), round(self.height()*.52) if combined else self.height())
+        self.plot.set_data(bars,self.plot_frame,'Precio' if combined else self.plot_mode)
+        # Preserve the curves and exact final values supplied by the actor.
+        self.plot.overrides = {name:list((values[:-1] if forming is not None else values)[-len(self.plot.bars):])
+                               for name,values in self.series.items()} if self.plot.mode == 'Precio' else {}
         self.plot.forming=forming
         self.plot.set_levels([(str(k),float(v),INK['pink'] if str(k).endswith('SL') else INK['cyan'])
                              for k,v in self.levels.items() if isinstance(v,(float,int))])
-        self.plot.draw(p)
+        from chart_indicators import oscillator_series
+        oscillators=oscillator_series(tuple((b.o,b.h,b.l,b.c) for b in bars)) if combined or self.plot_mode in self.indicator_plots else {}
+        def indicator_override(key,pane):
+            values=list(oscillators[key][-len(pane.bars):])
+            latest=getattr(self,'indicator_values',{}).get(key)
+            if values and isinstance(latest,(int,float)) and math.isfinite(latest):values[-1]=latest
+            pane.overrides={key:values}
+        if self.plot_mode in oscillators:indicator_override(self.plot_mode,self.plot)
+        panes=[self.plot]
+        if combined:
+            for key,pane in self.indicator_plots.items():
+                pane.set_data(bars,self.plot_frame,key)
+                indicator_override(key,pane)
+                pane.forming=forming
+                pane.display_zone=self.plot.display_zone
+                pane.visible_bars=self.plot.visible_bars
+                pane.resize(self.width(),max(1,(self.height()-self.plot.height())//3))
+                panes.append(pane)
+        top=0
+        for index,pane in enumerate(panes):
+            pane.show_time_axis=index==len(panes)-1
+            pane.axis_width=100
+            p.save();p.translate(0,top)
+            p.setClipRect(QRectF(0,0,pane.width(),pane.height()))
+            pane.draw(p);p.restore()
+            top+=pane.height()
     def _draw_legacy_plot(self,p):
         rect=QRectF(self.rect()).adjusted(3,3,-64,-18);p.setPen(QPen(QColor('#10334b'),.6))
         for n in range(1,5):p.drawLine(QPointF(rect.left(),rect.top()+n*rect.height()/5),QPointF(rect.right(),rect.top()+n*rect.height()/5))
