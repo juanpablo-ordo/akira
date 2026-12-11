@@ -170,7 +170,23 @@ class StudioWindow(QMainWindow):
     def table(self,columns):
         table=DataTable(columns);self.tables.append(table);table.setHorizontalHeaderLabels([self.text(t) for t in columns]);return table
     def avatar(self,parent,height=160):
-        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget);return widget
+        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget)
+        widget.enable_cortex()
+        prefs = QSettings('AKIRA','ClassicStudio')
+        widget.cortex.setVisible(prefs.value('avatar/mode','cortex') == 'cortex')
+        widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        def choose(point):
+            menu = QMenu(widget)
+            use_classic = not widget.cortex.isHidden()
+            action = menu.addAction('Usar avatar clásico' if use_classic else 'Usar cerebro de Studio')
+            if menu.exec(widget.mapToGlobal(point)) == action:
+                prefs.setValue('avatar/mode','classic' if use_classic else 'cortex')
+                for avatar in self.avatars:
+                    avatar.cortex.setVisible(not use_classic)
+                    avatar.update_cortex()
+                    avatar.update()
+        widget.customContextMenuRequested.connect(choose)
+        return widget
 
     def build_sidebar(self,outer):
         from PySide6.QtWidgets import QFrame
@@ -272,8 +288,67 @@ class StudioWindow(QMainWindow):
         budget.body.addWidget(self.btn('CAMBIAR LÍMITES',lambda:self.open_settings(1)));right.addWidget(budget)
         security=self.card('SEGURIDAD Y EJECUCIÓN','shield');self.security=QTextBrowser();security.body.addWidget(self.security,1);right.addWidget(security,2)
 
+    def manage_fx(self):
+        from fx_markets import major
+        from settings import DEFAULT
+        symbol = self.observe_name.text().strip()
+        if not major(symbol):
+            self.show_error('Indicá un par mayor de USD de MT5, por ejemplo EURUSDm, GBPUSDm o USDJPYm.')
+            return
+        if self.cfg['mode'] == 'trade':
+            self.show_error('Pasá a Solo análisis antes de modificar la lista de divisas.')
+            return
+        active = self.cfg['symbols'].get(symbol,False)
+        if not active and getattr(self,'verified_fx',None) != symbol:
+            self.show_error('Primero analizá este símbolo M5 para comprobar el contrato del bróker.')
+            return
+        draft = copy.deepcopy(self.controller.cfg)
+        profile = draft['instrument_risk'].get(symbol) or copy.deepcopy(DEFAULT['instrument_risk']['BTCUSDm'])
+        previous = profile['risk_value'] if profile['risk_mode']=='money' else 0
+        currency = (self.controller.view.get('account') or {}).get('currency','')
+        cap, accepted = QInputDialog.getDouble(self,'Ciclo de '+symbol,
+            f'Riesgo máximo por operación ({currency}). Ingresá 0 para desactivar el par.',
+            previous,0,1000000,2)
+        if not accepted or cap==0 and not active:
+            return
+        if cap:
+            profile.update(risk_mode='money',risk_value=cap,lot_mode='automatic')
+            draft['instrument_risk'][symbol]=profile
+        draft['symbols'][symbol] = cap>0
+        draft.dirty_paths.add('symbols.'+symbol)
+        self.controller.save(draft)
+
+    def open_laboratory(self):
+        from PySide6.QtCore import QProcess
+        args = [] if getattr(sys, "frozen", False) else [str(Path(__file__).with_name("Akira.py"))]
+        ok, _ = QProcess.startDetached(sys.executable, args + ["--laboratorio"])
+        if not ok:
+            self.show_error("No se pudo abrir el laboratorio de análisis.")
+
+    def observe_symbol(self):
+        symbol = self.observe_name.text().strip()
+        if symbol:
+            self.observe_result.setText('Consultando ' + symbol + ' en MT5…')
+            self.controller.request({'action':'observe_symbol', 'symbol':symbol})
+
     def build_analysis(self):
         _,layout=self.page();top=QHBoxLayout();self.timeframe=ChoiceBox();self.timeframe.addItems(['M1','M5','M15','M30','H1','H4','D1','W1']);self.timeframe.setCurrentText('H1');self.timeframe.currentTextChanged.connect(lambda:self.render_analysis());top.addWidget(self.timeframe);top.addStretch();top.addWidget(self.btn('ESTRATEGIAS',self.show_strategies,glyph='analysis'));top.addWidget(self.btn('ESTUDIO Y COMPARACIÓN',self.show_study,glyph='chart'));top.addWidget(self.btn('ACTUALIZAR',lambda:self.controller.request({'action':'refresh'}),glyph='refresh'));layout.addLayout(top)
+        scan = QHBoxLayout()
+        self.observe_name = QLineEdit()
+        self.observe_name.setPlaceholderText('Símbolo exacto de MT5, p. ej. EURUSDm')
+        self.observe_name.setMaxLength(32)
+        scan.addWidget(self.observe_name)
+        scan.addWidget(self.btn("LABORATORIO", self.open_laboratory, glyph="chart"))
+        scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
+        scan.addWidget(self.btn('RIESGO Y CICLO DEL PAR', self.manage_fx, glyph='shield'))
+        layout.addLayout(scan)
+        self.studio_signals = QCheckBox('Incluir señales Studio de ruptura y retroceso en las órdenes')
+        self.studio_signals.setToolTip('Experimental. Compiten con las candidatas clásicas bajo los límites vigentes. Guardá con APLICAR ESTRATEGIA.')
+        self.studio_signals.setChecked(self.cfg['strategy'].get('studio_signals', False))
+        layout.addWidget(self.studio_signals)
+        self.observe_result = label('', 'muted')
+        self.observe_result.setWordWrap(True)
+        layout.addWidget(self.observe_result)
         self.applied_strategy=label('','muted');self.applied_strategy.setWordWrap(True);layout.addWidget(self.applied_strategy)
         control=self.card('CUENTA MT5, RIESGO Y ESTRATEGIA','shield')
         self.analysis_connection_status=label('Esperando cuenta y permisos de MT5','body')
@@ -485,7 +560,7 @@ class StudioWindow(QMainWindow):
         brand='AKIRA '+DISPLAY_VERSION
         self.brand.setText(brand)
         QApplication.instance().setApplicationDisplayName(brand)
-        self.setWindowTitle('AKIRA '+DISPLAY_VERSION);desktop=effective_desktop(desktop or self.controller.cfg.get('desktop'));wallpaper=copy.deepcopy(studio.get('wallpaper') or {});profile=desktop.get('performance_profile','Equilibrado');self._render_interval=.8 if profile=='Ahorro de energía' else .3 if profile=='Rendimiento' else .7
+        self.setWindowTitle(brand);desktop=effective_desktop(desktop or self.controller.cfg.get('desktop'));wallpaper=copy.deepcopy(studio.get('wallpaper') or {});profile=desktop.get('performance_profile','Equilibrado');self._render_interval=.8 if profile=='Ahorro de energía' else .3 if profile=='Rendimiento' else .7
         self._saving_ui=profile=='Ahorro de energía';self._visual_studio_profile=profile
         for wave in self.findChildren(SignalWave):wave.set_saving(self._saving_ui or bool(studio.get('reduce_motion')))
         if profile=='Ahorro de energía':wallpaper.update(fps=min(3,wallpaper.get('fps',30)),quality=min(50,wallpaper.get('quality',70)),max_cpu_percent=min(5,wallpaper.get('max_cpu_percent',10)))
@@ -497,7 +572,9 @@ class StudioWindow(QMainWindow):
             self.tr.change(locale,studio.get('language_pack',''));self.retranslate()
             if not self.controller.preview and locale.split('-')[0]!='es':self.translation_timer.start(600)
         self.chat_card.title.setText(self.text('CHAT CON AKIRA'))
-        for avatar in self.avatars:avatar.reduce_motion=bool(studio.get('reduce_motion')) or bool(desktop.get('low_resource_active'))
+        for avatar in self.avatars:
+            avatar.reduce_motion=bool(studio.get('reduce_motion')) or bool(desktop.get('low_resource_active'))
+            avatar.update_cortex()
         scale=int(studio.get('font_scale',100))/100
         for metric in [*self.metrics.values(),*self.pending_metrics.values()]:metric.setMinimumHeight(round(90*scale));metric.setMaximumHeight(round(130*scale))
         self.responsive()
@@ -671,6 +748,11 @@ class StudioWindow(QMainWindow):
             self.resource_line.setText(detail+'\n'+str(policy.get('resource_reason') or ''))
         elif kind=='command_result':
             cmd=data.get('command') or {}
+            if cmd.get('action') == 'observe_symbol':
+                if cmd.get('symbol') == self.observe_name.text().strip():
+                    self.verified_fx = cmd['symbol'] if data.get('eligible_fx') else None
+                    self.observe_result.setText(str(data.get('detail') or data.get('error') or 'Sin datos'))
+                return
             if cmd.get('action')=='verify_pending' and 'require' in cmd and not data.get('ok'):self._review_overrides.pop(cmd.get('id'),None);self.pending_selected()
             details='\n'.join(str(r.get('symbol',''))+': '+str(r.get('detail','')) for r in data.get('results') or [])
             self.controller.notify('Resultado de solicitud',str(data.get('detail') or data.get('error') or data.get('note') or details or ('Solicitud procesada' if data.get('ok') else data)), 'info' if data.get('ok') else 'warning')
@@ -985,6 +1067,9 @@ class StudioWindow(QMainWindow):
                 bars=[*bars,forming]
                 overlays={name:[*series,None] for name,series in overlays.items()}
             levels=order_levels(info,orders,symbol)
+            report = info.get('movement_m5') or {}
+            if report and not stale and v.get('connected') and tf == 'M5':
+                levels.update({'Ruptura superior M5': report['high'], 'Ruptura inferior M5': report['low']})
             chart.set_data(bars,levels,overlays)
             series_guide=[f'{name}: {indicator_description(name.lower().replace(" ",""))}' for name in overlays]
             chart.setToolTip('\n'.join(series_guide+[f'{name}  {number(value)}' for name,value in levels.items()]))
@@ -993,6 +1078,7 @@ class StudioWindow(QMainWindow):
                 (' · datos vencidos' if last and stale else '')+
                 (' · vela en formación' if forming and not stale else '')+
                 (' · '+', '.join(overlays) if overlays else '')+
+                ('\n'+report['text'] if report and not stale and v.get('connected') else '')+
                 ('\nMT5 línea continua · solicitud discontinua · propuesta punteada' if levels else ''))
         bands=[]
         scope='historical_intensity' if self.heatmap_scope.currentText()=='Histórico' else 'current_intensity'
@@ -1450,6 +1536,8 @@ class StudioWindow(QMainWindow):
             self.show_error('Esta estrategia está en investigación. Requiere resultados fuera de muestra y validación en demo antes de poder aplicarse.')
             return
         draft=copy.deepcopy(self.controller.cfg)
+        draft['strategy']['studio_signals'] = self.studio_signals.isChecked()
+        draft.dirty_paths.add('strategy.studio_signals')
         draft['strategy_choice'].update(selected=self.strategy_selector.currentData(),applied_at=time.time())
         draft.dirty_paths.update(('strategy_choice.selected','strategy_choice.applied_at'))
         self.controller.save(draft)

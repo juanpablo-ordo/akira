@@ -90,6 +90,15 @@ def load_config(path):
             if cfg.get(section,{}).get(key) in api_aliases:
                 cfg[section][key]=api_aliases[cfg[section][key]]
     if 'symbols' in raw:cfg['symbols']=copy.deepcopy(raw['symbols'])
+    from fx_markets import major
+    if not isinstance(cfg['symbols'], dict):
+        raise ValueError('El mapa de símbolos MT5 debe ser un objeto.')
+    for symbol in cfg['symbols']:
+        if major(symbol):
+            profile = (raw.get('instrument_risk') or {}).get(symbol)
+            if not isinstance(profile, dict) or profile.get('risk_mode') not in ('money','percent'):
+                raise ValueError('Falta un límite de riesgo propio para '+symbol)
+            cfg['instrument_risk'][symbol] = merge(DEFAULT['instrument_risk']['BTCUSDm'], profile)
     for symbol,profile in cfg['instrument_risk'].items():
         from strategy_choice import known
         if profile['strategy']!='inherit' and not known(profile['strategy']):
@@ -444,9 +453,14 @@ def load_config(path):
     if not .25 <= cfg['runner']['loss_budget_trades'] <= 3:raise ValueError('Presupuesto de pérdidas runner debe ser 0.25 a 3 límites por operación')
     for key in ('preserve_pending_orders','allow_size_boost'):
         if type(cfg['runner'][key]) is not bool:raise ValueError('runner.'+key+' debe ser booleano')
+    if type(cfg['strategy']['studio_signals']) is not bool:
+        raise ValueError('La selección de señales Studio requiere verdadero o falso')
     if not cfg['symbols']:raise ValueError('Configura los símbolos de BTC u oro que ofrece MT5')
     for s,on in cfg['symbols'].items():
-        if not isinstance(s,str) or not s.upper().startswith(('BTC','XAU')) or type(on) is not bool:raise ValueError('Solo símbolos BTC/XAU de MT5 y true/false')
+        if not isinstance(s,str) or not (s.upper().startswith(('BTC','XAU')) or major(s)) or type(on) is not bool:
+            raise ValueError('Símbolo sin perfil BTC, XAU o par mayor de divisas compatible')
+        if major(s) and cfg['instrument_risk'][s]['risk_value'] <= 0:
+            raise ValueError('Indicá un riesgo positivo para '+s)
     if int(cfg['expected_login'])!=cfg['expected_login']:raise ValueError('expected_login debe ser entero')
     if not isinstance(cfg['expected_server'],str) or len(cfg['expected_server'])>200:raise ValueError('Servidor de MT5 inválido')
     cfg['expected_server']=cfg['expected_server'].strip()

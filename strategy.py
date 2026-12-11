@@ -146,7 +146,7 @@ def rsi_wilder(closes,period=14):
     return 100-100/(1+gain/loss)
 
 def symbol_strategy(cfg,symbol):
-    return {**cfg["strategy"],**cfg.get("symbol_profiles",{}).get(symbol,{})}
+    return {**cfg["strategy"],**cfg.get("symbol_profiles",{}).get(symbol,{}), "_instrument":symbol}
 
 def frame(name: str, rows: Iterable[Bar]) -> Frame:
     bars = tuple(rows)
@@ -919,6 +919,11 @@ def build_setups(frames: dict[str,Frame], rules: dict | None=None) -> tuple[list
     # TÁCTICAS=0 de forma permanente.
     result.extend(build_v184_swing_pendings(frames,rules,rejected))
     result.extend(build_intraday_structural_pendings(frames,rules,rejected))
+    if rules.get('studio_signals') is True:
+        from movement import movement_pending
+        from classic_signals import pending_setups
+        result.extend(movement_pending(frames))
+        result.extend(pending_setups(rules.get('_instrument'), frames))
     # V12.3: reservas HTF observadas; Planner las oculta del mapa estricto y solo
     # las deja competir si falta BUY o SELL en el mapa ALWAYS-ON.
     result.extend(build_presence_reserve_pendings(frames,rules,rejected))

@@ -287,12 +287,42 @@ class AvatarWidget(QWidget):
         self._rescale=QTimer(self);self._rescale.setSingleShot(True);self._rescale.setInterval(120);self._rescale.timeout.connect(self.finish_resize);director.subscribe(self)
     def resizeEvent(self,event):
         super().resizeEvent(event)
+        if hasattr(self,'cortex'): self.cortex.setGeometry(self.rect())
         if hasattr(self,'_rescale') and self._current is not None:self._rescale.start()
+    def enable_cortex(self):
+        from classic_avatar import ClassicBrain
+        self.cortex = ClassicBrain(self)
+        self.cortex.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.cortex.setMinimumSize(0, 0)
+        self.cortex.setGeometry(self.rect())
+        self.cortex.show_state = False
+        self.cortex.show()
+        self._receive(getattr(self, 'name', 'idle'), getattr(self, 'selected', None))
+
+    def update_cortex(self):
+        brain = getattr(self, 'cortex', None)
+        if brain is None:
+            return
+        states = {'idle':'En espera', 'waiting':'En espera', 'thinking':'Pensando',
+                  'listening':'Escuchando', 'analyzing':'Analizando', 'happy':'Confirmado',
+                  'alert':'Error', 'error':'Error', 'rejected':'Descartado', 'talking':'Hablando'}
+        speaking = getattr(self.director, 'playing', False)
+        brain.set_state('Hablando' if speaking else states.get(getattr(self, 'name', 'idle'), 'En espera'))
+        options = getattr(self.window(), '_visual_studio', {})
+        brain.accent = options.get('accent', '#23ddf4')
+        brain.secondary = options.get('secondary', '#ed58cc')
+        brain.set_fps(8 if self.reduce_motion else 24)
+        if self.reduce_motion or not brain.isVisible():
+            brain.timer.stop()
+        elif not brain.timer.isActive():
+            brain.timer.start()
+
     def finish_resize(self):
         self._stable_dimensions=None;self.update()
     def winfo_ismapped(self):return self.isVisible()
     def _receive(self,name,entry,animate=False):
         self.name=name;self.selected=entry
+        self.update_cortex()
         self.update()
     def _draw(self):self.update()
     def _loading_ring(self):self.update()
@@ -335,6 +365,8 @@ class AvatarWidget(QWidget):
             dot=QColor(base);dot.setAlpha(max(28,int(205*bright)));p.setBrush(dot);p.drawEllipse(node,size,size)
         p.end()
     def paintEvent(self,event):
+        if getattr(self,'cortex',None) is not None and not self.cortex.isHidden():
+            return
         if getattr(self,'neural_visual',False):
             self._neural_paint();return
         if not hasattr(self,'selected'):return

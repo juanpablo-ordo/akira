@@ -180,7 +180,15 @@ def baseline_runner_candidates(symbol,frames,quote,cfg,context=None):
         age=quote.time-(plan.bar_time+900)
         if age< -2 or age>cfg['runner']['max_signal_age_seconds']:
             plan=None;detail='Señal M15 caducada o aún no cerrada'
-    if plan is not None:rows.append((plan,detail))
+    if plan is not None:
+        from movement import movement
+        m5 = frames.get('M5')
+        impulse = movement(m5.bars, quote.time) if m5 else None
+        if impulse and impulse.side and impulse.side == plan.side:
+            from dataclasses import replace
+            detail += ' · ruptura M5 cerrada en el mismo sentido'
+            plan = replace(plan, reason=plan.reason+' · '+impulse.description())
+        rows.append((plan,detail))
     if cfg['runner']['enabled'] and cfg['runner'].get('allow_m5_retest',True):
         m5_plan,m5_detail=_m5_retest_plan(symbol,frames,quote,cfg,context)
         if m5_plan is not None:rows.append((m5_plan,m5_detail))

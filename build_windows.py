@@ -32,6 +32,7 @@ def build_command(source,destination,work):
  for filename in ('default_config.json','akira_config.json','selector_validation.json'):
   command+=['--add-data',str(source/filename)+os.pathsep+'.']
  command+=['--add-data',str(source/'assets')+os.pathsep+'assets']
+ command+=['--add-data',str(source/'studio059'/'assets')+os.pathsep+'studio059/assets']
  command+=['--add-data',str(source/'third_party')+os.pathsep+'licenses']
  for filename in ('release_build.json','release_trust.json'):
   if (work/filename).is_file():command+=['--add-data',str(work/filename)+os.pathsep+'.']

@@ -113,6 +113,7 @@ class PositionManager:
                     self.restore_wider_stop(p, row, initial, exit, side, now)
                 if now-self.last_stats_save>=10:g.journal.save();self.last_stats_save=now
                 if p.symbol in g.journal.data['intents']:continue
+                from classic_protection import break_even_stop
                 target_usd = float(plan.get('profit_target_usd') or 0)
                 if target_usd and side * (p.price_open - p.sl) > 0:
                     fees = g.cfg['risk']['round_turn_commission_per_lot'] * p.volume
@@ -120,7 +121,8 @@ class PositionManager:
                     last_attempt = row.get('target_breakeven_attempt') or {}
                     if net >= target_usd / 2 and now-float(last_attempt.get('at_utc',0)) >= 5:
                         try:
-                            sent = g.update_stop(p, p.price_open, tp=p.tp, reason='Mitad de la meta USD: proteger al precio de entrada')
+                            level = break_even_stop(g, p, row, q, side, p.price_open, f.atr if f else q.spread)
+                            sent = g.update_stop(p, level, tp=p.tp, reason='Mitad de la meta USD: equilibrio después de costes estimados')
                         except Blocked as exc:
                             # A broker restriction at the entry price must not
                             # prevent the ordinary protection path below.
@@ -193,6 +195,11 @@ class PositionManager:
                         swing=max(swings) if side==1 else min(swings)
                         structural=swing-side*max(f.atr*g.cfg['management']['trail_atr'],noise)
                         if side*(structural-target)>0:target=structural
+                if side*(target-float(p.price_open))>=0:
+                    if side*(target-float(p.sl))<=0 and side*(float(p.sl)-float(p.price_open))>0:
+                        row['protection_state']='SL vigente en MT5; conserva la protección más favorable'
+                        continue
+                    target=break_even_stop(g,p,row,q,side,target,f.atr if f else q.spread)
                 if side*(target-float(p.sl))>float(g.api.symbol_info(p.symbol).trade_tick_size or .01)*2:
                     if g.update_stop(p,target,reason=reason):
                         row['last_modify']=now

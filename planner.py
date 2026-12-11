@@ -406,7 +406,7 @@ class PendingPlanner:
             if source_map=='TACTICAL':
                 allow_mid=bool(execution_cfg.get('allow_m15_m30_pending_origin',False)) and tf in ('M15','M30')
                 allow_m5=(bool(execution_cfg.get('allow_m5_pending_origin',False)) and tf=='M5'
-                          and str(setup.key).startswith('SWING:INTRADAY:'))
+                          and str(setup.key).startswith(('SWING:INTRADAY:', 'IMPULSE:M5:')))
                 if bool(execution_cfg.get('structural_only_pending',True)) and not (allow_mid or allow_m5):
                     reject(setup,'structural_only','Solo zonas M5 observadas y confirmadas por M15/H1, M15/M30 o estructura H1/H4 pueden llegar a MT5')
                     continue
@@ -454,8 +454,8 @@ class PendingPlanner:
                 reject(setup,"unsupported_timeframe",f"Marco {tf} sin estructura M5/M15/M30/H1/H4")
                 continue
             fast_tactical=(str(setup.key).startswith('SWING:FAST:') or str(setup.key).startswith('SWING:SNAP:')) and tf in ('M15','M30')
-            intraday=str(setup.key).startswith('SWING:INTRADAY:') and tf=='M5'
-            if source_map=='TACTICAL' and ((not setup.key.startswith('MAP:') and not fast_tactical and not intraday) or tf not in self.caches[symbol].frames):
+            intraday=str(setup.key).startswith(('SWING:INTRADAY:', 'IMPULSE:M5:')) and tf=='M5'
+            if source_map=='TACTICAL' and ((not setup.key.startswith(('MAP:', 'STUDIO:')) and not fast_tactical and not intraday) or tf not in self.caches[symbol].frames):
                 reject(setup,'unverified_tactical_thesis','Pendiente táctica sin zona M15/M30 construida y vigente por el motor')
                 continue
             diag['htf' if source_map=='STRUCTURAL' else 'tactical']+=1

@@ -60,6 +60,21 @@ def price_overlays(rows, frame_values):
         curve=list(ema_series(closes,period))
         curve[-1]=float(value)
         curves['EMA '+str(period)]=curve
+    window = [bar for bar in rows if bar.get('closed',True)]
+    upper, lower, vwap = [], [], []
+    for end in range(len(window)):
+        sample = window[max(0,end-19):end+1]
+        if len(sample) < 20:
+            upper.append(None); lower.append(None); vwap.append(None)
+            continue
+        prices = closes[end-19:end+1]
+        mid = sum(prices)/20
+        width = 2*(sum((p-mid)**2 for p in prices)/20)**.5
+        upper.append(mid+width); lower.append(mid-width)
+        volume = sum(max(0,b.get('volume',0)) for b in sample)
+        vwap.append(sum((b['high']+b['low']+b['close'])/3*max(0,b.get('volume',0))
+                        for b in sample)/volume if volume else None)
+    curves.update({'BB superior 20': upper, 'BB inferior 20': lower, 'VWAP móvil 20': vwap})
     return curves
 
 

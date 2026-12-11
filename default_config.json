@@ -126,6 +126,7 @@
   "lot": 0.01,
   "manage_legacy_akira": true,
   "strategy": {
+    "studio_signals": false,
     "min_score_pending": 68.0,
     "min_rr_pending": 2.2,
     "min_pending_distance_atr": 0.22,

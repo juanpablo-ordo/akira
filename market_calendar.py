@@ -99,6 +99,14 @@ def state_for(symbol, now_utc=None, cfg=None):
         if start<=dt<end:
             return MarketState(False,'CIERRE EXTRAORDINARIO · '+str(row.get('reason','Comunicado del bróker')),end,
                 str(row.get('source') or 'Horario extraordinario configurado por el usuario; verifica el comunicado del bróker'))
+    from fx_markets import major
+    if major(s):
+        ny = dt.astimezone(ZoneInfo('America/New_York'))
+        closing = ny.weekday() == 4 and ny.hour >= 17
+        if closing or ny.weekday() == 5 or ny.weekday() == 6 and ny.hour < 17:
+            opening = (ny + timedelta(days=(6-ny.weekday())%7)).replace(hour=17,minute=0,second=0,microsecond=0)
+            return MarketState(False,'CERRADO FIN DE SEMANA',opening.astimezone(UTC),'Horario FX orientativo; confirmar con MT5')
+        return MarketState(True,'ABIERTO',source='Horario FX orientativo; confirmar con MT5')
     if s.startswith('XAU'):
         return xau_state(dt)
     return MarketState(True,"ABIERTO")
