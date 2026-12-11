@@ -210,7 +210,13 @@ class CandleChart(QWidget):
         super().__init__(parent);self.bars=[];self.levels={};self.series={};self._signature=None;self._valid_bars=[]
         self._chart_cache=None;self._cache_geometry=None;self._raster_count=0
         self._resize_plot=QTimer(self);self._resize_plot.setSingleShot(True);self._resize_plot.setInterval(120);self._resize_plot.timeout.connect(self.finish_resize)
-        self.setMinimumHeight(95);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
+        from studio059.chart import Chart
+        self.plot = Chart()
+        self.plot.setParent(self)
+        self.plot.hide()
+        self.plot_mode = 'Precio'
+        self.plot_frame = 'H1'
+        self.setMinimumHeight(180);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
     def set_data(self,bars,levels=None,series=None):
         bars=list(bars or [])[-95:];valid=[]
         for row in bars:
@@ -220,7 +226,8 @@ class CandleChart(QWidget):
                     valid.append((*values,row.get('closed',True)))
             except (AttributeError,ValueError,TypeError):continue
         levels=dict(levels or {});series={name:tuple(values) for name,values in (series or {}).items()}
-        signature=(tuple(valid),tuple(sorted(levels.items())),tuple(series.items()))
+        signature=(tuple(valid),tuple((r.get('time'),r.get('tick_volume',r.get('volume'))) for r in bars),
+                   tuple(sorted(levels.items())),tuple(series.items()),self.plot_mode,self.plot_frame)
         self.bars=bars
         if signature!=self._signature:
             self._valid_bars=valid;self.levels=levels;self.series=series;self._signature=signature;self._chart_cache=None;self.update()
@@ -239,7 +246,31 @@ class CandleChart(QWidget):
         painter=QPainter(self)
         if self._cache_geometry==geometry:painter.drawPixmap(0,0,self._chart_cache)
         else:painter.drawPixmap(QRectF(self.rect()),self._chart_cache,QRectF(self._chart_cache.rect()))
+    def set_mode(self,mode):
+        self.plot_mode=mode
+        self._signature=None
+        self._chart_cache=None
+        self.update()
+    def wheelEvent(self,event):
+        self.plot.wheelEvent(event)
+        self._chart_cache=None
+        self.update()
     def _draw_plot(self,p):
+        from studio059.market import Bar
+        bars=[];forming=None
+        for row in self.bars:
+            try:
+                bar=Bar(int(row.get('time',0)),*(float(row[k]) for k in ('open','high','low','close')),float(row.get('tick_volume',row.get('volume',0)) or 0))
+                if row.get('closed',True):bars.append(bar)
+                else:forming=bar
+            except (ValueError,TypeError,KeyError):continue
+        self.plot.resize(self.size())
+        self.plot.set_data(bars,self.plot_frame,self.plot_mode)
+        self.plot.forming=forming
+        self.plot.set_levels([(str(k),float(v),INK['pink'] if str(k).endswith('SL') else INK['cyan'])
+                             for k,v in self.levels.items() if isinstance(v,(float,int))])
+        self.plot.draw(p)
+    def _draw_legacy_plot(self,p):
         rect=QRectF(self.rect()).adjusted(3,3,-64,-18);p.setPen(QPen(QColor('#10334b'),.6))
         for n in range(1,5):p.drawLine(QPointF(rect.left(),rect.top()+n*rect.height()/5),QPointF(rect.right(),rect.top()+n*rect.height()/5))
         valid=self._valid_bars
@@ -311,7 +342,11 @@ class AvatarWidget(QWidget):
         options = getattr(self.window(), '_visual_studio', {})
         brain.accent = options.get('accent', '#23ddf4')
         brain.secondary = options.get('secondary', '#ed58cc')
-        brain.set_fps(8 if self.reduce_motion else 24)
+        brain.set_shape(options.get('avatar_shape','Samoyedo'))
+        brain.motion.autonomous=options.get('avatar_autonomous',True)
+        brain.motion.learn=options.get('avatar_learn',True)
+        brain.glow=max(0.,min(1.,float(options.get('glow',65))/100))
+        brain.set_fps(8 if self.reduce_motion else options.get('avatar_fps',24))
         if self.reduce_motion or not brain.isVisible():
             brain.timer.stop()
         elif not brain.timer.isActive():

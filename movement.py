@@ -77,6 +77,14 @@ def movement_pending(frames):
                   signal.description() + ' ' + reason, 'M5', f.atr)]
 
 
+def impulse_conflict(frames, now, side):
+    frame=frames.get('M5')
+    signal=movement(frame.bars,now) if frame else None
+    if signal and signal.side and side==-signal.side:
+        return signal.description()+' La nueva entrada contraria espera una recuperación confirmada.'
+    return ''
+
+
 def event_message(now):
     from scheduled_events import schedule
     near = [(t, label) for t, label in schedule() if -3600 <= t - now <= 7200]

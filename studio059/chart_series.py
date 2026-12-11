@@ -2,7 +2,7 @@
 from .analytics import extra
 from .core import FRAMES
 def series(bars,frame,keys):
-    output={k:[] for k in keys};span=FRAMES[frame]
+    output={k:[] for k in keys};span={'M1':60,'M5':300,'D1':86400,'W1':604800,**FRAMES}[frame]
     for i,b in enumerate(bars):
         if i<49:
             for k in keys:output[k].append(None)

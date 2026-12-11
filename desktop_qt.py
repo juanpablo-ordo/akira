@@ -171,21 +171,8 @@ class StudioWindow(QMainWindow):
         table=DataTable(columns);self.tables.append(table);table.setHorizontalHeaderLabels([self.text(t) for t in columns]);return table
     def avatar(self,parent,height=160):
         widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget)
+        widget.fusion_root=self.controller.folder
         widget.enable_cortex()
-        prefs = QSettings('AKIRA','ClassicStudio')
-        widget.cortex.setVisible(prefs.value('avatar/mode','cortex') == 'cortex')
-        widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        def choose(point):
-            menu = QMenu(widget)
-            use_classic = not widget.cortex.isHidden()
-            action = menu.addAction('Usar avatar clásico' if use_classic else 'Usar cerebro de Studio')
-            if menu.exec(widget.mapToGlobal(point)) == action:
-                prefs.setValue('avatar/mode','classic' if use_classic else 'cortex')
-                for avatar in self.avatars:
-                    avatar.cortex.setVisible(not use_classic)
-                    avatar.update_cortex()
-                    avatar.update()
-        widget.customContextMenuRequested.connect(choose)
         return widget
 
     def build_sidebar(self,outer):
@@ -318,12 +305,9 @@ class StudioWindow(QMainWindow):
         draft.dirty_paths.add('symbols.'+symbol)
         self.controller.save(draft)
 
-    def open_laboratory(self):
-        from PySide6.QtCore import QProcess
-        args = [] if getattr(sys, "frozen", False) else [str(Path(__file__).with_name("Akira.py"))]
-        ok, _ = QProcess.startDetached(sys.executable, args + ["--laboratorio"])
-        if not ok:
-            self.show_error("No se pudo abrir el laboratorio de análisis.")
+    def set_chart_mode(self,chart,mode):
+        chart.set_mode(mode)
+        self.render_analysis()
 
     def observe_symbol(self):
         symbol = self.observe_name.text().strip()
@@ -338,7 +322,6 @@ class StudioWindow(QMainWindow):
         self.observe_name.setPlaceholderText('Símbolo exacto de MT5, p. ej. EURUSDm')
         self.observe_name.setMaxLength(32)
         scan.addWidget(self.observe_name)
-        scan.addWidget(self.btn("LABORATORIO", self.open_laboratory, glyph="chart"))
         scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
         scan.addWidget(self.btn('RIESGO Y CICLO DEL PAR', self.manage_fx, glyph='shield'))
         layout.addLayout(scan)
@@ -381,7 +364,12 @@ class StudioWindow(QMainWindow):
         for symbol in ('BTCUSDm','XAUUSDm'):
             card=self.card(symbol,'analysis');price=label('—','title');card.heading.addWidget(price)
             stats=self.table(['Indicador','Valor','Contexto']);stats.setMinimumHeight(250);stats.setMaximumHeight(430);card.body.addWidget(stats)
-            chart=CandleChart();card.body.addWidget(chart,1)
+            modes=ChoiceBox()
+            for title,key in (('Precio','Precio'),('RSI','rsi14'),('MACD','macd'),('ATR','atr14'),('ADX','adx14_simple'),('Volumen relativo','volume_ratio'),('Volumen','Volumen')):
+                modes.addItem(title,key)
+            card.body.addWidget(modes)
+            chart=CandleChart();chart.setMinimumHeight(280);card.body.addWidget(chart,1)
+            modes.currentIndexChanged.connect(lambda _=0,c=chart,m=modes:self.set_chart_mode(c,m.currentData()))
             legend=label('','muted');legend.setWordWrap(True);card.body.addWidget(legend)
             left.addWidget(card,1);self.analysis_widgets[symbol]=(price,stats,chart,legend)
         card=self.card('ESTADO Y ANTIGÜEDAD DE DATOS','clock');self.analysis_sources=self.table(['Fuente','Estado','Antigüedad','APORTE O MOTIVO']);card.body.addWidget(self.analysis_sources,1);right.addWidget(card,3)
@@ -1070,6 +1058,8 @@ class StudioWindow(QMainWindow):
             report = info.get('movement_m5') or {}
             if report and not stale and v.get('connected') and tf == 'M5':
                 levels.update({'Ruptura superior M5': report['high'], 'Ruptura inferior M5': report['low']})
+            chart.plot_frame=tf
+            chart.plot.display_zone=self.cfg["locale"]["timezone"]
             chart.set_data(bars,levels,overlays)
             series_guide=[f'{name}: {indicator_description(name.lower().replace(" ",""))}' for name in overlays]
             chart.setToolTip('\n'.join(series_guide+[f'{name}  {number(value)}' for name,value in levels.items()]))
@@ -1571,11 +1561,13 @@ class StudioWindow(QMainWindow):
             summary=copy.deepcopy((self.controller.view.get('research') or {}).get('strategy_lab') or {})
             self.controller.job('export_strategies',lambda:{'path':export_html(summary,Path(folder)/'AKIRA_estrategias')},'exported')
     def show_study(self):
-        if self.private:self.dialog_text('ESTUDIO Y COMPARACIÓN','Resultados ocultos por privacidad. Pulsa el control de la cuenta para mostrarlos.');return
-        from strategy_research import TRADING_CHANNELS
-        fields={key:self.controller.view.get(key) for key in ('quality_study','selection_evidence','selection_configuration','confirmed_strategy_outcomes','position_closures')}
-        references='\n'.join(f'[{name}]({url}) · {topic}' for name,url,topic in TRADING_CHANNELS)
-        self.dialog_text('ESTUDIO Y COMPARACIÓN','Resultados confirmados: '+str(len(fields.get('confirmed_strategy_outcomes') or []))+'\nCierres recibidos: '+str(len(fields.get('position_closures') or []))+'\n\nAkira compara casos simulados y cierres confirmados. Una muestra pequeña no demuestra que una variante sea mejor. El informe conserva cada cierre y sus costes.\n\nCanales para estudiar escenarios e invalidaciones\n'+references)
+        from integrated_research import StudyDialog
+        if getattr(self,'_study_dialog',None):
+            self._study_dialog.show();self._study_dialog.raise_();return
+        self._study_dialog=StudyDialog(self)
+        self._study_dialog.finished.connect(lambda _:setattr(self,'_study_dialog',None))
+        self._study_dialog.show()
+
     def open_memories(self):
         rows=self.controller.assistant.chats.memories();text='\n\n'.join(str(r['id'])+' · '+r['body'] for r in rows)
         dialog,box=self.dialog_text('MEMORIA',text)
@@ -1890,12 +1882,23 @@ class StudioWindow(QMainWindow):
     def start_call(self):
         if self.controller.voice and not self.controller.voice.stop_event.is_set():return
         voice=self.voice_selector.currentData()
-        if not voice or not voice.get('installed'):self.show_error('Selecciona o descarga una voz compatible con el idioma elegido.');return
+        neural=self.cfg['studio'].get('call_backend')=='azure'
+        if neural:
+            from akira_secrets import get_secret
+            if not get_secret('AZURE_SPEECH_KEY') or not get_secret('AZURE_SPEECH_REGION'):
+                self.show_error('Guarda la clave y región de Azure Speech en Ajustes → Fuentes y conexiones.');return
+            voice={'installed':True,'id':'azure','language':'es','backend':'azure'}
+        elif not voice or not voice.get('installed'):self.show_error('Selecciona o descarga una voz compatible con el idioma elegido.');return
         from voice_session import VoiceSession
         self.stop_call();options=copy.deepcopy(self.cfg['voice']);options.update(self.call_audio_options())
         options.update(streaming_call=True,silence_chunks=5)
         self.save_call_audio()
-        self.controller.voice=VoiceSession(self.controller.folder,lambda data:self.controller.emit('voice',data),options,voice)
+        if neural:
+            from integrated_voice import NeuralSession
+            options.update(azure_input=self.cfg['studio'].get('azure_input',''),azure_output=self.cfg['studio'].get('azure_output',''))
+            session_class=NeuralSession
+        else:session_class=VoiceSession
+        self.controller.voice=session_class(self.controller.folder,lambda data:self.controller.emit('voice',data),options,voice)
         self.controller.begin_call(self.controller.voice);self.controller.voice.start()
         self.voice_error.clear();self.voice_error.hide();self.update_call_controls()
     def preview_voice(self):

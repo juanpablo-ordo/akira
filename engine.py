@@ -1166,6 +1166,16 @@ class Engine:
         if action == 'observe_symbol':
             from classic_research import inspect_symbol
             return inspect_symbol(g.api, cmd.get('symbol'), g.clock())
+        if action == 'study_history':
+            from integrated_research import history
+            if cmd.get('symbol') not in self.cfg['symbols']:
+                return {'ok':False,'error':'El instrumento no pertenece a esta configuración.'}
+            return history(g.api,cmd.get('symbol'),cmd.get('frame'),g.clock())
+        if action == 'study_ticks':
+            from integrated_research import ticks
+            if cmd.get('symbol') not in self.cfg['symbols']:
+                return {'ok':False,'error':'Instrumento no configurado.'}
+            return ticks(g.api,cmd['symbol'],g.clock())
         if action=='assistant_snapshot':return {'ok':True,'snapshot':self.view()}
         if action=='refresh_sources':
             if self.context:
@@ -1534,6 +1544,10 @@ class Engine:
             'evolution_model':self.cfg.get('evolution',{}).get('analysis_model')}
 
     def entry_quality_guard(self,plan,snap):
+        from movement import impulse_conflict
+        cache=self.planner.caches.get(plan.symbol)
+        conflict=impulse_conflict(cache.frames,self.g.clock(),plan.side) if cache else ''
+        if conflict:raise Blocked(conflict)
         # Direct runners use the same market-regime caution as pending entries.
         # Existing positions are supervised separately and are never blocked.
         if getattr(plan,'lane','')=='RUNNER':

@@ -12,8 +12,8 @@ def answer_plan(question,style='natural',maximum=1200):
     from conversation_intent import casual_generation
     if not detailed and casual_generation(question):
         return {'tokens':max(128,min(int(maximum),256)),'words':65,'timeout':120,'detail':False}
-    return {'tokens':max(128,min(int(maximum),1024 if detailed else 512)),
-            'words':260 if detailed else 110,'timeout':210 if detailed else 120,
+    return {'tokens':max(128,min(int(maximum),min(2048,int(maximum)) if detailed else 1024)),
+            'words':500 if detailed else 260,'timeout':210 if detailed else 120,
             'detail':detailed}
 
 

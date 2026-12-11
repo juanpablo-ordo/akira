@@ -5,11 +5,12 @@ from .credentials import get as credential
 import os,re,time,threading
 VOICES={"es-ES":["es-ES-ElviraNeural","es-ES-AlvaroNeural"],"en-US":["en-US-JennyNeural","en-US-GuyNeural"],"zh-CN":["zh-CN-XiaoxiaoNeural","zh-CN-YunxiNeural"]}
 class SpeechEngine:
-    def __init__(self):
+    def __init__(self,credentials=None):
+        self.credentials=credentials or credential
         self.lock=threading.RLock();self.cancel=threading.Event();self.active=None;self.busy=False;self.last_language="es-ES";self.input_id="";self.output_id=""
     def _config(self,language,voice=None):
         import azure.cognitiveservices.speech as sdk
-        key=credential("AKIRA_AZURE_SPEECH_KEY","");region=credential("AKIRA_AZURE_SPEECH_REGION","")
+        key=self.credentials("AKIRA_AZURE_SPEECH_KEY","");region=self.credentials("AKIRA_AZURE_SPEECH_REGION","")
         if not key or not re.fullmatch(r"[a-z0-9]+",region):raise RuntimeError("Configura clave y región de Azure Speech en el entorno")
         if language=="AUTO":language=self.last_language
         if language not in VOICES:raise ValueError("Idioma no configurado")
@@ -53,15 +54,18 @@ class SpeechEngine:
         finally:
             try:recog.stop_continuous_recognition_async().get()
             finally:self._end()
-    def speak(self,text,language,voice=None,rate=0):
+    def speak(self,text,language,voice=None,rate=0,volume=100,on_level=lambda _:None):
         import html
         if language=="AUTO":language=self.last_language
         sdk,cfg=self._config(language,voice)
         audio=sdk.audio.AudioOutputConfig(device_name=self.output_id) if self.output_id else sdk.audio.AudioOutputConfig(use_default_speaker=True)
+        cfg.set_speech_synthesis_output_format(sdk.SpeechSynthesisOutputFormat.Raw24Khz16BitMonoPcm)
         synth=sdk.SpeechSynthesizer(speech_config=cfg,audio_config=audio)
+        from .audio_level import rms
+        synth.synthesizing.connect(lambda evt:on_level(rms(evt.result.audio_data)))
         voice_name=cfg.speech_synthesis_voice_name
         rate=max(-20,min(20,int(rate)))
-        ssml='<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="'+language+'"><voice name="'+voice_name+'"><prosody rate="'+str(rate)+'%">'+html.escape(text[:4000])+'</prosody></voice></speak>'
+        ssml='<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="'+language+'"><voice name="'+voice_name+'"><prosody volume="'+str(max(0,min(100,int(volume))))+'" rate="'+str(rate)+'%">'+html.escape(text[:4000])+'</prosody></voice></speak>'
         self._begin(synth,"speak")
         try:
             result=synth.speak_ssml_async(ssml).get()

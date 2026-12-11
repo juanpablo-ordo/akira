@@ -8,6 +8,12 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'AVATAR PROCEDURAL':'PROCEDURAL AVATAR',
+    'Forma del avatar':'Avatar shape',
+    'Fluidez del avatar (FPS)':'Avatar frame rate (FPS)',
+    'Gestos autónomos':'Autonomous gestures',
+    'Guardar variaciones de gestos':'Save gesture variations',
+    'Proveedor de voz':'Voice provider',
     'LABORATORIO':'RESEARCH LAB',
     'ANALIZAR SÍMBOLO M5':'ANALYZE M5 SYMBOL',
     'RIESGO Y CICLO DEL PAR':'PAIR RISK AND CYCLE',

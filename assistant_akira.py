@@ -581,6 +581,12 @@ class AkiraAssistant:
 
     def _research_query(self,message):
         """Resolve short follow-ups like “dame otras fuentes” to the prior topic."""
+        from conversation_core import folded
+        if re.fullmatch(r'(?:(?:dime|cuentame|explicame)\s+)?(?:de que trata|como se juega|y la historia|y su historia)[ .?!]*',folded(message)):
+            for row in reversed(self.dialogue.history(self.history)):
+                prior=str(row.get('text') or '').strip()
+                if row.get('role')=='user' and prior and folded(prior)!=folded(message):
+                    return prior+' '+str(message)
         if is_context_followup(message):return self.dialogue.resolve(message,self.history)['question']
         if not self._source_followup(message):return str(message or '').strip()
         for row in reversed(self.dialogue.history(self.history)):
@@ -604,6 +610,8 @@ class AkiraAssistant:
         if needs_web_verification(m):return True
         from conversation_core import needs_research
         if not needs_research(message):return False
+        if re.search(r'\b(?:de que trata|que sabes (?:de|sobre)|que opinas (?:de|sobre))\b',__import__('conversation_core').folded(message)):
+            return True
         # Programming/how-to/math should be answered directly unless the user asks
         # for docs/news/sources. Named factual questions benefit from corroboration.
         if re.search(r'\b(python|javascript|c\+\+|java|código|codigo|programa|programar|calculadora|funci[oó]n|error|bug|script|sql|html|css)\b',m):
@@ -1124,7 +1132,8 @@ class AkiraAssistant:
             # Web y YouTube se descubren EN PARALELO antes de redactar. Trading usa
             # siempre evidencia pública reciente además del snapshot/cache interno.
             aggressive=bool(cfg.get('aggressive_research',True))
-            want_youtube=wants_video
+            review_topic=bool(re.search(r'(?i)\b(?:que opinas|qu[eé] sabes|de qu[eé] trata|juegos?|videojuegos?|gameplay|reseñas?|reviews?|pel[ií]culas?|trailers?|series?|an[aá]lisis|bitcoin|btc|xau|oro|trading)\b',research_query))
+            want_youtube=wants_video or review_topic
             variants=self._research_variants(research_query,trading=trading,limit=int(cfg.get('research_query_variants',4) if deep else cfg.get('fast_research_variants',2)))
             from classic_research import headline_topic
             topic = headline_topic(research_query)
@@ -1294,7 +1303,7 @@ class AkiraAssistant:
             timeout=timeout,total_timeout=timeout,max_rounds=rounds,
             reasoning=bool(cfg.get('local_reasoning',True)) and deep,cancel_event=self._cancel_event,
             keep_alive=keep_model,
-            options={'num_predict':(768 if small_context else 2400) if deep else min(600 if trading else 256,int(cfg.get('fast_chat_max_tokens',1200))),
+            options={'num_predict':(768 if small_context else 2400) if deep else min(1200,int(cfg.get('fast_chat_max_tokens',1200))),
                      'temperature':0.0 if source_rows else .2,**memory_options},
             context_char_budget=context_budget)
         if self._cancel_event.is_set():raise RuntimeError('Análisis detenido por el usuario')

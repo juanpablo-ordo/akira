@@ -200,6 +200,9 @@ def runner_plan(symbol,frames,quote,cfg,context=None):
     from strategy_adaptation import candidate_decision,frame_features
     from dataclasses import replace
     candidates,detail=baseline_runner_candidates(symbol,frames,quote,cfg,context)
+    if cfg['runner']['enabled'] and cfg['strategy'].get('studio_signals'):
+        from classic_signals import runner_candidates
+        candidates.extend(runner_candidates(symbol,frames,quote))
     from strategy_choice import allows,tag
     eligible=[(tag(plan,cfg),reason) for plan,reason in candidates if allows(plan,cfg)]
     if candidates and not eligible:return None,'La estrategia elegida para esta sesión no autoriza esta familia de runner.'
