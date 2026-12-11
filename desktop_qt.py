@@ -318,6 +318,13 @@ class StudioWindow(QMainWindow):
         draft.dirty_paths.add('symbols.'+symbol)
         self.controller.save(draft)
 
+    def open_laboratory(self):
+        from PySide6.QtCore import QProcess
+        args = [] if getattr(sys, "frozen", False) else [str(Path(__file__).with_name("Akira.py"))]
+        ok, _ = QProcess.startDetached(sys.executable, args + ["--laboratorio"])
+        if not ok:
+            self.show_error("No se pudo abrir el laboratorio de análisis.")
+
     def observe_symbol(self):
         symbol = self.observe_name.text().strip()
         if symbol:
@@ -331,6 +338,7 @@ class StudioWindow(QMainWindow):
         self.observe_name.setPlaceholderText('Símbolo exacto de MT5, p. ej. EURUSDm')
         self.observe_name.setMaxLength(32)
         scan.addWidget(self.observe_name)
+        scan.addWidget(self.btn("LABORATORIO", self.open_laboratory, glyph="chart"))
         scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
         scan.addWidget(self.btn('RIESGO Y CICLO DEL PAR', self.manage_fx, glyph='shield'))
         layout.addLayout(scan)
@@ -552,7 +560,7 @@ class StudioWindow(QMainWindow):
         brand='AKIRA '+DISPLAY_VERSION
         self.brand.setText(brand)
         QApplication.instance().setApplicationDisplayName(brand)
-        self.setWindowTitle('AKIRA '+DISPLAY_VERSION);desktop=effective_desktop(desktop or self.controller.cfg.get('desktop'));wallpaper=copy.deepcopy(studio.get('wallpaper') or {});profile=desktop.get('performance_profile','Equilibrado');self._render_interval=.8 if profile=='Ahorro de energía' else .3 if profile=='Rendimiento' else .7
+        self.setWindowTitle(brand);desktop=effective_desktop(desktop or self.controller.cfg.get('desktop'));wallpaper=copy.deepcopy(studio.get('wallpaper') or {});profile=desktop.get('performance_profile','Equilibrado');self._render_interval=.8 if profile=='Ahorro de energía' else .3 if profile=='Rendimiento' else .7
         self._saving_ui=profile=='Ahorro de energía';self._visual_studio_profile=profile
         for wave in self.findChildren(SignalWave):wave.set_saving(self._saving_ui or bool(studio.get('reduce_motion')))
         if profile=='Ahorro de energía':wallpaper.update(fps=min(3,wallpaper.get('fps',30)),quality=min(50,wallpaper.get('quality',70)),max_cpu_percent=min(5,wallpaper.get('max_cpu_percent',10)))

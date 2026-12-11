@@ -87,3 +87,28 @@ def event_message(now):
         t, label = min(future)
         return f'{label} en {int((t-now)//60)} min · vigilar ambos lados. '
     return 'Ventana posterior al FOMC · comprobar spread y confirmación al cierre. '
+
+
+def event_scenarios(bars, now):
+    """Freeze the reference range at the announcement; exclude the forming candle."""
+    from scheduled_events import schedule
+    events = [(stamp, label) for stamp, label in schedule() if -7200 <= stamp-now <= 7200]
+    if not events:
+        return {}
+    # Keep the decision's original levels through the press conference.
+    stamp, label = min(events)
+    cutoff = min(stamp, now)
+    rows = [b for b in bars if b.time+300 <= cutoff][-12:]
+    if len(rows) != 12 or cutoff-rows[-1].time-300 >= 300:
+        return {}
+    if any(b.time-a.time != 300 for a,b in zip(rows,rows[1:])):
+        return {}
+    if any(not all(isfinite(x) and x > 0 for x in (b.low,b.high)) or b.low>b.high for b in rows):
+        return {}
+    high, low = max(b.high for b in rows), min(b.low for b in rows)
+    if high<=low:
+        return {}
+    text = (f'{label}: vigilar {high:g} arriba y {low:g} abajo. '
+            'LIMIT tras ruptura y retesteo; runner sujeto a confirmación de estructura, spread y riesgo.')
+    return {'event_utc':stamp,'range_through':rows[-1].time+300,'high':high,'low':low,
+            'phase':'preparación' if now<stamp else 'seguimiento','text':text}

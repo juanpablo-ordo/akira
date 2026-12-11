@@ -8,6 +8,9 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'LABORATORIO':'RESEARCH LAB',
+    'ANALIZAR SÍMBOLO M5':'ANALYZE M5 SYMBOL',
+    'RIESGO Y CICLO DEL PAR':'PAIR RISK AND CYCLE',
  'Ganancia objetivo por orden (USD)':'Profit target per order (USD)',
  'INICIAR OPERATIVA':'START TRADING',
  'PAUSAR NUEVAS ENTRADAS':'PAUSE NEW ENTRIES',
