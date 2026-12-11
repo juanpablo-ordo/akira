@@ -47,7 +47,10 @@ def control_geometry(window,widget,check_text=False):
     y=widget.winfo_rooty()-window.winfo_rooty()
     inside=bool(widget.winfo_ismapped() and width>0 and height>0 and x>=-2 and y>=-2
         and x+width<=window.winfo_width()+2 and y+height<=window.winfo_height()+2)
-    result={'x':x,'y':y,'width':width,'height':height,'inside':inside}
+    result={'x':x,'y':y,'width':width,'height':height,'inside':inside,
+            'mapped':bool(widget.winfo_ismapped()),'manager':widget.winfo_manager(),
+            'parent_width':widget.master.winfo_width(),'parent_height':widget.master.winfo_height(),
+            'parent_mapped':bool(widget.master.winfo_ismapped())}
     if check_text:
         from tkinter import font
         face=font.Font(root=widget,font=widget.cget('font'))
