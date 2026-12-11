@@ -47,3 +47,11 @@ class FusedDesktop(unittest.TestCase):
                copy_rates_from_pos=lambda *a:[])
         with patch.object(api,'account_info',side_effect=[NS(login=1,server='A'),NS(login=2,server='A')],create=True):
             self.assertFalse(history(api,'BTCUSDm','M15',10000)['ok'])
+
+    def test_numbered_title_and_followup_do_not_pick_another_game(self):
+        from web_facts import _matches_requested_publisher,public_subject
+        self.assertEqual(public_subject('que opinas de gta6 dime de que trata'),'gta 6')
+        self.assertFalse(_matches_requested_publisher('gta 6',{'title':'Grand Theft Auto V',
+            'url':'https://www.rockstargames.com/gta-v','text':'Grand Theft Auto V'}))
+        self.assertTrue(_matches_requested_publisher('gta 6',{'title':'Grand Theft Auto VI',
+            'url':'https://www.rockstargames.com/VI','text':'Grand Theft Auto VI'}))

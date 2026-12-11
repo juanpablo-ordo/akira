@@ -325,7 +325,7 @@ class StudioWindow(QMainWindow):
         scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
         scan.addWidget(self.btn('RIESGO Y CICLO DEL PAR', self.manage_fx, glyph='shield'))
         layout.addLayout(scan)
-        self.studio_signals = QCheckBox('Incluir señales Studio de ruptura y retroceso en las órdenes')
+        self.studio_signals = QCheckBox('Estrategias integradas de Studio · ruptura, retroceso y runners')
         self.studio_signals.setToolTip('Experimental. Compiten con las candidatas clásicas bajo los límites vigentes. Guardá con APLICAR ESTRATEGIA.')
         self.studio_signals.setChecked(self.cfg['strategy'].get('studio_signals', False))
         layout.addWidget(self.studio_signals)
