@@ -2,6 +2,7 @@ import copy,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 from PySide6.QtWidgets import QApplication,QDialog,QVBoxLayout,QMessageBox
+from PySide6.QtCore import QCoreApplication,QEvent
 from settings import DEFAULT,load_config,save_config
 
 
@@ -64,6 +65,19 @@ class GestureFusion(unittest.TestCase):
             self.assertFalse(GestureLibrary(self.root/'studio').rows)
             self.assertEqual(marker.read_text(),'unchanged')
         finally:dialog.close();self.app.processEvents()
+
+    def test_repair_notice_uses_studio_avatar_and_destroyed_views_are_unregistered(self):
+        count=len(self.window.avatars)
+        self.window.handle_event({'kind':'ai_repair','data':{'ready':True}})
+        self.app.processEvents()
+        self.assertEqual(len(self.window.avatars),count+1)
+        sticker=self.window.avatars[-1]
+        self.assertEqual(sticker.cortex.avatar_shape,'Samoyedo')
+        self.assertIs(sticker.cortex.motion,self.window.avatar_motion)
+        dialog=sticker.window();dialog.close()
+        QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
+        self.assertEqual(len(self.window.avatars),count)
+        self.window.apply_visual(self.window.cfg['studio'])
 
     def test_motion_preferences_validate_and_survive_save_reload(self):
         panel=self.window.settings_panel

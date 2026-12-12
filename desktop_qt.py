@@ -172,12 +172,21 @@ class StudioWindow(QMainWindow):
     def table(self,columns):
         table=DataTable(columns);self.tables.append(table);table.setHorizontalHeaderLabels([self.text(t) for t in columns]);return table
     def avatar(self,parent,height=160):
-        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget)
+        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);parent.addWidget(widget)
+        self.integrate_avatar(widget)
+        return widget
+
+    def integrate_avatar(self,widget):
+        self.avatars.append(widget)
+        identity=id(widget)
+        widget.destroyed.connect(lambda *_args,key=identity:self._forget_avatar(key))
         widget.fusion_root=self.controller.folder
         widget.fusion_window=self
         widget.avatar_motion=self.avatar_motion
         widget.enable_cortex()
-        return widget
+
+    def _forget_avatar(self,identity):
+        self.avatars[:]=[widget for widget in self.avatars if id(widget)!=identity]
 
     def build_sidebar(self,outer):
         from PySide6.QtWidgets import QFrame
@@ -802,6 +811,7 @@ class StudioWindow(QMainWindow):
                 sticker=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False),dialog)
                 sticker.setFixedSize(110,110)
                 dialog.layout().insertWidget(1,sticker)
+                self.integrate_avatar(sticker)
             else:self.information('Reparación pendiente',human(data.get('detail') or data.get('error') or 'No se confirmó la reparación. Revisa la conexión y vuelve a intentarlo.'))
         elif kind=='knowledge' and data.get('stage')!='ACTUALIZANDO':
             self.controller.notify('Biblioteca de conversación',str(data.get('detail') or data.get('stage') or 'Estado actualizado'))
