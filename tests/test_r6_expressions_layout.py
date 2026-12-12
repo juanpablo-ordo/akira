@@ -172,6 +172,17 @@ class TkRegressions(unittest.TestCase):
         self.root.update_idletasks()
         self.assertFalse(control_geometry(self.root,control,True)['inside'])
 
+    def test_compact_check_waits_for_a_late_map_but_rejects_persistent_clipping(self):
+        from native_ui_check import settled_control_geometry
+        self.root.geometry('400x250+0+0')
+        title=tk.Label(self.root,text='¿Qué necesitas?',font=('DejaVu Sans',11))
+        self.root.after(350,lambda:title.place(x=20,y=20))
+        result=settled_control_geometry(self.root,{'welcome_title':title})
+        self.assertTrue(result['welcome_title']['passed'])
+        title.place(x=-40,y=20);self.root.update_idletasks()
+        result=settled_control_geometry(self.root,{'welcome_title':title},timeout=.15)
+        self.assertFalse(result['welcome_title']['passed'])
+
 
 if __name__ == '__main__':
     unittest.main()

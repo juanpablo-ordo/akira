@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib, json, os,base64,threading,uuid
 from pathlib import Path
 
-NAMES=("OPENAI_API_KEY","CUSTOM_AI_API_KEY","COINGLASS_API_KEY","YOUTUBE_API_KEY","YOUTUBE_COOKIES_FILE")
+NAMES=("OPENAI_API_KEY","CUSTOM_AI_API_KEY","COINGLASS_API_KEY","YOUTUBE_API_KEY","YOUTUBE_COOKIES_FILE","AZURE_SPEECH_KEY","AZURE_SPEECH_REGION")
 _WRITE_LOCK=threading.RLock()
 
 def canonical_path():

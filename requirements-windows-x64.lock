@@ -1,4 +1,6 @@
 # CPython 3.11 x64 on Windows. Resolved and installed with hashes in run 43779197464.
+azure-cognitiveservices-speech==1.53.1 --hash=sha256:9322a366001f9a353ee46bf498daf4768129f2b1dcf77866ffaae28c3a64b140
+azure-core==1.41.0 --hash=sha256:522b4011e8180b1a3dcd2024396a4e7fe9ac37fb8597db47163d230b5efe892d
 altgraph==0.17.5 --hash=sha256:f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597
 anyio==4.16.0 --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
 av==18.1.0 --hash=sha256:ea1480b7a8d5405cb5f382b344731bf125fd2c1c6fae3964f6c48595628387ff

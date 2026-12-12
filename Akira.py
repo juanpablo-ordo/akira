@@ -6,10 +6,7 @@ from windows_identity import set_identity,application_root
 
 if __name__=='__main__':
     set_identity()
-    parser=argparse.ArgumentParser();parser.add_argument('--sources-check');parser.add_argument('--low-resource-check');parser.add_argument('--https-check');parser.add_argument('--prepare-uninstall',action='store_true');parser.add_argument('--preview',action='store_true');parser.add_argument('--speech-worker');parser.add_argument('--speech-server');parser.add_argument('--app-root');parser.add_argument('--self-check');parser.add_argument('--first-run-check');parser.add_argument('--local-components-check');parser.add_argument('--sprite-ai-check');parser.add_argument('--installation-info');parser.add_argument('--legacy-ui',action='store_true',help=argparse.SUPPRESS);parser.add_argument('--update-job',help=argparse.SUPPRESS);parser.add_argument('--update-health',help=argparse.SUPPRESS);parser.add_argument('--laboratorio',action='store_true');args=parser.parse_args()
-    if args.laboratorio:
-        from studio059.workbench import main as laboratorio
-        sys.exit(laboratorio())
+    parser=argparse.ArgumentParser();parser.add_argument('--sources-check');parser.add_argument('--low-resource-check');parser.add_argument('--https-check');parser.add_argument('--prepare-uninstall',action='store_true');parser.add_argument('--preview',action='store_true');parser.add_argument('--speech-worker');parser.add_argument('--speech-server');parser.add_argument('--app-root');parser.add_argument('--self-check');parser.add_argument('--first-run-check');parser.add_argument('--local-components-check');parser.add_argument('--sprite-ai-check');parser.add_argument('--installation-info');parser.add_argument('--legacy-ui',action='store_true',help=argparse.SUPPRESS);parser.add_argument('--update-job',help=argparse.SUPPRESS);parser.add_argument('--update-health',help=argparse.SUPPRESS);args=parser.parse_args()
     if args.sources_check:
         import json
         from qa_sources_rev10 import run

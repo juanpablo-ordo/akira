@@ -766,6 +766,8 @@ class ContextWorker:
         r=self.cfg['research'];jobs={}
         if not r['enabled']:return jobs
         jobs['fed']=(r['news_refresh_seconds'],lambda:parse_rss(FED))
+        from integrated_research import research_jobs
+        jobs.update(research_jobs(self.cfg))
         if r.get('global_markets',True):
             for venue in ('OKX','Coinbase','Kraken','Bybit'):
                 jobs['venue:'+venue]=(max(30,float(r.get('global_interval_seconds',60))),lambda v=venue:market_feed(v))
@@ -1087,6 +1089,8 @@ class ContextWorker:
             if freshness('search:'+symbol)>0 and 'search:'+symbol not in component_errors:news.extend(sources.get('search:'+symbol,{}).get('data',[]))
             if freshness('technical:'+symbol)>0 and 'technical:'+symbol not in component_errors:news.extend(sources.get('technical:'+symbol,{}).get('data',[]))
         for name,row in sources.items():
+            if name.startswith('studio:') and freshness(name)>0 and not row.get('error') and isinstance(row.get('data'),list):
+                news.extend(item for item in row['data'] if isinstance(item,dict) and item.get('title'))
             if name.startswith('global_news:') and freshness(name)>0 and not row.get('error'):news.extend(row.get('data',[]))
             if name.startswith('event_news:') and freshness(name)>0 and not row.get('error'):news.extend(row.get('data',[]))
         seen=set();dedup=[]
@@ -1115,4 +1119,5 @@ class ContextWorker:
                 'macro':sources.get('macro:FRED',{}).get('data',{}) if freshness('macro:FRED') and not sources.get('macro:FRED',{}).get('error') else {},
                 'reference_sources':{name:{'url':url,'state':'Referencia pública; sin precio en tiempo real confirmado'} for name,url in REFERENCE_SOURCES.items()},
                 'models':sources.get('model',{}).get('data',{}) if freshness('model')>0 else {},'deep_review':deep_review,'deep_review_meta':deep_meta,
+                'studio_sources':{name[7:]:row for name,row in sources.items() if name.startswith('studio:') and freshness(name)>0 and not row.get('error')},
                 'meaning':'Contexto auxiliar de fuentes disponibles; puntuaciones no son probabilidades de beneficio'}

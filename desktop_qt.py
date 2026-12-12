@@ -93,6 +93,8 @@ def stylesheet(studio):
 class StudioWindow(QMainWindow):
     def __init__(self,folder,preview=False,start_actor=True,controller=None):
         super().__init__();self.controller=controller or StudioController(folder,preview,start_actor);self.cfg=self.controller.cfg
+        from studio059.gestures import GestureLibrary,Motion
+        self.avatar_motion=Motion(GestureLibrary(self.controller.folder/'studio'))
         # Release the native widget tree on its Qt thread after closeEvent has
         # joined owned workers. Python cycles must not destroy it on a decoder.
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -121,7 +123,7 @@ class StudioWindow(QMainWindow):
         from akira_expressions import get_catalog
         from akira_live2d import AvatarDirector
         catalog=get_catalog(self.asset_root)
-        self.director=AvatarDirector(catalog);self.avatars=[]
+        self.director=AvatarDirector(catalog);self.avatars=[];self._dead_avatar_ids=set()
         self.build_sidebar(outer)
         main=QWidget();main_box=QVBoxLayout(main);main_box.setContentsMargins(0,0,0,0);main_box.setSpacing(11);outer.addWidget(main,1)
         self.build_header(main_box);self.build_metrics(main_box)
@@ -170,23 +172,31 @@ class StudioWindow(QMainWindow):
     def table(self,columns):
         table=DataTable(columns);self.tables.append(table);table.setHorizontalHeaderLabels([self.text(t) for t in columns]);return table
     def avatar(self,parent,height=160):
-        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget)
-        widget.enable_cortex()
-        prefs = QSettings('AKIRA','ClassicStudio')
-        widget.cortex.setVisible(prefs.value('avatar/mode','cortex') == 'cortex')
-        widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        def choose(point):
-            menu = QMenu(widget)
-            use_classic = not widget.cortex.isHidden()
-            action = menu.addAction('Usar avatar clásico' if use_classic else 'Usar cerebro de Studio')
-            if menu.exec(widget.mapToGlobal(point)) == action:
-                prefs.setValue('avatar/mode','classic' if use_classic else 'cortex')
-                for avatar in self.avatars:
-                    avatar.cortex.setVisible(not use_classic)
-                    avatar.update_cortex()
-                    avatar.update()
-        widget.customContextMenuRequested.connect(choose)
+        widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);parent.addWidget(widget)
+        self.integrate_avatar(widget)
         return widget
+
+    def integrate_avatar(self,widget):
+        self._prune_avatars()
+        self.avatars.append(widget)
+        identity=id(widget)
+        widget.destroyed.connect(lambda *_args,key=identity:self._forget_avatar(key))
+        widget.fusion_root=self.controller.folder
+        widget.fusion_window=self
+        widget.avatar_motion=self.avatar_motion
+        widget.enable_cortex()
+
+    def _forget_avatar(self,identity):
+        # QObject.destroyed runs inside Qt's native destructor. Retain Python
+        # wrappers until the next ordinary UI operation, outside that stack.
+        self._dead_avatar_ids.add(identity)
+        for widget in list(self.director.listeners):
+            if id(widget)==identity:self.director.listeners.discard(widget)
+
+    def _prune_avatars(self):
+        if self._dead_avatar_ids:
+            self.avatars[:]=[widget for widget in self.avatars if id(widget) not in self._dead_avatar_ids]
+            self._dead_avatar_ids.clear()
 
     def build_sidebar(self,outer):
         from PySide6.QtWidgets import QFrame
@@ -318,12 +328,9 @@ class StudioWindow(QMainWindow):
         draft.dirty_paths.add('symbols.'+symbol)
         self.controller.save(draft)
 
-    def open_laboratory(self):
-        from PySide6.QtCore import QProcess
-        args = [] if getattr(sys, "frozen", False) else [str(Path(__file__).with_name("Akira.py"))]
-        ok, _ = QProcess.startDetached(sys.executable, args + ["--laboratorio"])
-        if not ok:
-            self.show_error("No se pudo abrir el laboratorio de análisis.")
+    def set_chart_mode(self,chart,mode):
+        chart.set_mode(mode)
+        self.render_analysis()
 
     def observe_symbol(self):
         symbol = self.observe_name.text().strip()
@@ -338,11 +345,10 @@ class StudioWindow(QMainWindow):
         self.observe_name.setPlaceholderText('Símbolo exacto de MT5, p. ej. EURUSDm')
         self.observe_name.setMaxLength(32)
         scan.addWidget(self.observe_name)
-        scan.addWidget(self.btn("LABORATORIO", self.open_laboratory, glyph="chart"))
         scan.addWidget(self.btn('ANALIZAR SÍMBOLO M5', self.observe_symbol, glyph='analysis'))
         scan.addWidget(self.btn('RIESGO Y CICLO DEL PAR', self.manage_fx, glyph='shield'))
         layout.addLayout(scan)
-        self.studio_signals = QCheckBox('Incluir señales Studio de ruptura y retroceso en las órdenes')
+        self.studio_signals = QCheckBox('Estrategias integradas de Studio · ruptura, retroceso y runners')
         self.studio_signals.setToolTip('Experimental. Compiten con las candidatas clásicas bajo los límites vigentes. Guardá con APLICAR ESTRATEGIA.')
         self.studio_signals.setChecked(self.cfg['strategy'].get('studio_signals', False))
         layout.addWidget(self.studio_signals)
@@ -381,7 +387,12 @@ class StudioWindow(QMainWindow):
         for symbol in ('BTCUSDm','XAUUSDm'):
             card=self.card(symbol,'analysis');price=label('—','title');card.heading.addWidget(price)
             stats=self.table(['Indicador','Valor','Contexto']);stats.setMinimumHeight(250);stats.setMaximumHeight(430);card.body.addWidget(stats)
-            chart=CandleChart();card.body.addWidget(chart,1)
+            modes=ChoiceBox()
+            for title,key in (('Precio + RSI + MACD + ATR','Completo'),('Precio','Precio'),('RSI','rsi14'),('MACD','macd'),('ATR','atr14'),('ADX','adx14_simple'),('Volumen relativo','volume_ratio'),('Volumen','Volumen')):
+                modes.addItem(title,key)
+            card.body.addWidget(modes)
+            chart=CandleChart();chart.set_mode('Completo');chart.setMinimumHeight(530);card.body.addWidget(chart,1)
+            modes.currentIndexChanged.connect(lambda _=0,c=chart,m=modes:self.set_chart_mode(c,m.currentData()))
             legend=label('','muted');legend.setWordWrap(True);card.body.addWidget(legend)
             left.addWidget(card,1);self.analysis_widgets[symbol]=(price,stats,chart,legend)
         card=self.card('ESTADO Y ANTIGÜEDAD DE DATOS','clock');self.analysis_sources=self.table(['Fuente','Estado','Antigüedad','APORTE O MOTIVO']);card.body.addWidget(self.analysis_sources,1);right.addWidget(card,3)
@@ -410,7 +421,31 @@ class StudioWindow(QMainWindow):
         positions_card=self.card('POSICIONES ABIERTAS EN MT5','account')
         self.analysis_positions_table=self.table(['Ticket','Símbolo','Sentido','Lote','SL','TP','P/L'])
         self.analysis_positions_table.setMinimumHeight(150);positions_card.body.addWidget(self.analysis_positions_table,1)
+        close_actions=QHBoxLayout()
+        close_actions.addWidget(self.btn('CERRAR SELECCIONADA',self.close_selected_position,'','stop'))
+        close_actions.addWidget(self.btn('CERRAR TODAS LAS DE AKIRA',lambda:self.close_selected_position(all_owned=True),'','stop'))
+        positions_card.body.addLayout(close_actions)
         right.addWidget(positions_card,2)
+
+    def close_selected_position(self,*_,all_owned=False):
+        view=self.controller.view
+        from mt5_connection import account_identity
+        account=account_identity(view.get('account') or {})
+        revision=(view.get('configuration') or {}).get('revision',0)
+        if not view.get('connected') or not account[0] or not account[1]:
+            self.show_error('Conecta la cuenta de MT5 antes de cerrar posiciones.');return
+        if all_owned:rows=[row for row in view.get('positions') or [] if row.get('owned')]
+        else:
+            row=self.analysis_positions_table.rows.get(self.analysis_positions_table.selected_key())
+            rows=[row] if row and row.get('owned') else []
+        if not rows:
+            self.information('Cerrar posiciones','Selecciona una posición abierta de Akira.');return
+        fields=('kind','ticket','symbol','magic','type','entry','sl','tp','volume','time')
+        selected=[{key:row.get(key) for key in fields} for row in rows]
+        details='\n'.join('#'+str(row['ticket'])+' · '+row['symbol'] for row in selected)
+        if self.confirm('Cerrar posiciones de Akira','Se solicitará el cierre a mercado de estos tickets:\n'+details):
+            self.controller.request({'action':'close_owned_positions','confirmed':True,
+                                     'action_account':account,'action_revision':revision,'positions':selected})
 
     def build_sources(self):
         _,layout=self.page();self.sources_split,(left,right)=self.split(layout,(3,2));card=self.card('FUENTES EN TIEMPO REAL','sources')
@@ -572,6 +607,7 @@ class StudioWindow(QMainWindow):
             self.tr.change(locale,studio.get('language_pack',''));self.retranslate()
             if not self.controller.preview and locale.split('-')[0]!='es':self.translation_timer.start(600)
         self.chat_card.title.setText(self.text('CHAT CON AKIRA'))
+        self._prune_avatars()
         for avatar in self.avatars:
             avatar.reduce_motion=bool(studio.get('reduce_motion')) or bool(desktop.get('low_resource_active'))
             avatar.update_cortex()
@@ -587,6 +623,7 @@ class StudioWindow(QMainWindow):
         self.settings_panel.retranslate()
         for key,title in [('balance','BALANCE'),('equity','PATRIMONIO'),('floating','FLOTANTE'),('daily_net','P/L DEL DÍA'),('reserved_risk','RIESGO POR ORDEN'),('cycle_ms','CICLO')]:self.metrics[key].name_label.setText(self.text(title))
     def set_avatar(self,config):
+        self._prune_avatars()
         from akira_expressions import get_catalog
         self.director.catalog=get_catalog(self.asset_root)
         self.director.selected=self.director.catalog.choose(self.director.expression);self.director.publish('idle',force=True)
@@ -606,6 +643,7 @@ class StudioWindow(QMainWindow):
         active=self.director.loading or self.director.playing or self.director.blink_frame is not None
         self.animation_timer.setInterval(50 if self.director.blink_frame is not None else (250 if self._saving_ui else 125) if active else max(50,min(500,int((self.director._next_blink-time.monotonic())*1000))))
     def poll(self):
+        self._prune_avatars()
         now=time.monotonic();delay=max(0,now-getattr(self,'_last_ui_tick',now)-self.poll_timer.interval()/1000);self._last_ui_tick=now
         from resource_optimizer import ui_poll_ms
         desired=ui_poll_ms(self.controller.cfg,self.isMinimized() or not self.isVisible(),self.controller.chat_busy)
@@ -786,6 +824,7 @@ class StudioWindow(QMainWindow):
                 sticker=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False),dialog)
                 sticker.setFixedSize(110,110)
                 dialog.layout().insertWidget(1,sticker)
+                self.integrate_avatar(sticker)
             else:self.information('Reparación pendiente',human(data.get('detail') or data.get('error') or 'No se confirmó la reparación. Revisa la conexión y vuelve a intentarlo.'))
         elif kind=='knowledge' and data.get('stage')!='ACTUALIZANDO':
             self.controller.notify('Biblioteca de conversación',str(data.get('detail') or data.get('stage') or 'Estado actualizado'))
@@ -1007,7 +1046,7 @@ class StudioWindow(QMainWindow):
             ' · '+str(len(orders))+' pendientes, '+str(len(positions))+' posiciones')
         budget=risk_dashboard(v,self.cfg,self.private)
         self.analysis_risk_status.setText(budget['state']+'\n'+budget['configured']+'\n'+budget['usage'])
-        self.render_market_indicators(v,tf,orders,indicator_description,order_levels,price_overlays)
+        self.render_market_indicators(v,tf,[*orders,*positions],indicator_description,order_levels,price_overlays)
 
     def render_operation_details(self,view,pending_rows):
         orders=view.get('orders') or ()
@@ -1070,7 +1109,9 @@ class StudioWindow(QMainWindow):
             report = info.get('movement_m5') or {}
             if report and not stale and v.get('connected') and tf == 'M5':
                 levels.update({'Ruptura superior M5': report['high'], 'Ruptura inferior M5': report['low']})
-            chart.set_data(bars,levels,overlays)
+            chart.plot_frame=tf
+            chart.plot.display_zone=self.cfg["locale"]["timezone"]
+            chart.set_data(bars,levels,overlays,{'rsi14':values.get('rsi'),'macd':values.get('macd'),'atr14':values.get('atr')})
             series_guide=[f'{name}: {indicator_description(name.lower().replace(" ",""))}' for name in overlays]
             chart.setToolTip('\n'.join(series_guide+[f'{name}  {number(value)}' for name,value in levels.items()]))
             legend.setText((f'MT5 · {tf} · última vela cerrada {when(last,self.cfg)}' if last else f'{tf} · sin velas disponibles')+
@@ -1571,11 +1612,13 @@ class StudioWindow(QMainWindow):
             summary=copy.deepcopy((self.controller.view.get('research') or {}).get('strategy_lab') or {})
             self.controller.job('export_strategies',lambda:{'path':export_html(summary,Path(folder)/'AKIRA_estrategias')},'exported')
     def show_study(self):
-        if self.private:self.dialog_text('ESTUDIO Y COMPARACIÓN','Resultados ocultos por privacidad. Pulsa el control de la cuenta para mostrarlos.');return
-        from strategy_research import TRADING_CHANNELS
-        fields={key:self.controller.view.get(key) for key in ('quality_study','selection_evidence','selection_configuration','confirmed_strategy_outcomes','position_closures')}
-        references='\n'.join(f'[{name}]({url}) · {topic}' for name,url,topic in TRADING_CHANNELS)
-        self.dialog_text('ESTUDIO Y COMPARACIÓN','Resultados confirmados: '+str(len(fields.get('confirmed_strategy_outcomes') or []))+'\nCierres recibidos: '+str(len(fields.get('position_closures') or []))+'\n\nAkira compara casos simulados y cierres confirmados. Una muestra pequeña no demuestra que una variante sea mejor. El informe conserva cada cierre y sus costes.\n\nCanales para estudiar escenarios e invalidaciones\n'+references)
+        from integrated_research import StudyDialog
+        if getattr(self,'_study_dialog',None):
+            self._study_dialog.show();self._study_dialog.raise_();return
+        self._study_dialog=StudyDialog(self)
+        self._study_dialog.finished.connect(lambda _:setattr(self,'_study_dialog',None))
+        self._study_dialog.show()
+
     def open_memories(self):
         rows=self.controller.assistant.chats.memories();text='\n\n'.join(str(r['id'])+' · '+r['body'] for r in rows)
         dialog,box=self.dialog_text('MEMORIA',text)
@@ -1756,13 +1799,17 @@ class StudioWindow(QMainWindow):
     def open_call(self):
         existing=getattr(self,'call_dialog',None)
         if existing:
-            existing.show();existing.raise_();self.load_voices(False);return
+            if getattr(self,'_call_backend','local')==self.cfg['studio'].get('call_backend','local'):
+                existing.show();existing.raise_();self.load_voices(False);return
+            self.stop_call();existing.close();existing.deleteLater();self.call_dialog=None
+        self._call_backend=self.cfg['studio'].get('call_backend','local')
         dialog=QDialog(self);self.call_dialog=dialog;dialog.setWindowTitle(self.text('VOZ Y LLAMADA'));dialog.resize(750,630);layout=QVBoxLayout(dialog)
         avatar=self.avatar(layout,135);self.voice_state=label('Preparando lista de dispositivos y voces…','muted');self.voice_state.setWordWrap(True);layout.addWidget(self.voice_state)
         form=QFormLayout();self.voice_input=ChoiceBox();self.voice_output=ChoiceBox();self.voice_selector=ChoiceBox()
         form.addRow(self.text('Micrófono'),self.voice_input);form.addRow(self.text('Salida de audio'),self.voice_output);form.addRow(self.text('Voz'),self.voice_selector);layout.addLayout(form)
         self.voice_language=ChoiceBox()
         for code,name in (('es','Español'),('auto','Detección automática'),('en','English'),('pt','Português'),('fr','Français'),('de','Deutsch'),('it','Italiano'),('ja','日本語'),('ko','한국어'),('zh','中文')):
+            if self._call_backend=='azure' and code not in ('es','en','zh','auto'):continue
             self.voice_language.addItem(self.text(name),code)
         configured=self.cfg['studio'].get('language_voice_in','es').split('-')[0]
         self.voice_language.setCurrentIndex(max(0,self.voice_language.findData(configured)))
@@ -1778,7 +1825,10 @@ class StudioWindow(QMainWindow):
             selector.currentIndexChanged.connect(self.apply_call_audio)
         for editor in (self.voice_rate,self.voice_volume):editor.valueChanged.connect(self.apply_call_audio)
         layout.addWidget(self.btn('Guardar voz y llamada',self.save_call_audio))
-        row=FlowLayout();row.addWidget(self.btn('BUSCAR VOCES',lambda:self.load_voices(True)));row.addWidget(self.btn('DESCARGAR VOZ',self.download_voice));row.addWidget(self.btn('DESCARGAR TODAS LAS VOCES',self.download_all_voices));row.addWidget(self.btn('CANCELAR DESCARGA',self.cancel_voice_download));layout.addLayout(row)
+        row=FlowLayout();row.addWidget(self.btn('BUSCAR VOCES',lambda:self.load_voices(True)))
+        if self._call_backend!='azure':
+            row.addWidget(self.btn('DESCARGAR VOZ',self.download_voice));row.addWidget(self.btn('DESCARGAR TODAS LAS VOCES',self.download_all_voices));row.addWidget(self.btn('CANCELAR DESCARGA',self.cancel_voice_download))
+        layout.addLayout(row)
         layout.addWidget(self.btn('PROBAR VOZ',self.preview_voice))
         self.voice_error=label('','body',INK['pink']);self.voice_error.setWordWrap(True);self.voice_error.hide();layout.addWidget(self.voice_error)
         self.voice_level=MicLevelWave();self.voice_level.setRange(0,100);self.voice_level.setValue(0);self.voice_level.setFormat('Micrófono · %p%');layout.addWidget(self.voice_level)
@@ -1812,6 +1862,9 @@ class StudioWindow(QMainWindow):
         for name,widget in getattr(self,'call_buttons',{}).items():
             widget.setEnabled(not active if name=='INICIAR LLAMADA' else active and paused if name=='REANUDAR' else active and not paused if name=='SILENCIAR' else active)
     def load_voices(self,online=False):
+        if getattr(self,'_call_backend','local')=='azure':
+            from integrated_voice import inventory
+            self.populate_voices(inventory());return
         def load():
             from voice_session import audio_inventory,voice_inventory
             try:devices=audio_inventory()
@@ -1828,17 +1881,18 @@ class StudioWindow(QMainWindow):
     def populate_voices(self,data):
         dialog=getattr(self,'call_dialog',None)
         if not dialog or not dialog.isVisible():return
-        selected_voice=self.voice_selector.currentData() or {};selected_voice=selected_voice.get('id') or self.cfg['voice'].get('voice_id')
+        neural=getattr(self,'_call_backend','local')=='azure'
+        selected_voice=self.voice_selector.currentData() or {};selected_voice=selected_voice.get('id') or (self.cfg['studio'].get('azure_voice') if neural else self.cfg['voice'].get('voice_id'))
         selected_inputs={'inputs':self.voice_input.currentData(),'outputs':self.voice_output.currentData()}
         blockers=[QSignalBlocker(w) for w in (self.voice_input,self.voice_output,self.voice_selector)]
         self.controller.voice_rows=data['voices'];self.voice_input.clear();self.voice_output.clear();self.voice_selector.clear()
         for widget,key in ((self.voice_input,'inputs'),(self.voice_output,'outputs')):
-            widget.addItem(self.text('Predeterminado de Windows'),-1)
+            widget.addItem(self.text('Predeterminado de Windows'),'' if neural else -1)
             rows=data['devices'].get(key,[])
             for row in rows:
                 if not row.get('ambiguous'):widget.addItem(row['name'],row.get('key',row['id']))
             selected=selected_inputs[key]
-            if selected is None:selected=self.cfg['voice'].get('input_device' if key=='inputs' else 'output_device')
+            if selected is None:selected=(self.cfg['studio'].get('azure_input' if key=='inputs' else 'azure_output','') if neural else self.cfg['voice'].get('input_device' if key=='inputs' else 'output_device'))
             if isinstance(selected,int) and selected!=-1:
                 selected=next((row.get('key',row['id']) for row in rows if row['id']==selected and not row.get('ambiguous')),selected)
             index=widget.findData(selected)
@@ -1856,7 +1910,7 @@ class StudioWindow(QMainWindow):
         for i in range(self.voice_selector.count()):
             if self.voice_selector.itemData(i)['id']==selected_voice:selected_index=i;break
         if selected_index<0:
-            selected_index=next((i for i in range(self.voice_selector.count()) if self.voice_selector.itemData(i).get('installed')),0)
+            selected_index=next((i for i in range(self.voice_selector.count()) if self.voice_selector.itemData(i).get('installed') and voice_matches_language(self.voice_selector.itemData(i),language)),0)
         if self.voice_selector.count():self.voice_selector.setCurrentIndex(selected_index)
         problems=[str(getattr(self,'_voice_inventory_note','')),str(data['devices'].get('error') or ''),str(data.get('catalog_error') or '')]
         self._voice_inventory_note=''
@@ -1880,22 +1934,43 @@ class StudioWindow(QMainWindow):
                 'Velocidad '+str(int(self.voice_rate.value()))+' palabras/min · Volumen '+
                 str(int(self.voice_volume.value()))+' %. Se aplica a la próxima frase.')
     def save_call_audio(self):
-        draft=copy.deepcopy(self.cfg);draft['voice'].update(self.call_audio_options())
+        draft=copy.deepcopy(self.cfg);options=self.call_audio_options()
+        neural=getattr(self,'_call_backend','local')=='azure'
+        if neural:
+            draft['studio']['azure_input']=options.pop('input_device') or ''
+            draft['studio']['azure_output']=options.pop('output_device') or ''
+            draft.dirty_paths.update(('studio.azure_input','studio.azure_output'))
+        draft['voice'].update(options)
         draft['studio']['language_voice_in']=self.voice_language.currentData() or 'es'
         voice=self.voice_selector.currentData()
-        if voice and voice.get('installed'):draft['voice']['voice_id']=voice['id']
-        draft.dirty_paths.update('voice.'+key for key in ('input_device','output_device','language','rate','volume','voice_id'))
+        if voice and voice.get('installed'):
+            if neural:
+                draft['studio']['azure_voice']=voice['id'];draft.dirty_paths.add('studio.azure_voice')
+            else:draft['voice']['voice_id']=voice['id'];draft.dirty_paths.add('voice.voice_id')
+        draft.dirty_paths.update('voice.'+key for key in options)
         draft.dirty_paths.add('studio.language_voice_in')
         self.controller.save(draft);self.apply_call_audio()
     def start_call(self):
         if self.controller.voice and not self.controller.voice.stop_event.is_set():return
         voice=self.voice_selector.currentData()
-        if not voice or not voice.get('installed'):self.show_error('Selecciona o descarga una voz compatible con el idioma elegido.');return
+        neural=getattr(self,'_call_backend','local')=='azure'
+        if neural:
+            from akira_secrets import get_secret
+            if not get_secret('AZURE_SPEECH_KEY') or not get_secret('AZURE_SPEECH_REGION'):
+                self.show_error('Guarda la clave y región de Azure Speech en Ajustes → Fuentes y conexiones.');return
+            if not voice or voice.get('engine')!='azure':self.show_error('Selecciona una voz neuronal.');return
+        elif not voice or not voice.get('installed'):self.show_error('Selecciona o descarga una voz compatible con el idioma elegido.');return
         from voice_session import VoiceSession
         self.stop_call();options=copy.deepcopy(self.cfg['voice']);options.update(self.call_audio_options())
         options.update(streaming_call=True,silence_chunks=5)
         self.save_call_audio()
-        self.controller.voice=VoiceSession(self.controller.folder,lambda data:self.controller.emit('voice',data),options,voice)
+        if neural:
+            from integrated_voice import NeuralSession
+            options.update(azure_input=self.voice_input.currentData() or '',azure_output=self.voice_output.currentData() or '')
+            session_class=NeuralSession
+        else:session_class=VoiceSession
+        try:self.controller.voice=session_class(self.controller.folder,lambda data:self.controller.emit('voice',data),options,voice)
+        except (ValueError,RuntimeError) as exc:self.show_error(str(exc));return
         self.controller.begin_call(self.controller.voice);self.controller.voice.start()
         self.voice_error.clear();self.voice_error.hide();self.update_call_controls()
     def preview_voice(self):
@@ -1906,7 +1981,12 @@ class StudioWindow(QMainWindow):
         if previous:previous.stop()
         from voice_session import VoiceSession
         options=copy.deepcopy(self.cfg['voice']);options.update(self.call_audio_options())
-        self._voice_preview=VoiceSession(self.controller.folder,lambda data:self.controller.emit('voice',data),options,row)
+        session_class=VoiceSession
+        if getattr(self,'_call_backend','local')=='azure':
+            from integrated_voice import NeuralSession
+            session_class=NeuralSession
+            options.update(azure_input=self.voice_input.currentData() or '',azure_output=self.voice_output.currentData() or '')
+        self._voice_preview=session_class(self.controller.folder,lambda data:self.controller.emit('voice',data),options,row)
         self._voice_preview.speak('Hola, soy Akira. Así sonará mi voz durante nuestra llamada.')
     def stop_call(self):
         self.controller.end_call()
@@ -2094,7 +2174,9 @@ class StudioWindow(QMainWindow):
             for key in ('home_split','pending_split','account_split','analysis_split','sources_split','terminal_split'):self._layout_file.setValue(key,getattr(self,key).saveState())
             self._layout_file.sync()
         self.chat_reaction_timer.stop();self.translation_timer.stop();self.mobile_refresh_timer.stop()
-        self.poll_timer.stop();self.animation_timer.stop();self.surface.stop();self.cancel_voice_download();self.stop_call();self.controller.close();event.accept()
+        self.poll_timer.stop();self.animation_timer.stop();self.surface.stop();self.cancel_voice_download();self.stop_call()
+        for timer in self.findChildren(QTimer):timer.stop()
+        self.controller.close();event.accept()
 
 
 def main(preview=False):

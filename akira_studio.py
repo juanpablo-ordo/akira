@@ -44,6 +44,9 @@ DEFAULT={
     'brand_name':'AKIRA','language_ui':'es','language_chat':'auto','language_voice_in':'es','language_voice_out':'es',
  'translate_input':False,'translate_output':False,'language_pack':'','save_call_transcripts':False,'personality':'balanced',
  'theme':'AKIRA Original','accent':'#00ddff','secondary':'#ff2585','font':'Rajdhani','font_scale':100,'font_bold':False,'theme_profiles':{},'theme_profile_name':'',
+ 'call_backend':'local','azure_input':'','azure_output':'','azure_voice':'',
+ 'avatar_shape':'Samoyedo','avatar_fps':24,'avatar_autonomous':True,'avatar_learn':True,
+ 'avatar_motion':80,'avatar_speed':100,
  'glow':65,'panel_texture':'Neon grid','reduce_motion':False,'background_color':'',
  'wallpaper':{'kind':'default','file':'','fit':'cover','rotation':0,'offset_x':0,'offset_y':0,'opacity':65,'fps':30,'quality':70,'max_memory_mb':128,'max_cpu_percent':10,'crop_left':0,'crop_right':0,'crop_top':0,'crop_bottom':0,'enabled':False,'loop':True,'vsync':True,'zoom':100},
  'avatar':{'active':False,'entries':[],'sequences':{},'profile':'default','animate':True,'repeat':True}
@@ -134,6 +137,12 @@ def validate_studio(value):
     if c.get('background_color') and not re.fullmatch(r'#[0-9a-fA-F]{6}',str(c['background_color'])):raise ValueError('Color de fondo inválido')
     if not 60<=int(c['font_scale'])<=160:raise ValueError('Escala de fuente fuera de 60–160%')
     if not 0<=int(c['glow'])<=100:raise ValueError('Brillo fuera de rango')
+    if c['call_backend'] not in ('local','azure'):raise ValueError('Proveedor de voz inválido')
+    if c['avatar_shape'] not in ('Samoyedo','Cerebro'):raise ValueError('Forma de avatar inválida')
+    if type(c['avatar_fps']) is not int or not 5<=c['avatar_fps']<=60:raise ValueError('FPS del avatar fuera de rango')
+    if type(c['avatar_autonomous']) is not bool or type(c['avatar_learn']) is not bool:raise ValueError('Preferencias de gestos inválidas')
+    for key,low,high in (('avatar_motion',0,100),('avatar_speed',50,180)):
+        if type(c[key]) is not int or not low<=c[key]<=high:raise ValueError('Parámetro de gesto fuera de rango: '+key)
     w=c['wallpaper']
     if w['kind'] not in ('default','image','video','gif'):raise ValueError('Tipo de fondo inválido')
     if w['fit'] not in ('cover','contain','stretch'):raise ValueError('Ajuste de fondo inválido')

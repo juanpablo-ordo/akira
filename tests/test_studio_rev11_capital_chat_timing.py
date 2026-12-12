@@ -289,16 +289,28 @@ class ConversationRoutingTests(unittest.TestCase):
             self.assertEqual(self.bot._local_llm_reply_impl(message,snapshot),'Te leo. Cuéntame qué pasó hoy.')
 
     def test_eco_chat_uses_production_cpu_deadline_instead_of_a_qa_override(self):
+        from chat_orchestrator import TurnBudget
+        from response_quality import complete_reply
         for profile,expected in [('Ahorro de energía',150),('Equilibrado',150)]:
             self.cfg['desktop']['performance_profile']=profile
             self.cfg['assistant']['fast_chat_timeout_seconds']=25
-            with self.subTest(profile=profile), \
-                 patch('assistant_akira.ollama_status',return_value={'ok':True,'models':['qwen3:8b','qwen3:4b']}), \
-                 patch('assistant_akira.ollama_agent',return_value='Cuéntame, te leo.') as model, \
-                 patch.object(self.bot,'_source_tool',side_effect=AssertionError('unwanted search')):
-                self.bot._local_llm_reply_impl('Quiero contarte algo de mi día.',{})
-                self.assertGreater(model.call_args.kwargs['timeout'],expected-1);self.assertLessEqual(model.call_args.kwargs['timeout'],expected)
-                self.assertEqual(model.call_args.kwargs['total_timeout'],model.call_args.kwargs['timeout'])
+            for elapsed in (0,3.625):
+                # Calling the private implementation does not start a new turn.
+                # Isolate each turn and control both budget clocks: host load
+                # must not change a test of the configured production allowance.
+                now=[0.]
+                self.bot._turn_budget=TurnBudget(self.cfg,clock=lambda:now[0])
+                self.bot._turn_budget.remaining('conversation');now[0]=elapsed
+                def generate(*args,**kwargs):
+                    return complete_reply(*args,**kwargs,clock=lambda:now[0])
+                with self.subTest(profile=profile,elapsed=elapsed), \
+                     patch('response_quality.complete_reply',side_effect=generate), \
+                     patch('assistant_akira.ollama_status',return_value={'ok':True,'models':['qwen3:8b','qwen3:4b']}), \
+                     patch('assistant_akira.ollama_agent',return_value='Cuéntame, te leo.') as model, \
+                     patch.object(self.bot,'_source_tool',side_effect=AssertionError('unwanted search')):
+                    self.bot._local_llm_reply_impl('Quiero contarte algo de mi día.',{})
+                    self.assertEqual(model.call_args.kwargs['timeout'],expected-elapsed)
+                    self.assertEqual(model.call_args.kwargs['total_timeout'],model.call_args.kwargs['timeout'])
 
     def test_weather_word_ola_is_not_rewritten_as_a_greeting(self):
         from language_normalization import understood

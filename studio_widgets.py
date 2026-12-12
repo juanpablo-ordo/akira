@@ -40,6 +40,12 @@ def icon(name,color='#00ddff',size=22):
         p.drawRect(QRectF(5,4,5,16));p.drawRect(QRectF(14,4,5,16))
     elif name=='stop':
         p.drawRoundedRect(QRectF(5,5,14,14),2,2)
+    elif name=='play':
+        p.drawPolygon([QPointF(6,3),QPointF(21,12),QPointF(6,21)])
+    elif name=='trash':
+        p.drawLine(4,6,20,6);p.drawPolyline([QPointF(9,6),QPointF(9,3),QPointF(15,3),QPointF(15,6)])
+        p.drawPolyline([QPointF(6,7),QPointF(7,21),QPointF(17,21),QPointF(18,7)])
+        p.drawLine(10,10,10,17);p.drawLine(14,10,14,17)
     elif name=='phone':
         p.drawPolyline([QPointF(4,3),QPointF(8,2),QPointF(10,7),QPointF(7,10),QPointF(14,17),QPointF(17,14),QPointF(22,17),QPointF(21,21),QPointF(17,22),QPointF(9,17),QPointF(3,9),QPointF(4,3)])
     elif name=='chat':
@@ -210,9 +216,23 @@ class CandleChart(QWidget):
         super().__init__(parent);self.bars=[];self.levels={};self.series={};self._signature=None;self._valid_bars=[]
         self._chart_cache=None;self._cache_geometry=None;self._raster_count=0
         self._resize_plot=QTimer(self);self._resize_plot.setSingleShot(True);self._resize_plot.setInterval(120);self._resize_plot.timeout.connect(self.finish_resize)
-        self.setMinimumHeight(95);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
-    def set_data(self,bars,levels=None,series=None):
-        bars=list(bars or [])[-95:];valid=[]
+        from studio059.chart import Chart
+        self.plot = Chart()
+        self.plot.setParent(self)
+        self.plot.setMinimumHeight(0)
+        self.plot.hide()
+        self.indicator_plots = {}
+        for key in ('rsi14', 'macd', 'atr14'):
+            pane = Chart()
+            pane.setParent(self)
+            pane.setMinimumHeight(0)
+            pane.hide()
+            self.indicator_plots[key] = pane
+        self.plot_mode = 'Precio'
+        self.plot_frame = 'H1'
+        self.setMinimumHeight(180);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
+    def set_data(self,bars,levels=None,series=None,indicator_values=None):
+        bars=list(bars or [])[-320:];valid=[]
         for row in bars:
             try:
                 values=tuple(float(row.get(key,0)) for key in ('open','high','low','close'))
@@ -220,7 +240,10 @@ class CandleChart(QWidget):
                     valid.append((*values,row.get('closed',True)))
             except (AttributeError,ValueError,TypeError):continue
         levels=dict(levels or {});series={name:tuple(values) for name,values in (series or {}).items()}
-        signature=(tuple(valid),tuple(sorted(levels.items())),tuple(series.items()))
+        signature=(tuple(valid),tuple((r.get('time'),r.get('tick_volume',r.get('volume'))) for r in bars),
+                   tuple(sorted(levels.items())),tuple(series.items()),self.plot_mode,self.plot_frame,
+                   tuple(sorted((indicator_values or {}).items())))
+        self.indicator_values=dict(indicator_values or {})
         self.bars=bars
         if signature!=self._signature:
             self._valid_bars=valid;self.levels=levels;self.series=series;self._signature=signature;self._chart_cache=None;self.update()
@@ -239,7 +262,60 @@ class CandleChart(QWidget):
         painter=QPainter(self)
         if self._cache_geometry==geometry:painter.drawPixmap(0,0,self._chart_cache)
         else:painter.drawPixmap(QRectF(self.rect()),self._chart_cache,QRectF(self._chart_cache.rect()))
+    def set_mode(self,mode):
+        self.plot_mode=mode
+        self._signature=None
+        self._chart_cache=None
+        self.update()
+    def wheelEvent(self,event):
+        self.plot.wheelEvent(event)
+        self._chart_cache=None
+        self.update()
     def _draw_plot(self,p):
+        from studio059.market import Bar
+        bars=[];forming=None
+        for row in self.bars:
+            try:
+                bar=Bar(int(row.get('time',0)),*(float(row[k]) for k in ('open','high','low','close')),float(row.get('tick_volume',row.get('volume',0)) or 0))
+                if row.get('closed',True):bars.append(bar)
+                else:forming=bar
+            except (ValueError,TypeError,KeyError):continue
+        combined = self.plot_mode == 'Completo'
+        self.plot.resize(self.width(), round(self.height()*.52) if combined else self.height())
+        self.plot.set_data(bars,self.plot_frame,'Precio' if combined else self.plot_mode)
+        # Preserve the curves and exact final values supplied by the actor.
+        self.plot.overrides = {name:list((values[:-1] if forming is not None else values)[-len(self.plot.bars):])
+                               for name,values in self.series.items()} if self.plot.mode == 'Precio' else {}
+        self.plot.forming=forming
+        self.plot.set_levels([(str(k),float(v),INK['pink'] if str(k).endswith('SL') else INK['cyan'])
+                             for k,v in self.levels.items() if isinstance(v,(float,int))])
+        from chart_indicators import oscillator_series
+        oscillators=oscillator_series(tuple((b.o,b.h,b.l,b.c) for b in bars)) if combined or self.plot_mode in self.indicator_plots else {}
+        def indicator_override(key,pane):
+            values=list(oscillators[key][-len(pane.bars):])
+            latest=getattr(self,'indicator_values',{}).get(key)
+            if values and isinstance(latest,(int,float)) and math.isfinite(latest):values[-1]=latest
+            pane.overrides={key:values}
+        if self.plot_mode in oscillators:indicator_override(self.plot_mode,self.plot)
+        panes=[self.plot]
+        if combined:
+            for key,pane in self.indicator_plots.items():
+                pane.set_data(bars,self.plot_frame,key)
+                indicator_override(key,pane)
+                pane.forming=forming
+                pane.display_zone=self.plot.display_zone
+                pane.visible_bars=self.plot.visible_bars
+                pane.resize(self.width(),max(1,(self.height()-self.plot.height())//3))
+                panes.append(pane)
+        top=0
+        for index,pane in enumerate(panes):
+            pane.show_time_axis=index==len(panes)-1
+            pane.axis_width=100
+            p.save();p.translate(0,top)
+            p.setClipRect(QRectF(0,0,pane.width(),pane.height()))
+            pane.draw(p);p.restore()
+            top+=pane.height()
+    def _draw_legacy_plot(self,p):
         rect=QRectF(self.rect()).adjusted(3,3,-64,-18);p.setPen(QPen(QColor('#10334b'),.6))
         for n in range(1,5):p.drawLine(QPointF(rect.left(),rect.top()+n*rect.height()/5),QPointF(rect.right(),rect.top()+n*rect.height()/5))
         valid=self._valid_bars
@@ -308,10 +384,16 @@ class AvatarWidget(QWidget):
                   'alert':'Error', 'error':'Error', 'rejected':'Descartado', 'talking':'Hablando'}
         speaking = getattr(self.director, 'playing', False)
         brain.set_state('Hablando' if speaking else states.get(getattr(self, 'name', 'idle'), 'En espera'))
-        options = getattr(self.window(), '_visual_studio', {})
+        options = getattr(getattr(self,'fusion_window',self.window()), '_visual_studio', {})
         brain.accent = options.get('accent', '#23ddf4')
         brain.secondary = options.get('secondary', '#ed58cc')
-        brain.set_fps(8 if self.reduce_motion else 24)
+        brain.set_shape(options.get('avatar_shape','Samoyedo'))
+        brain.motion.autonomous=options.get('avatar_autonomous',True)
+        brain.motion.learn=options.get('avatar_learn',True)
+        brain.motion.intensity=max(0.,min(1.,float(options.get('avatar_motion',80))/100))
+        brain.motion.speed=max(.5,min(1.8,float(options.get('avatar_speed',100))/100))
+        brain.glow=max(0.,min(1.,float(options.get('glow',65))/100))
+        brain.set_fps(8 if self.reduce_motion else options.get('avatar_fps',24))
         if self.reduce_motion or not brain.isVisible():
             brain.timer.stop()
         elif not brain.timer.isActive():

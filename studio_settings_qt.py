@@ -265,6 +265,14 @@ class SettingsPanel(QWidget):
         note=label('Reparar comprueba archivos y una respuesta real. Si falta la IA incluida, intenta recuperarla con una descarga verificada de unos 2,5 GB. Espera el resultado antes de cerrar.','muted');note.setWordWrap(True);card.body.addWidget(note)
         self.add_button(card,'COMPROBAR Y RECUPERAR IA LOCAL',self.controller.repair_ai);self.add_button(card,'MOTIVO Y REGISTRO',self.window.show_model_log)
         card=self.card(2,'PREFERENCIAS DE VOZ','sources');self.field(card,'voice.model','Modelo de reconocimiento',('tiny','base','small'))
+        self.field(card,'studio.call_backend','Proveedor de voz',(('local','Voz local'),('azure','Voz neuronal de Studio · Azure')))
+        from studio059.audio_devices import DevicePicker
+        for key,kind,title in (('azure_input','input','Micrófono de voz neuronal'),('azure_output','output','Salida de voz neuronal')):
+            pick=DevicePicker(kind,self.controller.cfg['studio'].get(key,''))
+            card.body.addWidget(label(title));card.body.addWidget(pick)
+            pick.currentIndexChanged.connect(lambda _=0,k=key,p=pick:self.extra.update({'studio.'+k:p.text()}))
+        note=label('Azure Speech procesa el audio en línea y requiere su clave y región. La llamada comienza al pulsar LLAMAR.','muted')
+        note.setWordWrap(True);card.body.addWidget(note)
         self.field(card,'voice.rate','Velocidad de voz',limits=(80,300))
         self.field(card,'voice.volume','Volumen de voz',limits=(0,1))
         note=label('El teléfono junto al envío del chat inicia la llamada y permite seleccionar micrófono, salida y voz.','muted');note.setWordWrap(True);card.body.addWidget(note)
@@ -314,7 +322,7 @@ class SettingsPanel(QWidget):
         health=credential_health()
         if not health['readable']:
             warning=label(health['detail'],'body',INK['amber']);warning.setWordWrap(True);card.body.addWidget(warning)
-        for key,title in [('YOUTUBE_API_KEY','Clave YouTube (opcional)')]:
+        for key,title in [('YOUTUBE_API_KEY','Clave YouTube (opcional)'),('AZURE_SPEECH_KEY','Clave Azure Speech (opcional)'),('AZURE_SPEECH_REGION','Región Azure Speech')]:
             row=QHBoxLayout();caption=label(title);self.tr.bind(caption,title);row.addWidget(caption,1)
             entry=QLineEdit();entry.setEchoMode(QLineEdit.EchoMode.Password)
             entry.setPlaceholderText('Guardada' if saved.get(key) else 'Sin configurar')
@@ -376,7 +384,14 @@ class SettingsPanel(QWidget):
         for key,title,low,high in [('opacity','Visibilidad del fondo',0,100),('quality','Calidad',20,100),('max_memory_mb','Memoria del fondo (MB)',32,512),('max_cpu_percent','CPU máxima del fondo (%)',1,40)]:self.field(card,'studio.wallpaper.'+key,title,limits=(low,high))
         self.fields['studio.wallpaper.max_memory_mb'][0].setToolTip('Límite del proceso decodificador en Windows. Los fotogramas de la interfaz tienen un presupuesto adicional acotado; no es un límite de memoria de toda la aplicación.')
         self.wallpaper_status=label('','muted');self.wallpaper_status.setWordWrap(True);card.body.addWidget(self.wallpaper_status)
-        card=self.card(4,'AVATAR ORIGINAL','chat')
+        card=self.card(4,'AVATAR PROCEDURAL','chat')
+        self.field(card,'studio.avatar_shape','Forma del avatar',('Samoyedo','Cerebro'))
+        self.field(card,'studio.avatar_fps','Fluidez del avatar (FPS)',limits=(5,60))
+        self.field(card,'studio.avatar_autonomous','Gestos autónomos')
+        self.field(card,'studio.avatar_learn','Guardar variaciones de gestos')
+        self.field(card,'studio.avatar_motion','Intensidad de los gestos (%)',limits=(0,100))
+        self.field(card,'studio.avatar_speed','Velocidad de los gestos (%)',limits=(50,180))
+        self.add_button(card,'BIBLIOTECA DE GESTOS',self.open_gestures,glyph='chat')
         self.avatar_info=label('','muted');card.body.addWidget(self.avatar_info);self.update_avatar_info()
         self.field(card,'studio.reduce_motion','Reducir movimiento')
         card=self.card(4,'RENDIMIENTO','bolt')
@@ -572,6 +587,11 @@ class SettingsPanel(QWidget):
     def original_avatar(self):self.avatar['active']=False;self.avatar_touched=True;self.update_avatar_info();self.window.set_avatar(self.avatar);self.schedule_preview()
     def update_avatar_info(self):
         self.avatar_info.setText(self.tr.text('Avatar original · recursos importados conservados'))
+
+    def open_gestures(self):
+        from integrated_avatar import GestureDialog
+        dialog=GestureDialog(self.window)
+        dialog.exec()
     def retranslate(self):
         for i,(source,_) in enumerate(self.categories):self.tabs.setTabText(i,self.tr.text(source))
         from geo_preferences import catalog

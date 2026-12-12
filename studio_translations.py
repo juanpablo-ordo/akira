@@ -8,6 +8,14 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'CERRAR SELECCIONADA':'CLOSE SELECTED POSITION',
+    'CERRAR TODAS LAS DE AKIRA':'CLOSE ALL AKIRA POSITIONS',
+    'AVATAR PROCEDURAL':'PROCEDURAL AVATAR',
+    'Forma del avatar':'Avatar shape',
+    'Fluidez del avatar (FPS)':'Avatar frame rate (FPS)',
+    'Gestos autónomos':'Autonomous gestures',
+    'Guardar variaciones de gestos':'Save gesture variations',
+    'Proveedor de voz':'Voice provider',
     'LABORATORIO':'RESEARCH LAB',
     'ANALIZAR SÍMBOLO M5':'ANALYZE M5 SYMBOL',
     'RIESGO Y CICLO DEL PAR':'PAIR RISK AND CYCLE',
@@ -102,6 +110,19 @@ EN={
 # Deterministic English for all static primary controls in desktop and Settings.
 # Missing translations must fail source checks instead of appearing in Spanish.
 EN.update({
+  'Intensidad de los gestos (%)':'Gesture intensity (%)',
+  'Velocidad de los gestos (%)':'Gesture speed (%)',
+  'BIBLIOTECA DE GESTOS':'GESTURE LIBRARY',
+  'Biblioteca de gestos':'Gesture library',
+  'Actualizar biblioteca':'Refresh library',
+  'Reproducir guardado':'Play saved gesture',
+  'Crear variación':'Create variation',
+  'Borrar gestos guardados':'Clear saved gestures',
+  '¿Eliminar únicamente los gestos guardados?':'Delete only the saved gestures?',
+  'No se pudo guardar el cambio. La biblioteca se conserva.':'The change could not be saved. The library is preserved.',
+  '{count}/{limit} gestos guardados · {reused} reutilizaciones':'{count}/{limit} saved gestures · {reused} reuses',
+  'En espera':'Idle','Escuchando':'Listening','Pensando':'Thinking','Hablando':'Speaking',
+  'Analizando':'Analyzing','Confirmado':'Confirmed','Descartado':'Rejected',
   "ESTRATEGIA DE LA SESIÓN": "SESSION STRATEGY",
   "CANDIDATAS Y PENDIENTES": "CANDIDATES AND PENDING ORDERS",
   "CUENTA MT5, RIESGO Y ESTRATEGIA": "MT5 ACCOUNT, RISK AND STRATEGY",

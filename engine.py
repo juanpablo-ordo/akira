@@ -1156,6 +1156,29 @@ class Engine:
             account=g.api.account_info()
             if account is None or account_identity(account)!=tuple(cmd['action_account']) or cmd.get('action_revision')!=getattr(self,'settings_revision',0):
                 return {'ok':False,'error':'La cuenta o la configuración cambió antes de aplicar la acción.'}
+        if action=='close_owned_positions':
+            if 'action_account' not in cmd or cmd.get('confirmed') is not True:
+                return {'ok':False,'error':'Confirma los tickets y la cuenta antes de cerrar posiciones.'}
+            rows=cmd.get('positions')
+            if not isinstance(rows,list) or not 1<=len(rows)<=100 or any(not isinstance(row,dict) for row in rows):
+                return {'ok':False,'error':'Selección de posiciones inválida.'}
+            results=[];seen=set();blocked=False;sent_count=0
+            for row in rows:
+                ticket=row.get('ticket')
+                if type(ticket) is not int or ticket in seen:
+                    return {'ok':False,'error':'Los tickets deben ser enteros únicos.'}
+                seen.add(ticket)
+            for row in rows:
+                try:
+                    sent=g.close_owned_position(row)
+                    if sent:sent_count+=1
+                    results.append(str(row['ticket'])+(' · Cierre solicitado; esperando conciliación MT5.' if sent else ' · Ya no está abierta.'))
+                except Blocked as exc:
+                    results.append(str(row['ticket'])+' · '+str(exc))
+                    blocked=True
+                    break
+            if len(results)<len(rows):results.append('Los tickets restantes no se enviaron. Actualiza y confirma la selección de nuevo.')
+            return {'ok':not blocked,'accepted':sent_count>0,'detail':'\n'.join(results)}
         if action=='network_state':
             if type(cmd.get('online')) is not bool:return {'ok':False,'error':'Estado de conexión inválido'}
             g.network_available=cmd['online']
@@ -1166,6 +1189,16 @@ class Engine:
         if action == 'observe_symbol':
             from classic_research import inspect_symbol
             return inspect_symbol(g.api, cmd.get('symbol'), g.clock())
+        if action == 'study_history':
+            from integrated_research import history
+            if cmd.get('symbol') not in self.cfg['symbols']:
+                return {'ok':False,'error':'El instrumento no pertenece a esta configuración.'}
+            return history(g.api,cmd.get('symbol'),cmd.get('frame'),g.clock())
+        if action == 'study_ticks':
+            from integrated_research import ticks
+            if cmd.get('symbol') not in self.cfg['symbols']:
+                return {'ok':False,'error':'Instrumento no configurado.'}
+            return ticks(g.api,cmd['symbol'],g.clock())
         if action=='assistant_snapshot':return {'ok':True,'snapshot':self.view()}
         if action=='refresh_sources':
             if self.context:
@@ -1384,7 +1417,7 @@ class Engine:
                 key=(s,name)
                 cached=self._chart_frames.get(key)
                 if cached is None or cached[0] is not f:
-                    cached=(f,self.frame_summary(f),[bar.to_dict() for bar in f.bars[-80:]])
+                    cached=(f,self.frame_summary(f),[bar.to_dict() for bar in f.bars[-240:]])
                     self._chart_frames[key]=cached
                 frames[name]=cached[1]
                 bars_by_timeframe[name]=cached[2]
@@ -1534,6 +1567,10 @@ class Engine:
             'evolution_model':self.cfg.get('evolution',{}).get('analysis_model')}
 
     def entry_quality_guard(self,plan,snap):
+        from movement import impulse_conflict
+        cache=self.planner.caches.get(plan.symbol)
+        conflict=impulse_conflict(cache.frames,self.g.clock(),plan.side) if cache else ''
+        if conflict:raise Blocked(conflict)
         # Direct runners use the same market-regime caution as pending entries.
         # Existing positions are supervised separately and are never blocked.
         if getattr(plan,'lane','')=='RUNNER':

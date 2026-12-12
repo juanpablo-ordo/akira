@@ -38,6 +38,8 @@ def needs_research(message):
     fiction_marked=bool(re.search(r'\b(?:inventa\w*|fictici\w*|ficcion)\b',text))
     if creative and not explicit and (fiction_marked or not factual_story):return False
     if needs_web_verification(message):return True
+    if re.search(r'\b(?:que sabes (?:de|sobre)|de que trata|que trata|que opinas (?:de|sobre)|reseña\w*|resena\w*|videojueg\w*|gameplay|trailer\w*)\b',text):
+        return True
     # A conceptual explanation differs from a specific external occurrence:
     # "cómo funciona RAM" is stable knowledge; "quién inventó..." needs sources.
     if re.search(r'\b(?:uso|utilizo|invento|descubrio|fundo|dirigio|escribio|publico|protagonizo|interpreto|nacio|murio)\b',text) and re.match(r'^[¿? ]*(?:que|quien|cual|cuando|donde|en que)\b',text):return True

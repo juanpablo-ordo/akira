@@ -38,3 +38,25 @@ def pending_setups(symbol, frames):
                                 f'Estructura {name}, modelo técnico 0.5.9 · {p.kind}',
                                 name, current.atr))
     return result
+
+
+def runner_candidates(symbol,frames,quote):
+    from strategy import Plan
+    result=[]
+    for name,span in FRAMES.items():
+        current=frames.get(name)
+        if current is None or len(current.bars)<50:continue
+        stamp=current.bars[-1].time
+        if not 0<=quote.time-(stamp+span)<span:continue
+        try:choices=signals(symbol,name,current.bars[-80:])
+        except ValueError:continue
+        for proposal in choices:
+            if proposal.kind!='RUNNER' or quote.time>=proposal.expires:continue
+            entry=quote.ask if proposal.side==1 else quote.bid
+            if proposal.side*(entry-proposal.stop)<=0 or proposal.side*(proposal.target-entry)<=0:continue
+            reason=f'Continuación Studio {name}, velas cerradas; ejecución por el motor clásico'
+            plan=Plan(symbol,f'STUDIO:RUN:{name}:{proposal.side}:{stamp}',proposal.side,
+                      'RUNNER','MARKET',entry,proposal.stop,proposal.target,current.atr,
+                      75.,reason,stamp,horizon_atr=current.atr,signal_timeframe=name,signal_atr=current.atr)
+            result.append((plan,reason))
+    return result

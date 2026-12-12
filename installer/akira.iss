@@ -12,7 +12,7 @@
 [Setup]
 AppId={{82CE3E25-3E61-4978-9E4F-83524975B9AA}
 AppName={#AppName}
-#if AppVersion == "1.0.0"
+#if Copy(AppVersion, 1, 4) == "1.0."
 AppVerName=Akira 1
 #endif
 AppVersion={#AppVersion}
@@ -23,7 +23,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist_installer
-#if AppVersion == "1.0.0"
+#if Copy(AppVersion, 1, 4) == "1.0."
 OutputBaseFilename=Akira_1_Windows_x64_IA_INCLUIDA
 #else
 OutputBaseFilename=AKIRA_{#AppVersion}_Windows_x64_IA_INCLUIDA
@@ -55,7 +55,7 @@ Source: "..\native\AKIRA\*"; DestDir: "{app}"; Excludes: "local_ai\models\*"; Fl
 ; Keep the installed model: deleteafterinstall would remove the AI immediately.
 Source: "{#LocalAIModelPath}"; DestDir: "{app}\local_ai\models"; DestName: "gemma-4-E2B-it-Q4_K_M.gguf"; Flags: ignoreversion nocompression; Hash: "{#LocalAIModelSHA256}"
 
-#if AppVersion == "1.0.0"
+#if Copy(AppVersion, 1, 4) == "1.0."
 Source: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"; DestName: "qwen2.5-1.5b-instruct-q4_k_m.gguf"; DestDir: "{app}\local_ai"; Hash: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"; ExternalSize: 1117320736; Flags: external download ignoreversion; Tasks: qwen
 #endif
 
@@ -64,7 +64,7 @@ Name: "{autoprograms}\AKIRA"; Filename: "{app}\AKIRA.exe"; Parameters: "{code:Ge
 Name: "{autodesktop}\AKIRA"; Filename: "{app}\AKIRA.exe"; Parameters: "{code:GetUserDataArguments}"; Check: ShouldWriteDesktopShortcut
 
 [Tasks]
-#if AppVersion == "1.0.0"
+#if Copy(AppVersion, 1, 4) == "1.0."
 Name: "qwen"; Description: "Descargar Qwen 1.5B para el laboratorio (1.12 GB, opcional)"; GroupDescription: "Modelos de IA"; Flags: unchecked
 #endif
 Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; GroupDescription: "Accesos directos"; Flags: checkedonce

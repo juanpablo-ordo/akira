@@ -1,8 +1,26 @@
 """Compute chart series with the same closed-bar functions used by the engine."""
 import math
+from functools import lru_cache
 from strategy import ema_series,frame,Bar
 
 OPTIONS=('Precio','Medias y Bollinger','RSI','MACD','ADX','Volumen y estructura')
+
+@lru_cache(maxsize=32)
+def oscillator_series(closed):
+    """Use the same Wilder RSI, MACD histogram and ATR as the classic engine."""
+    from strategy import rsi_wilder
+    closes=[row[3] for row in closed]
+    if not closes:return {}
+    macd=[a-b for a,b in zip(ema_series(closes,12),ema_series(closes,26))]
+    signal=ema_series(macd,9)
+    ranges=[max(b[1]-b[2],abs(b[1]-a[3]),abs(b[2]-a[3])) for a,b in zip(closed,closed[1:])]
+    rsi=[];atr=[];hist=[]
+    for i in range(len(closes)):
+        ready=i>=14
+        rsi.append(rsi_wilder(closes[:i+1]) if ready else None)
+        atr.append(sum(ranges[i-14:i])/14 if ready else None)
+        hist.append(macd[i]-signal[i] if i>=25 else None)
+    return {'rsi14':tuple(rsi),'macd':tuple(hist),'atr14':tuple(atr)}
 
 def indicator_description(key):
     """Explain only indicators or measurements actually supplied by the engine."""
@@ -96,5 +114,9 @@ def order_levels(info, orders, symbol):
         if row.get('ticket') or len(levels)>=28:continue
         entry=row.get('entry');direction='Compra' if row.get('side') in (1,'BUY') else 'Venta'
         if isinstance(entry,(int,float)) and math.isfinite(entry) and entry>0:
-            levels[f"Propuesta {direction} {row.get('kind','')} · {entry:g}"]=entry
+            title=f"Propuesta {direction} {row.get('kind','')}"
+            for field,label in (('entry','Entrada'),('sl','SL'),('tp','TP')):
+                value=row.get(field)
+                if isinstance(value,(int,float)) and math.isfinite(value) and value>0:
+                    levels[f'{title} · {entry:g} · {label}']=value
     return levels
