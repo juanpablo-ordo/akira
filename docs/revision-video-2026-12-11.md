@@ -37,6 +37,31 @@ La comprobación rápida Windows `48813516788`, revisión `30c503c`, aprobó las
 
 ## Límites de la verificación
 
+### Contraste complementario y versión 1.0.2
+
+Se recuperó el video original y se inspeccionaron de nuevo once fotogramas repartidos en sus 406.5 segundos y el fotograma 00:56 a resolución completa. Ese fotograma confirma el avatar Samoyedo de Studio como referencia. Se reutiliza la transcripción completa anterior; esta revisión visual no afirma una nueva escucha del audio ni una comparación de todos los fotogramas.
+
+El contraste encontró una omisión funcional: la integración anterior no exponía intensidad, velocidad ni la biblioteca de gestos de Studio. Se añaden esos controles en Ajustes y un diálogo de la misma aplicación para crear, reproducir y borrar variaciones con confirmación. Las vistas comparten una biblioteca y un movimiento, evitando escrituras que pierdan las variaciones de otra vista. El avatar de llamada hereda las preferencias del escritorio. La reproducción manual funciona con gestos autónomos desactivados; un fallo al borrar conserva la biblioteca previa.
+
+También se corrigen la rama permitida del publicador y la validación de procedencia: la versión actual se publica desde `akira-1-clasica`, no desde la rama antigua de 0.3. La firma Authenticode, Ed25519, la revisión exacta y la comprobación del instalador permanecen obligatorias. Este cambio no crea un certificado ni activa por sí solo el canal.
+
+| Petición del video | Estado y alcance comprobable |
+| --- | --- |
+| Una aplicación con diseño de 0.5.1 | Un escritorio, navegación clásica y un actor MT5. Las ventanas de llamada, estudios y gestos son diálogos de ese escritorio. |
+| Avatar de Studio en la interfaz clásica | Mismo renderer Samoyedo de la referencia 00:56. Biblioteca compartida, controles de intensidad, velocidad, FPS y variaciones. Comprobación Qt con datos sintéticos. |
+| Gráficos e indicadores juntos y niveles de operación | Vista Completo con precio, volumen, RSI, histograma MACD y ATR; entrada, SL y TP. Sus fórmulas y valores se contrastan con el motor. |
+| Fuentes y estudios de Studio integrados | Adaptadores de fuentes y estudios dentro del actor y del escritorio clásicos. Una fuente no configurada o sin cobertura conserva ese estado; no se presenta como dato leído. |
+| Respuestas generales investigadas, detalladas y con fuentes | Modelo y lector de fuentes integrados; presupuesto reservado para evidencia. Las pruebas anteriores incluyeron generación real y lectura de subtítulos suministrados. No garantizan exactitud en todas las preguntas. |
+| Autonomía, runners, break even y cierres | Circuitos implementados y comprobados con FakeMT5. La operativa requiere cuenta, configuración y límites válidos. No se ha ejecutado esta revisión en Exness demo. |
+| Prepararse para eventos y para el lunes | Preparación previa a reapertura, contexto fechado y ventanas FOMC conocidas. La cobertura declarada no es un calendario económico completo ni una previsión del resultado. |
+| Ajustes y llamada de Studio | Controles de idioma, voz, dispositivos y cancelación; biblioteca de gestos completada en esta revisión. Azure requiere credenciales; el audio físico del usuario sigue sin probarse. |
+| Rendimiento y simultaneidad | Series gráficas cacheadas y pruebas anteriores con modelo real, dos CPU y mercado simulado. No son mediciones de los equipos físicos del usuario. |
+| Aprendizaje autónomo desde internet | Investigación, memoria y estadísticas de resultados disponibles. Reentrenamiento automático de pesos no implementado. |
+| Mejorar rentabilidad y corregir todas las pérdidas | No demostrado. Los casos técnicos y simulados no establecen rentabilidad ni explican pérdidas para las que falten ticks o costes. |
+| Actualizador activo | Código y procedencia de la rama actual corregidos. Certificado e identidad de firma pendientes; el canal no se declara activo. |
+
+Las nuevas pruebas cubren biblioteca compartida, preferencias de llamada, persistencia, reproducción manual sin autonomía y fallo de borrado. El comprobador nativo abre el diálogo de gestos del paquete. El resultado Windows de 1.0.2 debe consultarse en la ejecución del commit correspondiente; no se hereda como aprobado el instalador anterior 1.0.1.
+
 No se ha conectado este entorno a Exness demo ni a la cuenta del usuario. No se ha comprobado su micrófono, salida física, credencial Azure, comparación visual completa de cada ajuste, canal de actualización firmado o rentabilidad fuera de muestra. El nuevo código no demuestra mejoras de beneficios. Las pruebas con bróker y audio simulados deben distinguirse de una sesión real.
 
 La revisión local inicial de la base ejecutó 1,891 pruebas: 1,858 aprobaron, 28 fallaron y 5 se omitieron. La mayoría de los fallos fueron por falta de servidor gráfico Tk en Linux; también se detectaron dependencias ausentes, comprobación de manifiesto y dos pruebas de constantes exclusivas de Windows. Ese resultado no certifica la entrega ni se sustituye por una compilación parcial.

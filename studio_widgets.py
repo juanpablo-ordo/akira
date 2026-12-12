@@ -40,6 +40,12 @@ def icon(name,color='#00ddff',size=22):
         p.drawRect(QRectF(5,4,5,16));p.drawRect(QRectF(14,4,5,16))
     elif name=='stop':
         p.drawRoundedRect(QRectF(5,5,14,14),2,2)
+    elif name=='play':
+        p.drawPolygon([QPointF(6,3),QPointF(21,12),QPointF(6,21)])
+    elif name=='trash':
+        p.drawLine(4,6,20,6);p.drawPolyline([QPointF(9,6),QPointF(9,3),QPointF(15,3),QPointF(15,6)])
+        p.drawPolyline([QPointF(6,7),QPointF(7,21),QPointF(17,21),QPointF(18,7)])
+        p.drawLine(10,10,10,17);p.drawLine(14,10,14,17)
     elif name=='phone':
         p.drawPolyline([QPointF(4,3),QPointF(8,2),QPointF(10,7),QPointF(7,10),QPointF(14,17),QPointF(17,14),QPointF(22,17),QPointF(21,21),QPointF(17,22),QPointF(9,17),QPointF(3,9),QPointF(4,3)])
     elif name=='chat':
@@ -378,12 +384,14 @@ class AvatarWidget(QWidget):
                   'alert':'Error', 'error':'Error', 'rejected':'Descartado', 'talking':'Hablando'}
         speaking = getattr(self.director, 'playing', False)
         brain.set_state('Hablando' if speaking else states.get(getattr(self, 'name', 'idle'), 'En espera'))
-        options = getattr(self.window(), '_visual_studio', {})
+        options = getattr(getattr(self,'fusion_window',self.window()), '_visual_studio', {})
         brain.accent = options.get('accent', '#23ddf4')
         brain.secondary = options.get('secondary', '#ed58cc')
         brain.set_shape(options.get('avatar_shape','Samoyedo'))
         brain.motion.autonomous=options.get('avatar_autonomous',True)
         brain.motion.learn=options.get('avatar_learn',True)
+        brain.motion.intensity=max(0.,min(1.,float(options.get('avatar_motion',80))/100))
+        brain.motion.speed=max(.5,min(1.8,float(options.get('avatar_speed',100))/100))
         brain.glow=max(0.,min(1.,float(options.get('glow',65))/100))
         brain.set_fps(8 if self.reduce_motion else options.get('avatar_fps',24))
         if self.reduce_motion or not brain.isVisible():

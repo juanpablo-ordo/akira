@@ -149,13 +149,13 @@ class UpdateChannelTests(unittest.TestCase):
 
     def test_publisher_rejects_other_or_failed_builds(self):
         run={'status':'completed','conclusion':'success','head_sha':'b'*40,
-            'head_branch':'akira-0.3-web-voz-recuperacion','event':'push',
+            'head_branch':'akira-1-clasica','event':'push',
             'path':'.github/workflows/build-windows.yml',
             'repository':{'full_name':'juanpablo-ordo/akira'},
             'head_repository':{'full_name':'juanpablo-ordo/akira'}}
         validate_build_run(run,'b'*40,'juanpablo-ordo/akira')
         for change in ({'conclusion':'failure'},{'head_sha':'c'*40},
-                       {'head_branch':'main'},{'event':'pull_request'},
+                       {'head_branch':'main'},{'head_branch':'akira-0.3-web-voz-recuperacion'},{'event':'pull_request'},
                        {'path':'other.yml'},{'head_repository':{'full_name':'other/fork'}}):
             with self.subTest(change=change),self.assertRaises(ValueError):
                 validate_build_run({**run,**change},'b'*40,'juanpablo-ordo/akira')

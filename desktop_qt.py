@@ -93,6 +93,8 @@ def stylesheet(studio):
 class StudioWindow(QMainWindow):
     def __init__(self,folder,preview=False,start_actor=True,controller=None):
         super().__init__();self.controller=controller or StudioController(folder,preview,start_actor);self.cfg=self.controller.cfg
+        from studio059.gestures import GestureLibrary,Motion
+        self.avatar_motion=Motion(GestureLibrary(self.controller.folder/'studio'))
         # Release the native widget tree on its Qt thread after closeEvent has
         # joined owned workers. Python cycles must not destroy it on a decoder.
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -172,6 +174,8 @@ class StudioWindow(QMainWindow):
     def avatar(self,parent,height=160):
         widget=AvatarWidget(self.director,self.asset_root,self.cfg['studio'].get('reduce_motion',False));widget.setMinimumWidth(140);widget.setMinimumHeight(height);widget.setMaximumHeight(height+12);self.avatars.append(widget);parent.addWidget(widget)
         widget.fusion_root=self.controller.folder
+        widget.fusion_window=self
+        widget.avatar_motion=self.avatar_motion
         widget.enable_cortex()
         return widget
 

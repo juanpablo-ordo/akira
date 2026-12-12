@@ -110,6 +110,19 @@ EN={
 # Deterministic English for all static primary controls in desktop and Settings.
 # Missing translations must fail source checks instead of appearing in Spanish.
 EN.update({
+  'Intensidad de los gestos (%)':'Gesture intensity (%)',
+  'Velocidad de los gestos (%)':'Gesture speed (%)',
+  'BIBLIOTECA DE GESTOS':'GESTURE LIBRARY',
+  'Biblioteca de gestos':'Gesture library',
+  'Actualizar biblioteca':'Refresh library',
+  'Reproducir guardado':'Play saved gesture',
+  'Crear variación':'Create variation',
+  'Borrar gestos guardados':'Clear saved gestures',
+  '¿Eliminar únicamente los gestos guardados?':'Delete only the saved gestures?',
+  'No se pudo guardar el cambio. La biblioteca se conserva.':'The change could not be saved. The library is preserved.',
+  '{count}/{limit} gestos guardados · {reused} reutilizaciones':'{count}/{limit} saved gestures · {reused} reuses',
+  'En espera':'Idle','Escuchando':'Listening','Pensando':'Thinking','Hablando':'Speaking',
+  'Analizando':'Analyzing','Confirmado':'Confirmed','Descartado':'Rejected',
   "ESTRATEGIA DE LA SESIÓN": "SESSION STRATEGY",
   "CANDIDATAS Y PENDIENTES": "CANDIDATES AND PENDING ORDERS",
   "CUENTA MT5, RIESGO Y ESTRATEGIA": "MT5 ACCOUNT, RISK AND STRATEGY",

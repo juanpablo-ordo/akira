@@ -17,7 +17,7 @@ from release_updates import (ReleaseTrust, authenticode, canonical_json, officia
 def validate_build_run(run, expected_commit, repository):
     if (run.get('status')!='completed' or run.get('conclusion')!='success'
             or run.get('head_sha')!=expected_commit
-            or run.get('head_branch')!='akira-0.3-web-voz-recuperacion'
+            or run.get('head_branch')!='akira-1-clasica'
             or run.get('path')!='.github/workflows/build-windows.yml'
             or run.get('repository',{}).get('full_name')!=repository
             or run.get('head_repository',{}).get('full_name')!=repository

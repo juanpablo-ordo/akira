@@ -7,8 +7,7 @@ class ClassicBrain(Brain):
         super().__init__()
         self.setParent(owner)
         self.owner = owner
-        from studio059.gestures import GestureLibrary, Motion
-        self.motion = Motion(GestureLibrary(owner.fusion_root/'studio'))
+        self.motion = owner.avatar_motion
         self.set_shape("Samoyedo")
 
     def showEvent(self, event):

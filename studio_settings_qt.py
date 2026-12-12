@@ -389,6 +389,9 @@ class SettingsPanel(QWidget):
         self.field(card,'studio.avatar_fps','Fluidez del avatar (FPS)',limits=(5,60))
         self.field(card,'studio.avatar_autonomous','Gestos autónomos')
         self.field(card,'studio.avatar_learn','Guardar variaciones de gestos')
+        self.field(card,'studio.avatar_motion','Intensidad de los gestos (%)',limits=(0,100))
+        self.field(card,'studio.avatar_speed','Velocidad de los gestos (%)',limits=(50,180))
+        self.add_button(card,'BIBLIOTECA DE GESTOS',self.open_gestures,glyph='chat')
         self.avatar_info=label('','muted');card.body.addWidget(self.avatar_info);self.update_avatar_info()
         self.field(card,'studio.reduce_motion','Reducir movimiento')
         card=self.card(4,'RENDIMIENTO','bolt')
@@ -584,6 +587,11 @@ class SettingsPanel(QWidget):
     def original_avatar(self):self.avatar['active']=False;self.avatar_touched=True;self.update_avatar_info();self.window.set_avatar(self.avatar);self.schedule_preview()
     def update_avatar_info(self):
         self.avatar_info.setText(self.tr.text('Avatar original · recursos importados conservados'))
+
+    def open_gestures(self):
+        from integrated_avatar import GestureDialog
+        dialog=GestureDialog(self.window)
+        dialog.exec()
     def retranslate(self):
         for i,(source,_) in enumerate(self.categories):self.tabs.setTabText(i,self.tr.text(source))
         from geo_preferences import catalog
