@@ -52,9 +52,14 @@ class GestureFusion(unittest.TestCase):
         dialog=GestureDialog(self.window);dialog.show();self.app.processEvents()
         try:
             dialog.generate();dialog.generate()
-            library=self.window.avatar_motion.library;before=dict(library.rows);raw=library.path.read_bytes()
+            library=self.window.avatar_motion.library
             self.assertEqual(len(GestureLibrary(self.root/'studio').rows),2)
             self.assertTrue(dialog.preview.motion.manual)
+            with patch.object(library,'LIMIT',2):
+                dialog.generate();first=dialog.saved.currentData()
+                dialog.generate();self.assertNotEqual(dialog.saved.currentData(),first)
+                self.assertEqual(len(library.rows),2)
+            before=dict(library.rows);raw=library.path.read_bytes()
             with patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.No):dialog.clear()
             self.assertEqual(library.path.read_bytes(),raw)
             with patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.Yes),patch.object(library,'write',side_effect=OSError('locked')):
@@ -76,8 +81,9 @@ class GestureFusion(unittest.TestCase):
         self.assertIs(sticker.cortex.motion,self.window.avatar_motion)
         dialog=sticker.window();dialog.close()
         QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete);self.app.processEvents()
-        self.assertEqual(len(self.window.avatars),count)
+        self.window.director.publish('idle','closed dialog',force=True)
         self.window.apply_visual(self.window.cfg['studio'])
+        self.assertEqual(len(self.window.avatars),count)
 
     def test_motion_preferences_validate_and_survive_save_reload(self):
         panel=self.window.settings_panel

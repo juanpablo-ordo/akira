@@ -11,6 +11,7 @@ class GestureDialog(QDialog):
         super().__init__(window)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.window=window;self.library=window.avatar_motion.library
+        self.next_variation=len(self.library.rows)+1
         self.setWindowTitle(window.tr.text('BIBLIOTECA DE GESTOS'));self.resize(580,570)
         layout=QVBoxLayout(self)
         self.preview=Brain(self.library);self.preview.setMinimumHeight(180)
@@ -51,8 +52,11 @@ class GestureDialog(QDialog):
             self.preview.motion.play(gesture);self.preview.state=gesture.context;self.preview.update()
 
     def generate(self):
-        gesture=self.library.remember(compose(self.context.currentData(),len(self.library.rows)+1))
-        self.refresh();self.saved.setCurrentIndex(self.saved.findData(identity(gesture)));self.play()
+        for _ in range(self.library.LIMIT+1):
+            gesture=compose(self.context.currentData(),self.next_variation);self.next_variation+=1
+            if identity(gesture) not in self.library.rows:
+                gesture=self.library.remember(gesture)
+                self.refresh();self.saved.setCurrentIndex(self.saved.findData(identity(gesture)));self.play();return
 
     def clear(self):
         if QMessageBox.question(self,self.window.tr.text('Biblioteca de gestos'),

@@ -123,7 +123,7 @@ class StudioWindow(QMainWindow):
         from akira_expressions import get_catalog
         from akira_live2d import AvatarDirector
         catalog=get_catalog(self.asset_root)
-        self.director=AvatarDirector(catalog);self.avatars=[]
+        self.director=AvatarDirector(catalog);self.avatars=[];self._dead_avatar_ids=set()
         self.build_sidebar(outer)
         main=QWidget();main_box=QVBoxLayout(main);main_box.setContentsMargins(0,0,0,0);main_box.setSpacing(11);outer.addWidget(main,1)
         self.build_header(main_box);self.build_metrics(main_box)
@@ -177,6 +177,7 @@ class StudioWindow(QMainWindow):
         return widget
 
     def integrate_avatar(self,widget):
+        self._prune_avatars()
         self.avatars.append(widget)
         identity=id(widget)
         widget.destroyed.connect(lambda *_args,key=identity:self._forget_avatar(key))
@@ -186,7 +187,16 @@ class StudioWindow(QMainWindow):
         widget.enable_cortex()
 
     def _forget_avatar(self,identity):
-        self.avatars[:]=[widget for widget in self.avatars if id(widget)!=identity]
+        # QObject.destroyed runs inside Qt's native destructor. Retain Python
+        # wrappers until the next ordinary UI operation, outside that stack.
+        self._dead_avatar_ids.add(identity)
+        for widget in list(self.director.listeners):
+            if id(widget)==identity:self.director.listeners.discard(widget)
+
+    def _prune_avatars(self):
+        if self._dead_avatar_ids:
+            self.avatars[:]=[widget for widget in self.avatars if id(widget) not in self._dead_avatar_ids]
+            self._dead_avatar_ids.clear()
 
     def build_sidebar(self,outer):
         from PySide6.QtWidgets import QFrame
@@ -597,6 +607,7 @@ class StudioWindow(QMainWindow):
             self.tr.change(locale,studio.get('language_pack',''));self.retranslate()
             if not self.controller.preview and locale.split('-')[0]!='es':self.translation_timer.start(600)
         self.chat_card.title.setText(self.text('CHAT CON AKIRA'))
+        self._prune_avatars()
         for avatar in self.avatars:
             avatar.reduce_motion=bool(studio.get('reduce_motion')) or bool(desktop.get('low_resource_active'))
             avatar.update_cortex()
@@ -612,6 +623,7 @@ class StudioWindow(QMainWindow):
         self.settings_panel.retranslate()
         for key,title in [('balance','BALANCE'),('equity','PATRIMONIO'),('floating','FLOTANTE'),('daily_net','P/L DEL DÍA'),('reserved_risk','RIESGO POR ORDEN'),('cycle_ms','CICLO')]:self.metrics[key].name_label.setText(self.text(title))
     def set_avatar(self,config):
+        self._prune_avatars()
         from akira_expressions import get_catalog
         self.director.catalog=get_catalog(self.asset_root)
         self.director.selected=self.director.catalog.choose(self.director.expression);self.director.publish('idle',force=True)
@@ -631,6 +643,7 @@ class StudioWindow(QMainWindow):
         active=self.director.loading or self.director.playing or self.director.blink_frame is not None
         self.animation_timer.setInterval(50 if self.director.blink_frame is not None else (250 if self._saving_ui else 125) if active else max(50,min(500,int((self.director._next_blink-time.monotonic())*1000))))
     def poll(self):
+        self._prune_avatars()
         now=time.monotonic();delay=max(0,now-getattr(self,'_last_ui_tick',now)-self.poll_timer.interval()/1000);self._last_ui_tick=now
         from resource_optimizer import ui_poll_ms
         desired=ui_poll_ms(self.controller.cfg,self.isMinimized() or not self.isVisible(),self.controller.chat_busy)
@@ -2161,7 +2174,9 @@ class StudioWindow(QMainWindow):
             for key in ('home_split','pending_split','account_split','analysis_split','sources_split','terminal_split'):self._layout_file.setValue(key,getattr(self,key).saveState())
             self._layout_file.sync()
         self.chat_reaction_timer.stop();self.translation_timer.stop();self.mobile_refresh_timer.stop()
-        self.poll_timer.stop();self.animation_timer.stop();self.surface.stop();self.cancel_voice_download();self.stop_call();self.controller.close();event.accept()
+        self.poll_timer.stop();self.animation_timer.stop();self.surface.stop();self.cancel_voice_download();self.stop_call()
+        for timer in self.findChildren(QTimer):timer.stop()
+        self.controller.close();event.accept()
 
 
 def main(preview=False):
