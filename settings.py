@@ -424,7 +424,8 @@ def load_config(path):
     if cfg['execution'].get('review_policy') not in ('required','technical'):raise ValueError('La revisión de entradas debe ser IA obligatoria o técnica determinista')
     if cfg['assistant'].get('conversation_style') not in ('natural','mentor','detailed'):raise ValueError('Estilo de conversación inválido')
     guard=cfg['capital_protection']
-    for key in ('enabled','one_position_per_symbol','strict_pending_quality','fomc_pause','loss_pause_enabled'):
+    if type(cfg['learning']['daily_outcome_learning']) is not bool:raise ValueError('Reentrenamiento debe ser booleano')
+    for key in ('enabled','one_position_per_symbol','strict_pending_quality','fomc_pause','macro_pause','europe_pause','loss_pause_enabled'):
         if type(guard[key]) is not bool:raise ValueError('capital_protection.'+key+' debe ser booleano')
     for key in ('trade_pct','portfolio_pct','symbol_pct','daily_loss_pct','max_drawdown_pct'):
         if isinstance(guard[key],bool) or not .1<=guard[key]<=100:raise ValueError('capital_protection.'+key+' debe estar entre 0.1 y 100')

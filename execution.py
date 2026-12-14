@@ -492,7 +492,7 @@ class Gateway:
         if (not runner and (plan.lane!='PENDING' or plan.kind not in ('LIMIT','STOP'))) or plan.side not in (1,-1):raise Blocked('Solo pendientes LIMIT/STOP o runners estructurales')
         from entry_safety import entry_policy
         from trade_quality_gate import owned_outcomes
-        safety=entry_policy(self.cfg,owned_outcomes(self),self.clock())
+        safety=entry_policy(self.cfg,owned_outcomes(self),self.clock(),getattr(self,'economic_calendar',None))
         if not safety['allowed']:raise Blocked(safety['reason'])
         if not runner:
             from trade_quality_gate import pending_admission

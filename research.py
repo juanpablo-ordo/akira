@@ -67,7 +67,15 @@ def review_input(snapshot,sources,now=None,stale_seconds=600,max_chars=18000,sce
                 for p in (row.get('scenario_book') or [])[:scenario_limit] if isinstance(p,dict)],
             'runner':{k:_review_value((row.get('runner') or {}).get(k),string_limit=160) for k in ('state','detail')}}
     evidence={};unavailable=[];reduced=[]
+    if any(k.startswith('calendar:') for k in sources):
+        from economic_calendar import collect,agenda
+        calendar=collect(sources,now)
+        upcoming=[{k:r[k] for k in ('source','scheduled','title','currency')} for r in agenda(calendar,now)
+                  if r['high'] and now-7200<=r['scheduled']<=now+7*86400][:8]
+        evidence['economic_calendar']={'available':bool(upcoming),'data':upcoming,
+            'unavailable':[s for s,r in calendar['sources'].items() if r['state']!='actualizado']}
     for name,row in sources.items():
+        if name.startswith('calendar:'):continue
         if name.split(':')[0] in ('local_ai','cloud','strategy_reference') or not isinstance(row,dict):continue
         stamp=float(row.get('updated') or 0);age=max(0,now-stamp) if stamp else None
         fresh=stamp and -5<=now-stamp<(86400 if name=='macro:FRED' else stale_seconds)
@@ -768,6 +776,8 @@ class ContextWorker:
         jobs['fed']=(r['news_refresh_seconds'],lambda:parse_rss(FED))
         from integrated_research import research_jobs
         jobs.update(research_jobs(self.cfg))
+        from economic_calendar import jobs as calendar_jobs
+        jobs.update(calendar_jobs(self.clock()))
         if r.get('global_markets',True):
             for venue in ('OKX','Coinbase','Kraken','Bybit'):
                 jobs['venue:'+venue]=(max(30,float(r.get('global_interval_seconds',60))),lambda v=venue:market_feed(v))
@@ -913,6 +923,8 @@ class ContextWorker:
             snapshot=snapshot_copy(self.snapshot)
             if sources is None:sources={name:snapshot_copy(row) for name,row in self.sources.items() if self.source_enabled(name)}
             if self._evolution_started:
+                if self.evolution.cfg.get('learning')!=self.cfg.get('learning'):
+                    self.evolution.update(self.cfg)
                 videos=[{'url':r.get('url'),'symbol':r.get('topic'),'date':r.get('published')} for r in sources.get('youtube',{}).get('data',{}).get('rows',[])]
                 evolution_marker=(id(self.snapshot),sources.get('youtube',{}).get('updated'))
                 if evolution_marker!=getattr(self,'_evolution_marker',None):
@@ -971,6 +983,7 @@ class ContextWorker:
             row=sources.get(name,{})
             if row.get('error'):return 0.0
             age=max(0.0,now-float(row.get('updated',0) or 0))
+            if name.startswith('calendar:'):return float(bool(row.get('updated') and age<(43200 if name=='calendar:CensusNext' else 7200)))
             if name=='macro:FRED':return 1.0 if row.get('updated') and age<86400 else 0.0
             if name.startswith('preopen_ai:'):return 1.0 if row.get('updated') and age<1800 else 0.0
             if not row.get('updated') or age>=stale_seconds:return 0.0
@@ -1089,7 +1102,7 @@ class ContextWorker:
             if freshness('search:'+symbol)>0 and 'search:'+symbol not in component_errors:news.extend(sources.get('search:'+symbol,{}).get('data',[]))
             if freshness('technical:'+symbol)>0 and 'technical:'+symbol not in component_errors:news.extend(sources.get('technical:'+symbol,{}).get('data',[]))
         for name,row in sources.items():
-            if name.startswith('studio:') and freshness(name)>0 and not row.get('error') and isinstance(row.get('data'),list):
+            if name.startswith('studio:') and name!='studio:BLS calendar' and freshness(name)>0 and not row.get('error') and isinstance(row.get('data'),list):
                 news.extend(item for item in row['data'] if isinstance(item,dict) and item.get('title'))
             if name.startswith('global_news:') and freshness(name)>0 and not row.get('error'):news.extend(row.get('data',[]))
             if name.startswith('event_news:') and freshness(name)>0 and not row.get('error'):news.extend(row.get('data',[]))
@@ -1100,6 +1113,8 @@ class ContextWorker:
             seen.add(key);dedup.append(item)
         news=dedup
         from market_events import event_alerts
+        from economic_calendar import collect
+        calendar=collect(sources,now,self.cfg['research']['enabled'])
         events=event_alerts(news,now);weekly_events=event_alerts(news,now,7*86400)
         deep_raw=sources.get('local_ai',{}).get('data',{})
         deep_review={}
@@ -1113,7 +1128,7 @@ class ContextWorker:
         updated_iso=datetime.fromtimestamp(context_updated,timezone.utc).isoformat() if context_updated else ''
         return {**evolution,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
                 'videos':videos,'video_analysis':videos,
-                'coinglass':coinglass,'derivatives':derivatives,'liquidation_levels':liquidation_levels,'news':news[:24],'events':events,'weekly_events':weekly_events,
+                'coinglass':coinglass,'derivatives':derivatives,'liquidation_levels':liquidation_levels,'news':news[:24],'events':events,'weekly_events':weekly_events,'economic_calendar':calendar,
                 'preopen_reviews':{name.partition(':')[2]:row.get('data') for name,row in sources.items() if name.startswith('preopen_ai:') and freshness(name)>0},
                 'global_markets':{name.removeprefix('venue:'):row.get('data',{}) for name,row in sources.items() if name.startswith('venue:') and freshness(name)>0 and not row.get('error')},
                 'macro':sources.get('macro:FRED',{}).get('data',{}) if freshness('macro:FRED') and not sources.get('macro:FRED',{}).get('error') else {},

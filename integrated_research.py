@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QComboBox,
 
 def research_jobs(config):
     from studio059.research_hub import SPECS, NotConfigured
-    wanted={'BLS','BLS calendar','News BTC','News XAU','OKX depth','Bybit depth','OKX funding'}
+    wanted={'BLS','News BTC','News XAU','OKX depth','Bybit depth','OKX funding'}
     def request(fn):
         try:
             result=fn()

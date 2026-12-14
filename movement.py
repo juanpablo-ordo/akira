@@ -85,22 +85,22 @@ def impulse_conflict(frames, now, side):
     return ''
 
 
-def event_message(now):
+def event_message(now, releases=None):
     from scheduled_events import schedule
-    near = [(t, label) for t, label in schedule() if -3600 <= t - now <= 7200]
+    near = [(t, label) for t, label in (schedule() if releases is None else releases) if -3600 <= t - now <= 7200]
     if not near:
         return ''
     future = [(t, label) for t, label in near if t > now]
     if future:
         t, label = min(future)
         return f'{label} en {int((t-now)//60)} min · vigilar ambos lados. '
-    return 'Ventana posterior al FOMC · comprobar spread y confirmación al cierre. '
+    return 'Ventana posterior a '+max(near)[1]+' · comprobar spread y confirmación al cierre. '
 
 
-def event_scenarios(bars, now):
+def event_scenarios(bars, now, releases=None):
     """Freeze the reference range at the announcement; exclude the forming candle."""
     from scheduled_events import schedule
-    events = [(stamp, label) for stamp, label in schedule() if -7200 <= stamp-now <= 7200]
+    events = [(stamp, label) for stamp, label in (schedule() if releases is None else releases) if -7200 <= stamp-now <= 7200]
     if not events:
         return {}
     # Keep the decision's original levels through the press conference.

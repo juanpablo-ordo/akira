@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 25
     env:
       PYTHONUTF8: '1'
-      AKIRA_RELEASE_VERSION: '1.0.2'
+      AKIRA_RELEASE_VERSION: '1.0.3'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

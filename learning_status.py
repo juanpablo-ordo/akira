@@ -8,7 +8,10 @@ def progress(outcomes,daily,account,enabled=True):
     for symbol,models in reports.items():
         for family,row in models.items():
             champion=(champions.get(symbol) or {}).get(family) or {}
-            families.append({'symbol':symbol,'family':family,'samples':int(row.get('samples',0)),
+            last=row.get('last_evaluation',{})
+            families.append({'model_id':champion.get('model_id','')[:10],
+                'architecture':champion.get('architecture','lineal' if champion else ''),
+                'has_previous':row.get('has_previous',False),'last_evaluation':last,'symbol':symbol,'family':family,'samples':int(row.get('samples',0)),
                 'train_samples':int(row.get('train_samples',0)),'test_samples':int(row.get('test_samples',0)),
                 'validated_model':bool(champion.get('promoted')),'reason':row.get('reason','')})
     validated=sum(r['validated_model'] for r in families)

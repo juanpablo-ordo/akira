@@ -142,7 +142,9 @@ class SettingsPanel(QWidget):
         self.field(card,'capital_protection.loss_streak_limit','Pérdidas propias seguidas antes de pausar entradas')
         self.field(card,'capital_protection.loss_pause_hours','Pausa de nuevas entradas tras la racha (horas)')
         self.field(card,'capital_protection.fomc_pause','Evitar entradas alrededor de anuncios FOMC programados')
-        self.field(card,'capital_protection.event_pause_minutes','Minutos antes y después de cada anuncio o conferencia FOMC')
+        self.field(card,'capital_protection.macro_pause','Pausar BTC y oro por inflación, empleo, PIB, ventas y pedidos de EE. UU.')
+        self.field(card,'capital_protection.europe_pause','Pausar BTC y oro por tipos del BCE y Banco de Inglaterra')
+        self.field(card,'capital_protection.event_pause_minutes','Minutos antes y después de cada anuncio seleccionado')
         card=self.card(1,'CUÁNTO PUEDE ARRIESGAR CADA ORDEN','shield')
         self.field(card,'risk.max_trade_money','Tope por orden en dinero',limits=(0,1e8),help='Pérdida máxima estimada si una orden llega a su protección. También se aplica el porcentaje: manda el menor. Con 0 no se habilita riesgo para nuevas órdenes.')
         self.field(card,'risk.max_trade_pct','Tope por orden sobre el patrimonio',limits=(0,100),help='Con 40 USD de patrimonio, 5% equivale a 2 USD. Manda el menor entre este porcentaje y el tope en dinero. Con 0 no se habilita riesgo para nuevas órdenes.')
@@ -226,6 +228,8 @@ class SettingsPanel(QWidget):
         text+='\n\nCambios sin guardar. Pulsa Guardar límites de riesgo.' if changed else '\n\n'+data['state']
         self.risk_preview.setText(text)
     def ai_voice(self):
+        training=self.card(2,'APRENDIZAJE LOCAL','analysis')
+        self.field(training,'learning.daily_outcome_learning','Reentrenar y aplicar modelos de trading validados con cierres MT5')
         card=self.card(2,'PAÍS Y HORA LOCAL','chat')
         from geo_preferences import catalog,continent_for
         saved=get(self.controller.cfg,'locale.country','GT')

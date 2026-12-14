@@ -447,8 +447,18 @@ class StudioWindow(QMainWindow):
             self.controller.request({'action':'close_owned_positions','confirmed':True,
                                      'action_account':account,'action_revision':revision,'positions':selected})
 
+    def show_calendar(self):
+        from economic_calendar import describe
+        from capital_guard import rules
+        from locale_time import LocaleTimeSettings
+        view=self.controller.view
+        calendar=(view.get('research') or {}).get('economic_calendar')
+        now=view.get('as_of_utc') or time.time()
+        self.dialog_text('CALENDARIO ECONÓMICO',describe(calendar,rules(self.cfg),now,LocaleTimeSettings.from_config(self.cfg)))
+
     def build_sources(self):
         _,layout=self.page();self.sources_split,(left,right)=self.split(layout,(3,2));card=self.card('FUENTES EN TIEMPO REAL','sources')
+        card.body.addWidget(self.btn('CALENDARIO ECONÓMICO',self.show_calendar,glyph='analysis'))
         self.source_search=QLineEdit();self.source_search.setPlaceholderText(self.text('Buscar fuente, tipo o descripción…'));self.source_search.textChanged.connect(self.render_sources);card.body.addWidget(self.source_search)
         self.source_table=self.table(['Estado','Fuente','Último intento','Último éxito','Antigüedad','Próxima consulta','APORTE O MOTIVO']);self.source_table.itemSelectionChanged.connect(self.source_selected);card.body.addWidget(self.source_table,1)
         card.body.addWidget(self.btn('ACTUALIZAR AHORA',lambda:self.controller.request({'action':'refresh_sources'}),glyph='refresh'));left.addWidget(card,1)
@@ -1601,9 +1611,18 @@ class StudioWindow(QMainWindow):
         summary=((self.controller.view.get('research') or {}).get('strategy_lab') or {}).get('adaptation') or {}
         learning=self.controller.view.get('learning_status') or {}
         lines=[learning.get('detail','Esperando los cierres confirmados de la cuenta.'),
-            'El modelo de lenguaje conserva sus pesos. El entrenamiento local usa resultados MT5 y compara modelos estadísticos por familia; necesita al menos 80 campañas en cinco días, con prueba cronológica.']
+            'La red de trading se reentrena automáticamente con 80 campañas completas en al menos cinco días por grupo. Reserva cierres posteriores para validar y vigila el deterioro cada 20 cierres nuevos. Solo modifica la clasificación de pendientes. Gemma conserva sus pesos.']
         for row in learning.get('families',[]):
-            lines.append(row['symbol']+' · '+row['family']+': '+str(row['samples'])+' campañas · entrenamiento '+str(row['train_samples'])+' · prueba '+str(row['test_samples'])+' · '+('modelo validado disponible' if row['validated_model'] else row['reason']))
+            last=row.get('last_evaluation') or {}
+            stats=last.get('metrics') or {}
+            detail=f"{row['symbol']} · {row['family']} · {row['samples']} campañas · {row['reason']}"
+            if row['validated_model']:
+                detail+=f"\nModelo validado · {row.get('architecture','')} {row.get('model_id','')}"
+            if row.get('has_previous'):detail+=' · versión anterior guardada'
+            if last:detail+='\nÚltimo resultado · '+last['event']
+            if stats:
+                detail+=f" · Brier {stats['brier']:.3f} frente a {stats['baseline_brier']:.3f} de referencia (menor es mejor)"
+            lines.append(detail)
         self.dialog_text('APRENDIZAJE Y FILTROS','\n\n'.join(lines)+'\n\n'+report_text(summary))
     def export_strategies(self):
         folder=QFileDialog.getExistingDirectory(self,self.text('DESCARGAR DIRECTORIO'))

@@ -41,9 +41,9 @@ def loss_pause(config,outcomes,now):
     return result
 
 
-def entry_policy(config,outcomes,now):
-    from scheduled_events import fomc_window
-    result=loss_pause(config,outcomes,now);event=fomc_window(rules(config),now)
+def entry_policy(config,outcomes,now,calendar=None):
+    from economic_calendar import window
+    result=loss_pause(config,outcomes,now);event=window(rules(config),now,calendar)
     result['scheduled_event']=event
     if result['allowed'] and not event['allowed']:
         result.update(allowed=False,code='EVENT_COOLDOWN',reason=event['reason'],paused_until=event['paused_until'])

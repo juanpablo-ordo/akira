@@ -8,6 +8,7 @@ from pathlib import Path
 import threading
 import time
 
+from trade_network import KIND, fit_network, fingerprint, monitor, probability
 from knowledge import KnowledgeStore, read_youtube, transcript_chunks
 from akira_local_ai import chat as local_chat
 from akira_openai import responses
@@ -31,25 +32,6 @@ def entry_features(side,plan,live,frames,impulse,spread):
             bounded(float(getattr(plan,'rr',1) or 1)/4,0,2)]
 
 
-def probability(weights,features):
-    if len(weights)!=len(FEATURES)+1 or len(features)!=len(FEATURES):return .5
-    z=bounded(weights[0]+sum(float(w)*float(x) for w,x in zip(weights[1:],features)),-25,25)
-    return 1/(1+math.exp(-z))
-
-
-def fit(rows):
-    rate=(sum(r['net']>0 for r in rows)+1)/(len(rows)+2)
-    weights=[math.log(rate/(1-rate))]+[0.0]*len(FEATURES)
-    for _ in range(180):
-        grad=[0.0]*len(weights)
-        for row in rows:
-            x=[1.0]+row['features']; error=probability(weights,row['features'])-float(row['net']>0)
-            for i,value in enumerate(x):grad[i]+=error*value
-        for i in range(len(weights)):
-            weights[i]-=.12*(grad[i]/len(rows)+(.015*weights[i] if i else 0.0))
-    return weights,rate
-
-
 def evaluate(weights,rows,base_rate):
     ps=[probability(weights,r['features']) for r in rows]
     ys=[float(r['net']>0) for r in rows]
@@ -67,8 +49,10 @@ def campaign_rows(outcomes,symbol):
     for row in outcomes:
         if row.get('symbol')!=symbol or row.get('lane') not in ('PENDING','RUNNER') or not row.get('confirmed') or row.get('feature_version')!=FEATURE_VERSION:continue
         features=row.get('features') or []
-        if len(features)!=len(FEATURES) or not all(math.isfinite(float(x)) for x in features):continue
-        if not math.isfinite(float(row.get('net',0))):continue
+        valid=lambda x:type(x) in (int,float) and math.isfinite(x)
+        if not isinstance(features,(list,tuple)) or len(features)!=len(FEATURES) or not all(valid(x) and abs(x)<=2 for x in features):continue
+        if not all(valid(row.get(k)) for k in ('net','opened_at','closed_at')):continue
+        if not 0<=row['opened_at']<=row['closed_at']<253402300799:continue
         key=row.get('campaign_id')
         if not key:continue
         grouped.setdefault(key,[]).append(row)
@@ -82,27 +66,35 @@ def campaign_rows(outcomes,symbol):
     return sorted(rows,key=lambda r:r['closed_at'])
 
 
-def train_candidate(rows,champion=None):
+def train_candidate(rows,champion=None,last_test=0):
     if len(rows)<80:return {'promoted':False,'reason':'Se requieren 80 campañas completas; las capas no cuentan como muestras independientes','samples':len(rows)}
     days={datetime.fromtimestamp(r['closed_at'],timezone.utc).date() for r in rows}
     if len(days)<5:return {'promoted':False,'reason':'Se requieren al menos cinco días de resultados reales','samples':len(rows)}
     split=int(len(rows)*.70); test=rows[split:]
+    cutoff=max(last_test,(champion or {}).get('evaluation_end',0))
+    if cutoff:
+        test=[r for r in test if r['opened_at']>cutoff]
+        if len(test)<20:
+            return {'promoted':False,'reason':f'Esperando cierres nuevos para validar ({len(test)}/20)','samples':len(rows)}
     first_test=min(r['opened_at'] for r in test)
     train=[r for r in rows[:max(0,split-2)] if r['closed_at']<first_test]
     if len(train)<40 or len(test)<20:return {'promoted':False,'reason':'Separación cronológica insuficiente','samples':len(rows)}
-    if champion and sum(r['closed_at']>float(champion.get('evaluation_end',0)) for r in test)<20:
-        return {'promoted':False,'reason':'Esperando veinte campañas nuevas posteriores a la validación anterior','samples':len(rows)}
-    weights,base_rate=fit(train); metrics=evaluate(weights,test,base_rate)
+    weights=fit_network(train)
+    base_rate=(sum(r['net']>0 for r in train)+1)/(len(train)+2)
+    metrics=evaluate(weights,test,base_rate)
     old_metrics=evaluate(champion['weights'],test,base_rate) if champion and champion.get('weights') else None
     # Promotion requires calibration improvement AND positive selected net payoff.
     good=(metrics['brier']<=metrics['baseline_brier']-.008 and metrics['selected']>=10 and
           metrics['selected_net']>0 and metrics['selected_mean']>metrics['baseline_mean'])
     if old_metrics:good=good and metrics['brier']<old_metrics['brier']-.003
-    return {'promoted':bool(good),'reason':'Validación superada' if good else 'Candidato guardado en observación: no superó la validación',
+    model={'architecture':KIND,'promoted':bool(good),'reason':'Validación superada' if good else 'Candidato guardado en observación: no superó la validación',
             'weights':weights,'base_rate':base_rate,'metrics':metrics,'champion_metrics':old_metrics,
             'samples':len(rows),'train_samples':len(train),'test_samples':len(test),
             'train_end':max(r['closed_at'] for r in train),'test_start':first_test,
             'evaluation_end':max(r['closed_at'] for r in test),'feature_version':FEATURE_VERSION}
+
+    model['model_id']=fingerprint(model)
+    return model
 
 
 class DailyLearner:
@@ -126,16 +118,42 @@ class DailyLearner:
         if self.state.get('last_day')==day:
             if self.state.get('outcome_digest')==digest:return copy.deepcopy(self.state)
             if now-float(self.state.get('updated',0))<60:return copy.deepcopy(self.state)
+        # Commit a complete generation atomically; failed training/writes leave
+        # the last usable checkpoint intact in memory and on disk.
+        pending=copy.deepcopy(self.state)
+        archive=pending.setdefault('previous',{})
+        champions=pending['champions']
+        tested=pending.setdefault('last_test',{})
+        history=pending.setdefault('history',[])
         reports={}
         for symbol in symbols:
             rows=rows_by_symbol[symbol]
-            candidate=train_candidate(rows,self.state['champions'].get(symbol))
-            if candidate.get('promoted'):self.state['champions'][symbol]=copy.deepcopy(candidate)
+            if symbol in champions:
+                current,notice=monitor(champions[symbol],archive.get(symbol),rows,evaluate)
+                if notice:
+                    champions.pop(symbol)
+                    archive.pop(symbol,None)
+                    if current:champions[symbol]=current
+                    tested[symbol]=rows[-1]['closed_at'] if rows else 0
+                    history.append({'at':now,'symbol':symbol,'event':notice})
+                    reports[symbol]={'samples':len(rows),'promoted':False,'reason':notice}
+                    continue
+            candidate=train_candidate(rows,champions.get(symbol),tested.get(symbol,0))
+            if candidate.get('evaluation_end'):
+                tested[symbol]=candidate['evaluation_end']
+                history.append({'at':now,'symbol':symbol,'event':candidate['reason'],
+                                'model_id':candidate['model_id'],'metrics':candidate['metrics']})
+            if candidate.get('promoted'):
+                if symbol in champions:archive[symbol]=champions[symbol]
+                champions[symbol]=copy.deepcopy(candidate)
             reports[symbol]=candidate
-        self.state.update(last_day=day,reports=reports,updated=now,outcome_digest=digest,
-                          evaluation_trigger='resultados confirmados nuevos; mínimo 60 s entre evaluaciones')
+        pending.update(last_day=day,reports=reports,updated=now,outcome_digest=digest,history=history[-32:],
+                       evaluation_trigger='Cierres completos de MT5, mínimo 60 s entre evaluaciones')
         self.path.parent.mkdir(parents=True,exist_ok=True)
-        tmp=self.path.with_suffix('.tmp'); tmp.write_text(json.dumps(self.state,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(self.path)
+        tmp=self.path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(pending,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf-8')
+        tmp.replace(self.path)
+        self.state=pending
         return copy.deepcopy(self.state)
 
     def run_by_family(self,outcomes,account,selector,now=None):
@@ -164,7 +182,11 @@ class DailyLearner:
                 self._family_learners[key]=learner
             state=self._family_learners[key].run(cases,now=now,account=account)
             model_key=family if lane=='PENDING' else lane+':'+family
-            result['family_reports'].setdefault(symbol,{})[model_key]=(state.get('reports') or {}).get(symbol,{})
+            report=dict((state.get('reports') or {}).get(symbol,{}))
+            report.pop('weights',None)
+            report['last_evaluation']=(state.get('history') or [{}])[-1]
+            report['has_previous']=symbol in state.get('previous',{})
+            result['family_reports'].setdefault(symbol,{})[model_key]=report
             champion=(state.get('champions') or {}).get(symbol)
             if champion:result['family_champions'].setdefault(symbol,{})[model_key]=champion
         return result
@@ -261,6 +283,8 @@ class EvolutionWorker:
                 account=snap.get('learning_account'),selector=selected(cfg))
             # Make validated learning visible before slow video fetching/LLM work.
             with self.lock:self.state['daily_learning']=copy.deepcopy(state['daily_learning'])
+        elif not cfg.get('learning',{}).get('daily_outcome_learning',True):
+            state['daily_learning']={}
         if kc.get('enabled',True):
             selected=[]; counts={}
             # Rotate, prioritize unanalyzed sources, balance gold and BTC.
