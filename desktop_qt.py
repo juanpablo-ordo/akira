@@ -1436,8 +1436,9 @@ class StudioWindow(QMainWindow):
                 x=min(max(area.left(),center.x()-width//2),area.right()-width+1)
                 y=min(max(area.top(),center.y()-height//2),area.bottom()-height+1)
                 obj.move(x,y)
-        # Only manual lock or a different MT5 account hides this PIN session.
-        return super().eventFilter(obj,event)
+        # A global filter only observes dialog opens. Do not dispatch other
+        # windows' events through a QWidget that may be getting disposed.
+        return False
     def export_diagnostic(self):
         path,_=QFileDialog.getSaveFileName(self,self.text('DESCARGAR DIAGNÓSTICO'),'AKIRA_diagnostico.json','JSON (*.json)')
         if path:self.controller.export_diagnostic(path)
@@ -2185,6 +2186,14 @@ class StudioWindow(QMainWindow):
                 body=(f'MT5 mantiene posiciones ({positions}) y órdenes pendientes ({orders}) en el bróker. '
                       'La gestión automática de AKIRA quedará detenida hasta volver a abrirlo. ¿Cerrar completamente?')
                 if not self.confirm('Cerrar AKIRA',body):event.ignore();return
+        # A closed StudioWindow may remain in a signal/slot cycle until the
+        # next allocation. Stop receiving application-wide callbacks now,
+        # before child controls are destroyed or a second window is built.
+        app=QApplication.instance()
+        if app is not None and not getattr(self,'_app_hooks_removed',False):
+            app.removeEventFilter(self)
+            app.applicationStateChanged.disconnect(self.privacy_activation)
+            self._app_hooks_removed=True
         if getattr(self,'_tray',None):self._tray.hide()
         if self.mobile:self.mobile.close()
         if hasattr(self,'settings_panel'):self.settings_panel.persist_visual()

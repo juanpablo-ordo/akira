@@ -227,3 +227,26 @@ class Retraining(TestCase):
             learner.run(rows(125),NOW+240)
         self.assertEqual(learner.state,state)
         self.assertEqual(DailyLearner(self.root).state,state)
+
+
+class CalendarDesktop(TestCase):
+    def test_calendar_text_and_app_hooks_on_reopen(self):
+        from PySide6.QtWidgets import QApplication
+        from desktop_qt import StudioWindow
+        app=QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as root:
+            for _ in range(2):
+                window=StudioWindow(root,preview=True,start_actor=False)
+                try:
+                    window.controller.view={'as_of_utc':NOW,'research':{'economic_calendar':sample()}}
+                    with patch.object(window,'dialog_text') as dialog:
+                        window.show_calendar()
+                        self.assertIn('Personal Income and Outlays',dialog.call_args.args[1])
+                    panel=window.settings_panel
+                    self.assertTrue(panel.fields['capital_protection.macro_pause'][1]())
+                    self.assertFalse(panel.fields['capital_protection.international_pause'][1]())
+                    self.assertTrue(panel.fields['learning.daily_outcome_learning'][1]())
+                finally:
+                    window.close()
+                    self.assertTrue(window._app_hooks_removed)
+                    app.processEvents()
