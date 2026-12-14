@@ -71,7 +71,7 @@ def review_input(snapshot,sources,now=None,stale_seconds=600,max_chars=18000,sce
         from economic_calendar import collect,agenda
         calendar=collect(sources,now)
         upcoming=[{k:r[k] for k in ('source','scheduled','title','currency')} for r in agenda(calendar,now)
-                  if r['high'] and now-7200<=r['scheduled']<=now+7*86400][:8]
+                  if r['high'] and not r.get('secondary') and now-7200<=r['scheduled']<=now+7*86400][:8]
         evidence['economic_calendar']={'available':bool(upcoming),'data':upcoming,
             'unavailable':[s for s,r in calendar['sources'].items() if r['state']!='actualizado']}
     for name,row in sources.items():

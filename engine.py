@@ -149,7 +149,7 @@ class Engine:
         marker=tuple((tf,f.bars[-1].time) for tf,f in cache.frames.items())
         from economic_calendar import agenda
         upcoming=[dict(e,symbols=[symbol]) for e in agenda(self.planner.research_context.get('economic_calendar'),now)
-                  if e['high'] and now<=e['scheduled']<=now+7*86400]
+                  if e['high'] and not e.get('secondary') and now<=e['scheduled']<=now+7*86400]
         events=upcoming+list(self.planner.research_context.get('weekly_events') or [])
         marker+=(tuple(e.get('id') for e in events),)
         if marker==getattr(self,'_preopen_markers',{}).get(symbol) and now<self._preopen_due.get(symbol,0):return
@@ -167,7 +167,7 @@ class Engine:
     def observe_market_events(self,now):
         from economic_calendar import agenda
         for r in agenda(self.planner.research_context.get('economic_calendar'),now):
-            if not r['high'] or not -300<=r['scheduled']-now<=7200:continue
+            if not r['high'] or r.get('secondary') or not -300<=r['scheduled']-now<=7200:continue
             phase='previsto' if r['scheduled']>now else 'hora programada'
             marker=r['id']+'/'+phase
             if marker in self.event_reviews:continue

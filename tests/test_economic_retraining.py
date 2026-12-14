@@ -79,6 +79,23 @@ END:VCALENDAR"""
             with self.subTest(source=src):
                 self.assertEqual([r['scheduled'] for r in html_releases(src,raw)],list(map(utc,want)))
 
+    def test_world_calendar_and_separate_forecasts(self):
+        from economic_calendar import international
+        import json
+        row={'country':'JPY','title':'BOJ Policy Rate','impact':'High','date':'2026-12-23T08:30:00-05:00',
+             'forecast':'0.5%','previous':'0.25%'}
+        data=list(international('Forex Factory',json.dumps([row,dict(row,date='2026-12-23T08:30:00')])))
+        self.assertEqual(len(data),1)
+        self.assertEqual(data[0]['scheduled'],NOW)
+        self.assertEqual(data[0]['forecast'],'0.5%')
+        cal=collect({'calendar:Forex Factory':{'updated':NOW,'data':data}},NOW)
+        self.assertTrue(entry_policy(self.cfg,[],NOW,cal)['allowed'])
+        self.cfg['capital_protection'].update(international_pause=True,macro_pause=False)
+        self.assertFalse(entry_policy(self.cfg,[],NOW,cal)['allowed'])
+        cal['events'][0]['currency']='USD'
+        cal['events']+=sample()['events']
+        self.assertTrue(entry_policy(self.cfg,[],NOW,cal)['allowed'])
+
     def test_expiration_duplicate_and_controls(self):
         cal=sample()
         self.assertEqual(len(cal['events']),1)

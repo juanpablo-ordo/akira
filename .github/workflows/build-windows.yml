@@ -135,7 +135,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Los archivos no coinciden con el manifiesto SHA256.' }
           Write-Host 'Fuente Studio Rev19 encontrada. Esta prueba no certifica MT5 demo ni rentabilidad.'
 
-      - name: Diagnóstico de disponibilidad de calendarios oficiales
+      - name: Diagnóstico de disponibilidad de calendarios oficiales e internacionales
         shell: pwsh
         timeout-minutes: 2
         run: python -m economic_calendar

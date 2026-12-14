@@ -1,4 +1,4 @@
-"""Official releases. All network access belongs to ContextWorker jobs."""
+"""Official releases and the international weekly calendar. All network access belongs to ContextWorker jobs."""
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
@@ -10,6 +10,7 @@ TTL = 7200
 NY = 'America/New_York'
 URLS = {
     'Fed': SOURCE,
+    'Forex Factory': 'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
     'BLS': 'https://www.bls.gov/schedule/news_release/bls.ics',
     'BEA': 'https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics',
     'Census': 'https://www.census.gov/economic-indicators/calendar-listview-{}.html',
@@ -126,11 +127,38 @@ def html_releases(source, raw):
             yield release(source,title,dt.timestamp(),bool(HIGH.search(title)))
 
 
+def international(source, raw):
+    """Weekly export. Forecasts are estimates and never directional signals."""
+    import json
+    data = json.loads(raw)
+    if not isinstance(data,list) or len(data)>2000:
+        raise ValueError('Calendario semanal inválido')
+    for row in data:
+        if not isinstance(row,dict):
+            continue
+        currency, impact = row.get('country'), row.get('impact')
+        title = row.get('title')
+        if (not isinstance(currency,str) or not re.fullmatch('[A-Z]{3}|All',currency)
+                or impact not in ('High','Medium','Low') or not isinstance(title,str) or not title.strip()):
+            continue
+        try:
+            when = datetime.fromisoformat(row['date'].replace('Z','+00:00'))
+        except (ValueError,AttributeError,KeyError):
+            continue
+        if when.tzinfo is None:
+            continue
+        def number(key):
+            value = str(row.get(key,'')).strip()
+            return value if re.fullmatch(r'[+−-]?[0-9.,]{1,18}[%KMBT]?',value) else ''
+        yield dict(release(source,title,when.timestamp(),impact=='High'),currency=currency,
+                   impact=impact,forecast=number('forecast'),previous=number('previous'))
+
+
 def download(source, year):
     from studio059.research_hub import get
     def read(url):
         return get(url,limit=4000000).decode('utf-8-sig',errors='replace')
-    parser = ical if source in ('BLS','BEA') else html_releases
+    parser = {'BEA':ical,'BLS':ical,'Forex Factory':international}.get(source,html_releases)
     try:
         rows = list(parser(source,read(URLS[source].format(year))))
     except (OSError,ValueError):
@@ -151,6 +179,8 @@ def download(source, year):
 def jobs(now):
     dt = datetime.fromtimestamp(now,ZoneInfo(NY))
     result = {'calendar:'+s:(1800,lambda s=s:download(s,dt.year)) for s in URLS}
+    # Respect the export refresh cadence. One fetch per hour for all markets.
+    result['calendar:Forex Factory'] = (3600,result['calendar:Forex Factory'][1])
     if dt.month == 12:
         result['calendar:CensusNext'] = (21600,lambda:download('Census',dt.year+1))
     return result
@@ -206,11 +236,28 @@ def agenda(calendar, now):
         year = datetime.fromtimestamp(stamp,timezone.utc).year
         if str(year) not in years:
             active.append(dict(release('Fed',title,stamp),offline=True,id=f'Fed/{stamp}'))
+    # An external duplicate must never bypass the user's Fed/US/Europe
+    # switches. Keep supplementary data in the agenda, not the entry gate.
+    official = {(r['currency'],r['scheduled']) for r in active if r['source']!='Forex Factory' and r['high']}
+    active = [dict(r,secondary=True) if r['source']=='Forex Factory' and
+              (r['currency'],r['scheduled']) in official else r for r in active]
     return sorted(active,key=lambda r:r['scheduled'])
 
 
 def pairs(calendar, now):
-    return [(r['scheduled'],r['title']) for r in agenda(calendar,now) if r['high']]
+    return [(r['scheduled'],r['title']) for r in agenda(calendar,now) if r['high'] and not r.get('secondary')]
+
+
+def pause_enabled(policy, row):
+    if not policy['enabled'] or not row['high'] or row.get('secondary'):
+        return False
+    if row['source']=='Forex Factory':
+        return policy.get('international_pause',False)
+    if row['source']=='Fed':
+        return policy['fomc_pause']
+    if row['currency']=='USD':
+        return policy.get('macro_pause',True)
+    return policy.get('europe_pause',False)
 
 
 def window(policy, now, calendar):
@@ -218,15 +265,15 @@ def window(policy, now, calendar):
     result = fomc_window(policy,now)
     usd = policy.get('macro_pause',True)
     europe = policy.get('europe_pause',False)
-    result.update(enabled=bool(policy['enabled'] and (policy['fomc_pause'] or usd or europe)),
-                  allowed=True,reason='',paused_until=None,coverage='Calendarios publicados de la Fed, BLS, BEA, Census, BCE y BoE. No cubre anuncios imprevistos.')
+    result.update(enabled=bool(policy['enabled'] and (policy['fomc_pause'] or usd or europe or policy.get('international_pause',False))),
+                  allowed=True,reason='',paused_until=None,coverage='Fed, BLS, BEA, Census, BCE, BoE y semana internacional de Forex Factory. No cubre anuncios imprevistos.')
     if not result['enabled']:
         return result
     pad = policy['event_pause_minutes']*60
     end = now
     labels = []
     for r in agenda(calendar,now):
-        use = policy['fomc_pause'] if r['source']=='Fed' else usd if r['currency']=='USD' else europe
+        use = pause_enabled(policy,r)
         stamp = r['scheduled']
         if use and r['high'] and stamp-pad<=end and now<stamp+pad:
             end = max(end, stamp+pad)
@@ -244,14 +291,19 @@ def describe(calendar, policy, now, locale):
     lines = [f"Hora local · {locale.timezone}   |   Ventana de ±{policy['event_pause_minutes']} min",
              gate['reason'] or 'Sin pausa programada activa.',
              'Las horas de bancos centrales son las habituales y pueden cambiar. El respaldo local solo incluye la Fed.',
-             'Una fuente vencida o con error deja de generar pausas. Pueden faltar anuncios.',
+             'Las pausas protegen toda la cuenta. Una fuente vencida o con error deja de generar pausas. Pueden faltar anuncios.',
+             'Forex Factory cubre la semana en curso. Las previsiones son estimaciones.',
              '', 'PRÓXIMOS 35 DÍAS']
     for r in agenda(calendar,now):
         t = r['scheduled']
         if t+policy['event_pause_minutes']*60<=now:
             continue
-        enabled = policy['fomc_pause'] if r['source']=='Fed' else policy['macro_pause'] if r['currency']=='USD' else policy['europe_pause']
-        mode = 'Pausa' if r['high'] and policy['enabled'] and enabled else 'Aviso'
+        mode = 'Pausa' if pause_enabled(policy,r) else 'Aviso'
+        if r['source']=='Forex Factory':
+            mode += ' · impacto '+{'High':'alto','Medium':'medio','Low':'bajo'}[r['impact']]
+            if r.get('secondary'):mode+=' · coincide con fuente oficial'
+            if r.get('forecast'):mode+=' · previsión '+r['forecast']
+            if r.get('previous'):mode+=' · anterior '+r['previous']
         source = r['source']+(' local' if r.get('offline') else '')
         lines.append(f"{locale.format(t)} · {source} · {r['currency']} · {mode} · {r['title']}")
     if lines[-1]=='PRÓXIMOS 35 DÍAS':

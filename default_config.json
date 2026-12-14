@@ -593,6 +593,7 @@
     "fomc_pause": true,
     "macro_pause": true,
     "europe_pause": false,
+    "international_pause": false,
     "event_pause_minutes": 60,
     "loss_pause_enabled": true
   },
