@@ -7,7 +7,7 @@ on:
       version:
         description: Versión de entrega
         type: choice
-        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4']
+        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4', '1.0.5']
         default: 'auto'
   push:
     branches:
@@ -40,7 +40,7 @@ concurrency:
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
-  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1-clasica' && '1.0.4') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
+  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1-clasica' && '1.0.5') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
 
 jobs:
   build-windows:
@@ -207,6 +207,8 @@ jobs:
           python -c "import os; from pathlib import Path; from bundled_model import MODEL_NAME; from installer.smoke_local_ai import get_model; get_model(Path(os.environ['RUNNER_TEMP'])/MODEL_NAME)"
           if ($LASTEXITCODE -ne 0) { throw 'No se verificó el modelo incluido.' }
           Add-Content $env:GITHUB_ENV 'AKIRA_MODEL_VERIFIED=true'
+          python qa_dual_assistant.py "$($server.FullName)"
+          if ($LASTEXITCODE -ne 0) { throw 'Gemma y Qwen no completaron la revisión combinada.' }
           python qa_conversation_rev18.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/REAL_CHAT_REV18.json
           if ($LASTEXITCODE -ne 0) { throw 'La recuperación o el diálogo real falló; no compilar un instalador defectuoso.' }
           python qa_conversation_rev19.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/REAL_CHAT_REV19.json

@@ -15,6 +15,9 @@ APPS = {'calculadora':'calc.exe', 'bloc de notas':'notepad.exe',
 LINKS = {'bluetooth':'ms-settings:bluetooth', 'sonido':'ms-settings:sound',
          'configuracion':'ms-settings:', 'spotify':'spotify:',
          'youtube':'https://www.youtube.com/', 'navegador':'https://www.google.com/',
+         'pantalla':'ms-settings:display', 'impresoras':'ms-settings:printers',
+         'wifi':'ms-settings:network-wifi','ajustes de camara':'ms-settings:privacy-webcam',
+         'calendario':'https://calendar.google.com/', 'gmail':'https://mail.google.com/',
          'whatsapp':'whatsapp:', 'discord':'discord:'}
 MEDIA = {'sube el volumen':0xaf, 'baja el volumen':0xae,
          'alterna el silencio':0xad, 'siguiente cancion':0xb0,
@@ -49,12 +52,24 @@ def wled(address, action):
         if action == 'estado':
             return 'Las luces están encendidas.' if previous['on'] else 'Las luces están apagadas.'
         change = {'on':action!='apaga'}
+        if action=='fiesta':
+            change['ps']=1
+        if action.startswith('brillo '):
+            change['bri']=round(int(action.split()[1])*255/100)
         if action in COLORS:
             change['seg'] = [{'id':0,'fx':0,'col':[COLORS[action]]}]
         request(change)
         current = request()
         if current.get('on') is not change['on']:
             raise ValueError()
+        if action=='fiesta':
+            if current.get('ps')!=1:
+                return 'No se confirmó el modo fiesta. Revisa la escena 1 en WLED.'
+            return 'WLED confirmó la escena 1 del modo fiesta.'
+        if 'bri' in change:
+            if current.get('bri')!=change['bri']:
+                raise ValueError()
+            return 'WLED confirmó el brillo al '+action.split()[1]+' %.'
         if action in COLORS:
             segment = next(s for s in current['seg'] if s['id']==0)
             if segment['col'][0][:3]!=COLORS[action] or segment.get('fx')!=0:
@@ -72,6 +87,11 @@ def desktop_reply(owner,text):
     raw = re.sub(r'^(?:(?:oye |hey )?akira[, ¿]+)?(?:por favor[, ]+)?(?:(?:me )?puedes |podrías |quiero que )?', '',raw,flags=re.I)
     raw = re.sub(r'[, ]+por favor$','',raw,flags=re.I)
     words = folded(raw)
+    if words in ('modo fiesta','activa el modo fiesta','pon modo fiesta','pon el modo fiesta','pongan modo fiesta'):
+        return wled(owner.cfg['assistant'].get('wled_ip',''),'fiesta')
+    brightness=re.fullmatch(r'(?:pon|ajusta|baja|sube) (?:el )?brillo de (?:las )?luces (?:a|al) ([1-9][0-9]?|100) ?(?:%|por ciento)',words)
+    if brightness:
+        return wled(owner.cfg['assistant'].get('wled_ip',''),'brillo '+brightness[1])
     if words in ('que modelo usas','que modelo estas usando','estas usando qwen','usas qwen','que ia usas'):
         settings = owner.cfg['assistant']
         runtime = owner.assistant._managed_model
@@ -81,10 +101,11 @@ def desktop_reply(owner,text):
         last = getattr(runtime,'last_generated_model','')
         return ('Modelo local configurado: '+name+'. '+('Última generación local verificada en esta sesión: '+last+'.' if last else
                 'Todavía no he verificado una generación local en esta sesión.')+
+                (' Segunda opinión automática activada para consultas complejas cuando ambos modelos están disponibles.' if settings.get('dual_assistant',True) else ' Segunda opinión desactivada.')+
                 ' Las acciones directas de Windows no necesitan el modelo.')
     if words in ('que puedes controlar','que puedes hacer en mi pc','ayuda de dispositivos'):
         return ('Puedo abrir '+', '.join([*APPS,*LINKS])+', crear carpetas en Documentos y consultar dispositivos de audio. '
-                'Prueba «sube el volumen», «siguiente canción» o «pon las luces en azul» si tienes WLED configurado.')
+                'Prueba «sube el volumen», «siguiente canción» o «pon las luces en azul» si tienes WLED configurado. «Modo fiesta» usa la escena 1. Para otra aplicación, guarda un acceso directo de confianza en Documents/AKIRA Apps y pide «abre» seguido del nombre sin acentos.')
     lights = re.fullmatch(r'(enciende|apaga|prende|estado de) (?:las )?luces',words)
     color = re.fullmatch(r'(?:pon|ponme|cambia) (?:las )?luces (?:en |a |de color )?('+'|'.join(COLORS)+')',words)
     if lights or color:
@@ -133,3 +154,19 @@ def desktop_reply(owner,text):
         return 'Windows recibió la solicitud para abrir '+app[1]+'.'
     except (OSError,ImportError,RuntimeError,KeyError):
         return 'No pude completar la solicitud. Comprueba la instalación y los dispositivos en Windows.'
+
+
+def shortcut_request(text):
+    if sys.platform!='win32':
+        return None
+    name=re.fullmatch(r'(?:akira[, ]+)?(?:abre|inicia) ([a-z0-9 ]{1,48})',folded(text).strip(' .!?'))
+    if not name or name[1] in (*APPS,*LINKS):
+        return None
+    shortcut=Path.home()/'Documents'/'AKIRA Apps'/(name[1]+'.lnk')
+    try:
+        import hashlib
+        if shortcut.is_file() and not shortcut.is_symlink() and shortcut.stat().st_size<1024*1024:
+            return shortcut,hashlib.sha256(shortcut.read_bytes()).digest()
+    except OSError:
+        pass
+    return None

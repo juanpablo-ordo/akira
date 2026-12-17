@@ -8,6 +8,8 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'Combinar Gemma y Qwen':'Combine Gemma and Qwen',
+    'Recordar fuentes públicas':'Remember public sources',
     'USAR QWEN INSTALADO':'USE INSTALLED QWEN',
     'VOLVER A GEMMA':'SWITCH BACK TO GEMMA',
     'IP local de luces WLED':'Local IP for WLED lights',

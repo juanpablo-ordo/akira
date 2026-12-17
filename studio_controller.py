@@ -258,9 +258,15 @@ class StudioController:
                 if answer is None:
                     receipt=getattr(getattr(self.assistant,'_managed_model',None),'thread_generation',None)
                     if receipt is not None:receipt.model=''
+                    dual=getattr(self.assistant,'dual',None)
+                    if dual:
+                        dual.turn.reviewer=''
+                        dual.turn.reason=''
                     answer=self.assistant.reply(message,snapshot,use_cloud=bool(use_cloud))
                     kind=getattr(self.assistant,'_last_response_kind','direct')
                     origin={'direct':'respuesta directa','cloud':'proveedor en la nube','model':getattr(receipt,'model','') or 'modelo sin identificar'}
+                    if dual and kind=='model':
+                        origin['model']=dual.origin(origin['model'])
                     self.assistant_controls.remember_origin('chat:'+str(cid),origin.get(kind,'sin identificar'))
                 else:
                     self.assistant._last_response_kind='direct'
@@ -666,5 +672,6 @@ class StudioController:
         if self.network:self.network.close()
         if hasattr(self,'knowledge'):self.knowledge.close()
         self.settings_io.shutdown(wait=False,cancel_futures=False);self.io.shutdown(wait=False,cancel_futures=False)
+        if getattr(self.assistant,'dual',None):self.assistant.dual.close()
         self.assistant._managed_model.shutdown_async()
 

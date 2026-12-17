@@ -21,7 +21,37 @@ class AssistantControls:
 
     def reply(self, owner, text, channel):
         words = ' '.join(text.casefold().strip(' .!¡¿?').split())
-        from pc_actions import desktop_reply
+        if words in ('borra la memoria web','confirmo borrar memoria web','que aprendiste de internet','qué aprendiste de internet'):
+            from dual_assistant import notes_command
+            with self.lock:
+                key='web:'+channel
+                if words=='borra la memoria web':
+                    self.proposals[key]={'until':time.monotonic()+45}
+                    return 'Para borrar los fragmentos guardados di «confirmo borrar memoria web» en los próximos 45 segundos.'
+                if words=='confirmo borrar memoria web' and self.proposals.pop(key,{}).get('until',0)<=time.monotonic():
+                    return 'Solicita primero el borrado en este chat o llamada.'
+            return notes_command(owner.assistant.memory,words)
+        from pc_actions import desktop_reply,shortcut_request
+        if words=='confirmo abrir la aplicacion' or words=='confirmo abrir la aplicación':
+            with self.lock:
+                item=self.proposals.pop('app:'+channel,None)
+            if not item or item['until']<=time.monotonic() or shortcut_request(item['text'])!=item['shortcut']:
+                return 'Vuelve a pedir la aplicación. No hay un acceso directo confirmado y vigente.'
+            import os
+            try:
+                os.startfile(str(item['shortcut'][0]))
+                return 'Windows recibió la solicitud para abrir '+item['shortcut'][0].stem+'.'
+            except OSError:
+                return 'Windows no pudo abrir ese acceso directo.'
+        shortcut=shortcut_request(text)
+        if shortcut:
+            with self.lock:
+                self.proposals['app:'+channel]=dict(until=time.monotonic()+45,text=text,shortcut=shortcut)
+            return 'Abrir el acceso directo '+shortcut[0].stem+' de AKIRA Apps. Si confías en él, di «confirmo abrir la aplicación» en 45 segundos.'
+        if words=='descarta la acción':
+            with self.lock:
+                self.proposals.pop('app:'+channel,None)
+                self.proposals.pop('web:'+channel,None)
         local = desktop_reply(owner,text)
         if local is not None:
             if local.startswith('Modelo local configurado'):

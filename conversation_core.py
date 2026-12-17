@@ -34,6 +34,7 @@ def needs_research(message):
     from conversation_intent import is_personal_conversation
     text=folded(message)
     if is_personal_conversation(message):return False
+    if re.search(r'\b(?:aprende (?:sobre|de internet)|consulta (?:la web|internet)|contrasta (?:con |las )?fuentes|verifica en internet)\b',text):return True
     explicit=bool(re.search(r'https?://|\b(?:busca|buscar|investiga|investigar|fuentes?|noticias?|'
         r'actualizad\w*|reciente\w*|ultima\w*|ultimo\w*|documentacion|youtube|video|'
         r'medicament\w*|diagnostic\w*|legislacion|leyes|invertir|inversiones)\b',text))

@@ -55,6 +55,8 @@ class AkiraAssistant:
         self.exports.mkdir(parents=True,exist_ok=True)
         self.projects=self.exports/'projects'; self.projects.mkdir(parents=True,exist_ok=True)
         self.memory=KnowledgeStore(self.root)
+        from dual_assistant import DualAssistant
+        self.dual=DualAssistant(self.root)
         self.research_ledger=ResearchLedger(self.root)
         from reference_library import seed_library
         seed_library(self.root)
@@ -1047,6 +1049,10 @@ class AkiraAssistant:
             plan=answer_plan(message,cfg.get('conversation_style','natural'),cfg.get('fast_chat_max_tokens',1200))
             reference=notes(message)
             if reference:prompts.insert(1,{'role':'system','content':'Referencia matemática (datos): '+json.dumps(reference,ensure_ascii=False)})
+            from dual_assistant import add_memory
+            add_memory(prompts,self.memory,cfg,message)
+            self.dual.enrich(self._managed_model,cfg,prompts,message,[],self._cancel_event,
+                             min(10,self._turn_budget.remaining('conversation')*.25))
             timeout=self._turn_budget.remaining('conversation')
             from akira_local_ai import completion_info,clear_completion_info
             deadline=time.monotonic()+timeout
@@ -1075,7 +1081,7 @@ class AkiraAssistant:
         factual=not social and (self._should_research_fact(research_query) or self._source_followup(message))
         auto_research=bool(cfg.get('auto_research',True))
         wants_video=bool(re.search(r'\b(?:youtube|videos?|v[ií]deos?|plan btc|billions crypto|cr[iy]pto\s?noticias|alejo rolls)\b',message,re.I))
-        explicit_research=bool(re.search(r'\b(?:investiga|busca|fuentes?|internet|web|youtube|video|vídeo|noticias?|actualiza)\b',message,re.I))
+        explicit_research=bool(re.search(r'\b(?:aprende sobre|investiga|busca|fuentes?|internet|web|youtube|video|vídeo|noticias?|actualiza)\b',message,re.I))
         deep=bool(re.search(r'\b(?:a fondo|investigaci[oó]n profunda|an[aá]lisis exhaustivo|revisi[oó]n profunda|investiga todo)\b',message,re.I))
         file_request=bool(re.search(r'\b(?:crea|guarda|escribe|genera|modifica|edita|lee|abre)\b.*\b(?:archivo|documento|word|proyecto|zip|c[oó]digo)\b',message,re.I))
         # Una charla normal no carga el mayor modelo ni inicia un bucle de herramientas.
@@ -1307,6 +1313,12 @@ class AkiraAssistant:
                 allowed={'read_youtube_transcript'} if any(re.search(r'youtube\.com|youtu\.be',u) for u in urls) else {'read_public_source'}
             else:allowed={'research_public_web','read_public_source','search_youtube'} if re.search(r'\byoutube\b',message,re.I) else {'research_public_web','read_public_source'}
             tools=[t for t in tools if t['function']['name'] in allowed]
+        if not trading and not tools and not file_request:
+            from dual_assistant import remember_public
+            if not cached_research and not urls and not self._cancel_event.is_set():
+                remember_public(self.memory,cfg,source_rows)
+            self.dual.enrich(self._managed_model,cfg,messages,message,source_rows,self._cancel_event,
+                             min(12,self._turn_budget.remaining('deep_research' if deep else 'conversation')*.25))
         timeout=self._turn_budget.remaining('deep_research' if deep else 'conversation')
         if timeout<=0:raise TimeoutError('La generación agotó su presupuesto independiente')
         rounds=min(5,int(cfg.get('local_agent_rounds',4))) if deep else 2 if tools else 1
