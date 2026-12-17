@@ -413,6 +413,7 @@
     "voice_language": "es",
     "local_runtime_enabled": true,
     "local_runtime_exe": "local_ai/bin/llama-server.exe",
+    "wled_ip": "",
     "local_runtime_model": "local_ai/models/gemma-4-E2B-it-Q4_K_M.gguf",
     "local_runtime_idle_seconds": 60,
     "local_runtime_start_on_launch": true,

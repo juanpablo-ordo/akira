@@ -150,6 +150,7 @@ class ManagedLlamaProcess:
         self._warm_until=0
         self._bound_endpoint=None;self._requested_endpoint=None;self.recovery_detail=''
         self.owner_path=Path(log_root)/'state'/'local_model_owner.json' if log_root is not None else None
+        self.thread_generation=threading.local()
         self.generated_at=None;self.generation_count=0
         # None means no device probe has been run for this command yet.
         self._gpu_probe=None
@@ -158,7 +159,13 @@ class ManagedLlamaProcess:
         self._log_start_offset=None
 
     def record_generation(self):
-        with self.lock:self.generated_at=time.time();self.generation_count+=1
+        with self.lock:
+            self.generated_at=time.time()
+            self.generation_count+=1
+            command=self._launch_command or []
+            if '--model' in command:
+                self.last_generated_model=Path(command[command.index('--model')+1]).name
+                self.thread_generation.model=self.last_generated_model
 
     def endpoint_for(self,endpoint):
         return self._bound_endpoint if self._bound_endpoint and self._port(endpoint)==self._port(self._requested_endpoint) else endpoint

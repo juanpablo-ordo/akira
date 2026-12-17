@@ -262,15 +262,18 @@ class SettingsPanel(QWidget):
         for key,title in [('prepare','Preparación local'),('conversation','Generación conversacional'),('sources','Consulta de herramientas'),('deep_research','Investigación profunda'),('trade_review','Revisión de operaciones')]:self.field(card,'assistant.'+key+'_timeout_seconds',title+' (segundos)',limits=(1,900))
         self.add_button(card,'COMPROBAR PROVEEDOR SELECCIONADO',self.controller.check_ai_provider)
         self.field(card,'assistant.local_runtime_model','Archivo GGUF local (opcional)')
+        self.add_button(card,'USAR QWEN INSTALADO',lambda:self.use_installed_model(True))
+        self.add_button(card,'VOLVER A GEMMA',lambda:self.use_installed_model(False))
+        self.field(card,'assistant.wled_ip','IP local de luces WLED',help='Opcional. Solo para tu red privada de confianza. Escribe la IPv4 del controlador, guarda y pide «pon las luces en azul». Deja el campo vacío para desactivar el control.')
         self.add_button(card,'ELEGIR MODELO GGUF',self.choose_gguf)
-        note=label('El motor gratuito incluido es llama.cpp. Puedes elegir un modelo GGUF compatible más grande si dispones de RAM suficiente; no se descarga ni se activa hasta guardar. Más tamaño no garantiza mejores decisiones de trading.','muted');note.setWordWrap(True);card.body.addWidget(note)
+        note=label('Guarda tu selección para usarla en chat y llamada. El motor local también se comparte con el análisis. Haz una pregunta abierta y luego pregunta «¿Qué modelo usas?» para comprobar la última generación. Las acciones directas funcionan sin generar texto.','muted');note.setWordWrap(True);card.body.addWidget(note)
         self.field(card,'assistant.chat_warm_seconds','Reserva adicional entre mensajes (segundos)',limits=(0,60),help='Mantiene el modelo disponible para seguir conversando. Con 0 no añade una reserva: sigue vigente el tiempo de Mantener modelo cargado de Apariencia → Rendimiento. No cambia el riesgo ni la frecuencia del motor.')
         for path,title in [('assistant.enabled','Asistente activado'),('assistant.allow_live_orders','Permitir solicitudes operativas explícitas del chat'),('assistant.local_runtime_enabled','Motor local incluido'),('assistant.cross_chat_memory','Usar memoria de otras conversaciones')]:
             if get(self.controller.cfg,path) is not None:self.field(card,path,title)
         note=label('Reparar comprueba archivos y una respuesta real. Si falta la IA incluida, intenta recuperarla con una descarga verificada de unos 2,5 GB. Espera el resultado antes de cerrar.','muted');note.setWordWrap(True);card.body.addWidget(note)
         self.add_button(card,'COMPROBAR Y RECUPERAR IA LOCAL',self.controller.repair_ai);self.add_button(card,'MOTIVO Y REGISTRO',self.window.show_model_log)
         card=self.card(2,'PREFERENCIAS DE VOZ','sources');self.field(card,'voice.model','Modelo de reconocimiento',('tiny','base','small'))
-        self.field(card,'studio.call_backend','Proveedor de voz',(('local','Voz local'),('azure','Voz neuronal de Studio · Azure')))
+        self.field(card,'studio.call_backend','Proveedor de voz',(('local','Voz local'),('azure','Voz neuronal de Studio · Azure')),help='La voz local funciona sin credenciales de Azure. Azure Speech es opcional, requiere una clave y una región de Microsoft y procesa audio en la nube.')
         from studio059.audio_devices import DevicePicker
         for key,kind,title in (('azure_input','input','Micrófono de voz neuronal'),('azure_output','output','Salida de voz neuronal')):
             pick=DevicePicker(kind,self.controller.cfg['studio'].get(key,''))
@@ -309,6 +312,16 @@ class SettingsPanel(QWidget):
         region.blockSignals(False)
         self.field_captions['locale.region'].setText(self.text(division_label(country)))
         if mark:self.touched.add('locale.region')
+
+    def use_installed_model(self,qwen):
+        from bundled_model import installed_model_path
+        try:
+            path=installed_model_path(qwen)
+        except (ValueError,OSError) as exc:
+            self.window.show_error(str(exc))
+            return
+        self.fields['assistant.local_runtime_model'][0].setText(path)
+        self.fields['assistant.local_runtime_enabled'][0].setChecked(True)
 
     def choose_gguf(self):
         path,_=QFileDialog.getOpenFileName(self,'Seleccionar modelo local','','Modelo GGUF (*.gguf)')
@@ -439,6 +452,7 @@ class SettingsPanel(QWidget):
         self.add_button(updates,'Pausar descarga',lambda:self.controller.update_cancel.set())
         self.install_update_button=self.add_button(updates,'Actualizar y reiniciar',self.window.confirm_update_install)
         self.install_update_button.setEnabled(False)
+        updates.hide()
         card=self.card(5,'CÓMO TRABAJA EL MOTOR','shield');note=label('Akira comprueba cotizaciones, estructura, órdenes, margen y riesgo antes de cada cambio. Las fuentes aportan contexto cuando están disponibles. Ahorro reduce efectos e IA auxiliar; no retrasa protecciones ni obliga a abrir operaciones.','muted');note.setWordWrap(True);card.body.addWidget(note)
     def draft(self):
         result=copy.deepcopy(self.controller.cfg)

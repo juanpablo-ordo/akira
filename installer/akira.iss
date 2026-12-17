@@ -65,7 +65,7 @@ Name: "{autodesktop}\AKIRA"; Filename: "{app}\AKIRA.exe"; Parameters: "{code:Get
 
 [Tasks]
 #if Copy(AppVersion, 1, 4) == "1.0."
-Name: "qwen"; Description: "Descargar Qwen 1.5B para el laboratorio (1.12 GB, opcional)"; GroupDescription: "Modelos de IA"; Flags: unchecked
+Name: "qwen"; Description: "Descargar Qwen 1.5B para laboratorio, chat y llamada. Seleccionarlo en Ajustes tras instalar (1.12 GB, opcional)"; GroupDescription: "Modelos de IA"; Flags: unchecked
 #endif
 Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; GroupDescription: "Accesos directos"; Flags: checkedonce
 

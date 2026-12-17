@@ -122,6 +122,8 @@ class CallConversation:
                 answer='Eliminé ese recuerdo.' if matches else 'No encontré un recuerdo que coincida exactamente.'
                 metrics['provider']='saved_memory'
             else:
+                from language_normalization import followup_definition
+                text=followup_definition(text,self.history)
                 from local_inference import PRIORITY
                 from akira_local_ai import chat,visible_output
                 from ai_providers import AIProviderManager
@@ -178,10 +180,13 @@ class CallConversation:
                 manager=AIProviderManager(cfg)
                 def local():
                     runtime=self.assistant._managed_model
+                    receipt=getattr(runtime,'thread_generation',None)
+                    if receipt is not None:receipt.model=''
                     with PRIORITY.interactive(cancel_event=cancel),runtime.session(acfg['local_endpoint'],cfg.get('desktop'),cancel_event=cancel),visible_output(visible):
                         answer=chat(messages,model=acfg.get('local_model',''),endpoint=acfg['local_endpoint'],
                             timeout=45,think=False,cancel_event=cancel,options={'num_predict':180,'temperature':.3})
                         if str(answer).strip():
+                            metrics['model']=getattr(receipt,'model','')
                             self.assistant._model_inference_verified=True
                             self.assistant._model_inference_error='';self.assistant._last_response_error=''
                             self.assistant._status_due=0
@@ -214,6 +219,9 @@ class CallConversation:
             if not cancel.is_set() and not self.closed:
                 self.voice.event('error',text='No pude responder en la llamada: '+str(error)[:200])
         finally:
+            if getattr(self,'on_origin',None) and not cancel.is_set():
+                origin={'local':metrics.get('model') or 'modelo sin identificar','cloud':'proveedor en la nube'}
+                self.on_origin(origin.get(metrics.get('provider'),'respuesta directa'))
             metrics['complete_seconds']=round(time.monotonic()-started,3);self.metrics=metrics
             with self.lock:
                 self.busy=False

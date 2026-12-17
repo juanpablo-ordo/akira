@@ -8,6 +8,7 @@ from scheduled_events import schedule, SOURCE
 
 TTL = 7200
 NY = 'America/New_York'
+CENSUS_LIST = 'https://www.census.gov/economic-indicators/calendar-listview.html'
 URLS = {
     'Fed': SOURCE,
     'Forex Factory': 'https://nfs.faireconomy.media/ff_calendar_thisweek.json',
@@ -162,8 +163,14 @@ def download(source, year):
     try:
         rows = list(parser(source,read(URLS[source].format(year))))
     except (OSError,ValueError):
-        if source!='BLS':raise
+        if source not in ('BLS','Census'):raise
         rows = []
+    if source=='Census':
+        def requested_year(row):
+            return datetime.fromtimestamp(row['scheduled'],ZoneInfo(NY)).year==year
+        rows = [row for row in rows if requested_year(row)]
+        if not rows:
+            rows = [dict(row,url=CENSUS_LIST) for row in parser(source,read(CENSUS_LIST)) if requested_year(row)]
     if not rows and source=='BLS':
         rows = list(html_releases(source,read(f'https://www.bls.gov/schedule/{year}/home.htm')))
     rows.sort(key=lambda e:e['scheduled'])
@@ -218,6 +225,8 @@ def collect(sources, now, enabled=True):
         state = ('desactivado' if not enabled else 'error' if row.get('error') else
                  'pendiente' if not updated else 'vencido' if not fresh else 'actualizado' if count else 'sin próximas fechas')
         status[name] = dict(state=state,updated=updated,upcoming=count,url=URLS[source].format(datetime.fromtimestamp(now,timezone.utc).year+(name=='CensusNext')))
+        if fresh and source=='Census' and isinstance(rows,list) and rows and isinstance(rows[0],dict) and rows[0].get('url')==CENSUS_LIST:
+            status[name]['url']=CENSUS_LIST
         if fresh and source=='BLS' and isinstance(rows,list) and rows and isinstance(rows[0],dict) and rows[0].get('url','').endswith('/home.htm'):
             status[name]['url']=f'https://www.bls.gov/schedule/{datetime.fromtimestamp(now,ZoneInfo(NY)).year}/home.htm'
     return {'sources':status,'fed_years':[y for y,dates in years.items() if len(dates)>=7],'events':[events[k] for k in sorted(events)]}

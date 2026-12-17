@@ -1038,6 +1038,8 @@ class AkiraAssistant:
             current=('Antes pregunté: '+research_query+'\nAhora reclamo: '+message+'\nResponde a mi pregunta anterior con el contexto disponible; no definas la frase del reclamo.' if routing.get('repair') else message)
             prompts=messages_for(current,self.dialogue.history(self.history),snapshot.get('conversation_memory'),
                 brand=(self.cfg.get('studio') or {}).get('brand_name','AKIRA'),language=(self.cfg.get('studio') or {}).get('language_chat','auto'),style=cfg.get('conversation_style','natural'))
+            from conversation_core import personality_prompt
+            prompts[0]['content']+=' '+personality_prompt(self.cfg)
             self._progress('PENSANDO','Preparando una respuesta a tu pregunta')
             from response_quality import answer_plan,complete_reply
             from mathematical_reference import notes,issue as mathematical_issue
@@ -1520,6 +1522,8 @@ class AkiraAssistant:
     def _reply_turn(self,message,snapshot,use_cloud=True):
         # Repair language only; keep explicit trade commands on their original path.
         if not self.is_trade_control_message(message):
+            from language_normalization import followup_definition
+            message=followup_definition(message,self.history)
             message,corrections=normalize_message(message)
             if corrections:self._progress('COMPRENDIENDO','Interpreté: '+', '.join(a+' → '+b for a,b in corrections[:4]))
         entered=time.time()

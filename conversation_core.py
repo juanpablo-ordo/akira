@@ -15,8 +15,12 @@ PERSONALITY_PROMPTS={
 
 def personality_prompt(config):
     profile=(config.get('studio') or {}).get('personality','balanced')
-    if profile=='balanced':return PERSONALITY_PROMPTS['balanced']
-    return PERSONALITY_PROMPTS[profile]+' Explica operaciones, pérdidas y riesgos con lenguaje sobrio.'
+    style=PERSONALITY_PROMPTS[profile]
+    if profile!='balanced':
+        style+=' Explica operaciones, pérdidas y riesgos con lenguaje sobrio.'
+    return style+(' Si hay una errata evidente, responde con la interpretación más probable y aclárala brevemente. '
+                  'Si corrigen un nombre, aplica la corrección a la pregunta anterior. '
+                  'Contesta primero lo que te piden. No inventes acciones en el equipo ni confirmaciones de dispositivos.')
 
 
 def folded(text):
