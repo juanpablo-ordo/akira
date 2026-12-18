@@ -256,10 +256,28 @@ class StudioController:
             try:
                 answer=self.assistant_controls.reply(self,message,'chat:'+str(cid))
                 if answer is None:
+                    receipt=getattr(getattr(self.assistant,'_managed_model',None),'thread_generation',None)
+                    if receipt is not None:receipt.model=''
+                    dual=getattr(self.assistant,'dual',None)
+                    if dual:
+                        dual.turn.reviewer=''
+                        dual.turn.reason=''
                     answer=self.assistant.reply(message,snapshot,use_cloud=bool(use_cloud))
+                    kind=getattr(self.assistant,'_last_response_kind','direct')
+                    origin={'direct':'respuesta directa','cloud':'proveedor en la nube','model':getattr(receipt,'model','') or 'modelo sin identificar'}
+                    if dual and kind=='model':
+                        origin['model']=dual.origin(origin['model'])
+                    self.assistant_controls.remember_origin('chat:'+str(cid),origin.get(kind,'sin identificar'))
                 else:
-                    self.assistant.chats.append('user',message,cid)
-                    self.assistant.chats.append('assistant',answer,cid)
+                    self.assistant._last_response_kind='direct'
+                    self.assistant._last_response_error=''
+                    self.assistant._last_completion={}
+                    with self.assistant.lock:
+                        if self.assistant.chats.active==cid and not self.assistant.is_trade_control_message(message):
+                            self.assistant._remember_turn(message,answer)
+                        else:
+                            self.assistant.chats.append('user',message,cid)
+                            self.assistant.chats.append('assistant',answer,cid)
                 self.emit('chat_reply',{'text':answer,'chat':cid,'error':bool(getattr(self.assistant,'_last_response_error','')),
                     'origin':getattr(self.assistant,'_last_response_kind','direct'),
                     'truncated':bool(getattr(self.assistant,'_last_completion',{}).get('truncated'))})
@@ -292,6 +310,7 @@ class StudioController:
         self.call_conversation=CallConversation(self.assistant,lambda:self.cfg,lambda:self.view,voice,
                                                operation=self.call_operation,find_voice=find_voice,
                                                save_turn=save_turn if self.cfg['studio'].get('save_call_transcripts',False) else None)
+        self.call_conversation.on_origin=lambda origin:self.assistant_controls.remember_origin('call:'+str(voice.session_id),origin)
         self.call_conversation.prepare()
 
     def call_operation(self,text,snapshot):
@@ -301,6 +320,11 @@ class StudioController:
         from decision_brain import fast_command,instant_review,simple_order_request,trade_result_text
         from mentor_context import diagnostic_reply,system_question
         if nonliteral_hint(text):return None
+        from studio_presenter import risk_question,entry_explanation
+        if risk_question(text):
+            return entry_explanation(snapshot,bool(self.cfg.get('desktop',{}).get('privacy',True)))
+        from identity_lookup import subject
+        if subject(text):return None
         if getattr(self,'voice',None) and hasattr(self,'assistant_controls'):
             answer=self.assistant_controls.reply(self,text,'call:'+str(self.voice.session_id))
             if answer is not None:return answer
@@ -653,5 +677,6 @@ class StudioController:
         if self.network:self.network.close()
         if hasattr(self,'knowledge'):self.knowledge.close()
         self.settings_io.shutdown(wait=False,cancel_futures=False);self.io.shutdown(wait=False,cancel_futures=False)
+        if getattr(self.assistant,'dual',None):self.assistant.dual.close()
         self.assistant._managed_model.shutdown_async()
 

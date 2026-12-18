@@ -13,6 +13,24 @@ import traceback
 from pathlib import Path
 
 
+def conversation_watchdog(config, count=0, *, recovery=False, started=0., turn_started=None, now=None):
+    """Bound the matrix and a stalled turn without sharing one turn's allowance.
+
+    The production assistant still owns its phase deadlines. This outer guard
+    permits each planned reply those configured phases, then cancels a hung QA.
+    Preparation is reserved once because these checks require one model PID.
+    """
+    from chat_orchestrator import TurnBudget
+    limits=TurnBudget(config).limits
+    turn=limits['prepare']+limits['sources']+limits['conversation']
+    # The recovery scenario explicitly waits up to 100 + 150 + 3 seconds.
+    setup=limits['prepare']+(253 if recovery else 0)
+    budget=setup+max(0,count)*(limits['sources']+limits['conversation'])
+    now=time.monotonic() if now is None else now
+    expired=now-started>=budget or (turn_started is not None and now-turn_started>=turn)
+    return {'budget_seconds':budget,'turn_limit_seconds':turn,'expired':bool(expired)}
+
+
 def run(exe, model, report, dell_7280=False, rebuilt=False, general_topics=False,owner_requests=False,twenty_turns=False):
     import psutil
     from PySide6.QtWidgets import QApplication
@@ -40,6 +58,7 @@ def run(exe, model, report, dell_7280=False, rebuilt=False, general_topics=False
     stop=threading.Event();done=threading.Event();window=None;engine=None
     market_thread=None;chat_thread=None;actor_errors=[];cycles=[];fresh=[]
     cpu={};peak_mb=0;started=time.monotonic();_qa_temp=None;hardware_patch=None
+    active_turn=[None]
 
     def sample():
         nonlocal peak_mb
@@ -197,7 +216,7 @@ def run(exe, model, report, dell_7280=False, rebuilt=False, general_topics=False
                 result['expected_scenarios']=[name for name,question,check in cases]
                 for name,question,check in cases:
                     if stop.is_set():raise RuntimeError('QA interrupted')
-                    window.controller.chat_busy=True;began=time.monotonic()
+                    window.controller.chat_busy=True;began=time.monotonic();active_turn[0]=began
                     events=[];original_progress=bot.progress_callback
                     def progress(row):
                         events.append((time.monotonic(),row))
@@ -212,7 +231,8 @@ def run(exe, model, report, dell_7280=False, rebuilt=False, general_topics=False
                             result['caption_source_fixture']='SYNTHETIC transcript, no HTTP or video request. Real model and production caption-reader path.'
                             with patch('assistant_akira.read_youtube',return_value=fixture):answer=bot.reply(question,dict(window.controller.view),use_cloud=False)
                         else:answer=bot.reply(question,dict(window.controller.view),use_cloud=False)
-                    finally:bot.progress_callback=original_progress
+                    finally:
+                        bot.progress_callback=original_progress;active_turn[0]=None
                     window.controller.chat_busy=False
                     first=next((at-began for at,event in events if event.get('stage')=='RESPONDIENDO'),None)
                     row={'name':name,'question':question,'answer':answer,'seconds':round(time.monotonic()-began,3),
@@ -252,9 +272,15 @@ def run(exe, model, report, dell_7280=False, rebuilt=False, general_topics=False
 
         started=time.monotonic();sample();market_thread=threading.Thread(target=market,daemon=True);market_thread.start()
         chat_thread=threading.Thread(target=converse,daemon=True);chat_thread.start()
-        deadline=time.monotonic()+(1800 if twenty_turns else 600)
-        while not done.is_set() and time.monotonic()<deadline:
+        def watchdog():
+            return conversation_watchdog(cfg,len(result.get('expected_scenarios',())),
+                recovery=owner_requests,started=started,turn_started=active_turn[0])
+        expired=False
+        while not done.is_set():
+            if watchdog()['expired']:
+                expired=True;break
             app.processEvents();sample();time.sleep(.01)
+        result['watchdog']={**watchdog(),'expired':expired}
         app.processEvents();sample()
         elapsed=time.monotonic()-started
         delays=sorted(window.ui_delays);ordered=sorted(cycles)
@@ -265,7 +291,7 @@ def run(exe, model, report, dell_7280=False, rebuilt=False, general_topics=False
             ui_delay_p95_ms=round(delays[min(len(delays)-1,int(len(delays)*.95))],2) if delays else None,
             engine_cycle_p95_ms=round(ordered[min(len(ordered)-1,int(len(ordered)*.95))],2) if ordered else None,
             engine_cycles=len(cycles),fresh_quote_cycles=sum(fresh),actor_errors=actor_errors)
-        result['status']='PASSED' if (done.is_set() and not actor_errors and not result.get('conversation_error')
+        result['status']='PASSED' if (not expired and done.is_set() and not actor_errors and not result.get('conversation_error')
             and result.get('expected_scenarios')
             and [row['name'] for row in result['scenarios']]==result['expected_scenarios']
             and result['cpu_percent_of_available_cpus']<80

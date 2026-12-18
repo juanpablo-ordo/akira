@@ -52,6 +52,15 @@ def run_studio_check(screenshot_dir=None):
             window.resize(1024,768);settle(app);checks['responsive']=window._metric_columns==2 and window.pending_split.orientation().name=='Vertical' and window.nav[-1].isEnabled()
             window.director.publish('thinking','check',force=True);checks['shared_avatar']=all(a.director is window.director and a.selected.id==window.director.selected.id for a in window.avatars)
             checks['no_expression_gallery']=not any('108' in b.text() or 'expresiones' in b.text().lower() for b in window.findChildren(QPushButton))
+            from integrated_avatar import GestureDialog
+            gestures=GestureDialog(window);gestures.show();settle(app)
+            try:
+                gestures.generate()
+                integrated=all(a.cortex.motion is window.avatar_motion for a in window.avatars)
+                if not integrated or gestures.library is not window.avatar_motion.library or not gestures.preview.motion.manual:
+                    raise RuntimeError('La biblioteca de gestos no está integrada en el escritorio.')
+                if screenshot_dir:gestures.grab().save(str(Path(screenshot_dir)/'gestures.png'))
+            finally:gestures.close();settle(app)
             image=root/'background.png';Image.new('RGB',(180,120),'#e03472').save(image)
             style=copy.deepcopy(cfg['studio']);style['wallpaper'].update(enabled=True,kind='image',file=str(image),opacity=90)
             window.apply_visual(style);settle(app,.25)

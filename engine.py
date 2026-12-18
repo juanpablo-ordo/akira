@@ -147,7 +147,10 @@ class Engine:
         cache=self.planner.caches[symbol]
         cache.advance(now,allowed=('H1','H4','D1','W1'),closed_session=True)
         marker=tuple((tf,f.bars[-1].time) for tf,f in cache.frames.items())
-        events=self.planner.research_context.get('weekly_events') or []
+        from economic_calendar import agenda
+        upcoming=[dict(e,symbols=[symbol]) for e in agenda(self.planner.research_context.get('economic_calendar'),now)
+                  if e['high'] and not e.get('secondary') and now<=e['scheduled']<=now+7*86400]
+        events=upcoming+list(self.planner.research_context.get('weekly_events') or [])
         marker+=(tuple(e.get('id') for e in events),)
         if marker==getattr(self,'_preopen_markers',{}).get(symbol) and now<self._preopen_due.get(symbol,0):return
         plan=build_preopen_plan(symbol,cache.frames,now,self.cfg,market,events,snap.positions)
@@ -162,6 +165,17 @@ class Engine:
             self.log.event(symbol,'ANÁLISIS | '+plan['detail'],state='ANÁLISIS',operation='closed_market_analysis')
 
     def observe_market_events(self,now):
+        from economic_calendar import agenda
+        for r in agenda(self.planner.research_context.get('economic_calendar'),now):
+            if not r['high'] or r.get('secondary') or not -300<=r['scheduled']-now<=7200:continue
+            phase='previsto' if r['scheduled']>now else 'hora programada'
+            marker=r['id']+'/'+phase
+            if marker in self.event_reviews:continue
+            self.event_reviews[marker]={**r,'id':marker,'observed_at':now,'symbols_reviewed':{},
+                'symbols':list(self.planner.caches),'category':'calendar','verification':'horario publicado'}
+            for symbol in self.planner.caches:self.map_cache.pop(symbol,None)
+            self.log.event('CONTEXTO','Anuncio · '+phase+' · '+r['title'],operation='economic_calendar',
+                           event_id=marker,scheduled=r['scheduled'],source=r['url'])
         for event in self.planner.research_context.get('events',[]):
             if event['id'] in self.event_reviews:continue
             self.event_reviews[event['id']]={**copy.deepcopy(event),'observed_at':now,'symbols_reviewed':{}}
@@ -991,10 +1005,11 @@ class Engine:
         # model call, event scan or admission of new risk. A pause gates entries,
         # while authorized protective actions and reconciliation continue.
         if not g.runtime_execution_block:self.positions.step(snap)
+        # In-memory snapshot only. Never perform network I/O in the MT5 actor.
+        self.planner.research_context=self.read_context()
+        g.economic_calendar=self.planner.research_context.get('economic_calendar')
         snap=self.enforce_capital_protection(snap)
         snap=self.review_loss_pendings(snap)
-        # Research can be slow or unavailable; it is never a stop-management dependency.
-        self.planner.research_context=self.read_context()
         self.observe_market_events(now)
         symbols=list(self.planner.caches)
         for symbol,enabled in self.cfg['symbols'].items():
@@ -1064,7 +1079,7 @@ class Engine:
             finally:
                 self.last_checked[symbol]=g.clock()
                 for event in self.event_reviews.values():
-                    if symbol in event.get('symbols',[]) and 0<=now-event['published_utc']<=86400:
+                    if symbol in event.get('symbols',[]) and 0<=now-event.get('published_utc',event.get('observed_at',now))<=86400:
                         event['symbols_reviewed'][symbol]={'at':now,'cycle':self.cycle,**self.status.get(symbol,{}),
                             'candidates':len(self.candidates.get(symbol,[])),
                             'runner':copy.deepcopy(self.runner_views.get(symbol,{}))}
@@ -1156,6 +1171,29 @@ class Engine:
             account=g.api.account_info()
             if account is None or account_identity(account)!=tuple(cmd['action_account']) or cmd.get('action_revision')!=getattr(self,'settings_revision',0):
                 return {'ok':False,'error':'La cuenta o la configuración cambió antes de aplicar la acción.'}
+        if action=='close_owned_positions':
+            if 'action_account' not in cmd or cmd.get('confirmed') is not True:
+                return {'ok':False,'error':'Confirma los tickets y la cuenta antes de cerrar posiciones.'}
+            rows=cmd.get('positions')
+            if not isinstance(rows,list) or not 1<=len(rows)<=100 or any(not isinstance(row,dict) for row in rows):
+                return {'ok':False,'error':'Selección de posiciones inválida.'}
+            results=[];seen=set();blocked=False;sent_count=0
+            for row in rows:
+                ticket=row.get('ticket')
+                if type(ticket) is not int or ticket in seen:
+                    return {'ok':False,'error':'Los tickets deben ser enteros únicos.'}
+                seen.add(ticket)
+            for row in rows:
+                try:
+                    sent=g.close_owned_position(row)
+                    if sent:sent_count+=1
+                    results.append(str(row['ticket'])+(' · Cierre solicitado; esperando conciliación MT5.' if sent else ' · Ya no está abierta.'))
+                except Blocked as exc:
+                    results.append(str(row['ticket'])+' · '+str(exc))
+                    blocked=True
+                    break
+            if len(results)<len(rows):results.append('Los tickets restantes no se enviaron. Actualiza y confirma la selección de nuevo.')
+            return {'ok':not blocked,'accepted':sent_count>0,'detail':'\n'.join(results)}
         if action=='network_state':
             if type(cmd.get('online')) is not bool:return {'ok':False,'error':'Estado de conexión inválido'}
             g.network_available=cmd['online']
@@ -1166,6 +1204,16 @@ class Engine:
         if action == 'observe_symbol':
             from classic_research import inspect_symbol
             return inspect_symbol(g.api, cmd.get('symbol'), g.clock())
+        if action == 'study_history':
+            from integrated_research import history
+            if cmd.get('symbol') not in self.cfg['symbols']:
+                return {'ok':False,'error':'El instrumento no pertenece a esta configuración.'}
+            return history(g.api,cmd.get('symbol'),cmd.get('frame'),g.clock())
+        if action == 'study_ticks':
+            from integrated_research import ticks
+            if cmd.get('symbol') not in self.cfg['symbols']:
+                return {'ok':False,'error':'Instrumento no configurado.'}
+            return ticks(g.api,cmd['symbol'],g.clock())
         if action=='assistant_snapshot':return {'ok':True,'snapshot':self.view()}
         if action=='refresh_sources':
             if self.context:
@@ -1384,7 +1432,7 @@ class Engine:
                 key=(s,name)
                 cached=self._chart_frames.get(key)
                 if cached is None or cached[0] is not f:
-                    cached=(f,self.frame_summary(f),[bar.to_dict() for bar in f.bars[-80:]])
+                    cached=(f,self.frame_summary(f),[bar.to_dict() for bar in f.bars[-240:]])
                     self._chart_frames[key]=cached
                 frames[name]=cached[1]
                 bars_by_timeframe[name]=cached[2]
@@ -1404,11 +1452,13 @@ class Engine:
                        for name,f in c.frames.items()}
             transition=self.g.journal.data['intents'].get(s) or {}
             from movement import movement, event_message, event_scenarios
+            from economic_calendar import pairs
+            releases=pairs(self.planner.research_context.get('economic_calendar'),chart_time)
             m5 = c.frames.get('M5')
             impulse = movement(m5.bars, chart_time) if m5 and freshness.get('M5',{}).get('ready') else None
             movement_view = ({'high': impulse.high, 'low': impulse.low, 'side': impulse.side,
-                              'text': event_message(chart_time) + impulse.description()} if impulse else {})
-            scenarios = event_scenarios(m5.bars, chart_time) if m5 else {}
+                              'text': event_message(chart_time,releases) + impulse.description()} if impulse else {})
+            scenarios = event_scenarios(m5.bars, chart_time,releases) if m5 else {}
             if scenarios:
                 movement_view['event'] = scenarios
                 movement_view['text'] = scenarios['text']+' '+movement_view.get('text','')
@@ -1534,6 +1584,10 @@ class Engine:
             'evolution_model':self.cfg.get('evolution',{}).get('analysis_model')}
 
     def entry_quality_guard(self,plan,snap):
+        from movement import impulse_conflict
+        cache=self.planner.caches.get(plan.symbol)
+        conflict=impulse_conflict(cache.frames,self.g.clock(),plan.side) if cache else ''
+        if conflict:raise Blocked(conflict)
         # Direct runners use the same market-regime caution as pending entries.
         # Existing positions are supervised separately and are never blocked.
         if getattr(plan,'lane','')=='RUNNER':
@@ -1574,7 +1628,7 @@ class Engine:
     def entry_safety(self,live=False):
         from entry_safety import entry_policy
         from trade_quality_gate import owned_outcomes
-        return entry_policy(self.cfg,owned_outcomes(self.g) if live else self._confirmed_outcomes,self.g.clock())
+        return entry_policy(self.cfg,owned_outcomes(self.g) if live else self._confirmed_outcomes,self.g.clock(),getattr(self.g,'economic_calendar',None))
 
     def enforce_capital_protection(self,snap):
         from capital_guard import pending_reduction

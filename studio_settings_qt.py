@@ -142,7 +142,10 @@ class SettingsPanel(QWidget):
         self.field(card,'capital_protection.loss_streak_limit','Pérdidas propias seguidas antes de pausar entradas')
         self.field(card,'capital_protection.loss_pause_hours','Pausa de nuevas entradas tras la racha (horas)')
         self.field(card,'capital_protection.fomc_pause','Evitar entradas alrededor de anuncios FOMC programados')
-        self.field(card,'capital_protection.event_pause_minutes','Minutos antes y después de cada anuncio o conferencia FOMC')
+        self.field(card,'capital_protection.macro_pause','Pausar entradas por inflación, empleo, PIB, ventas y pedidos de EE. UU.')
+        self.field(card,'capital_protection.europe_pause','Pausar entradas por tipos del BCE y Banco de Inglaterra')
+        self.field(card,'capital_protection.international_pause','Pausar por otros anuncios de impacto alto de Forex Factory',help='Afecta a todos los instrumentos. La agenda semanal es complementaria y puede incluir horarios provisionales.')
+        self.field(card,'capital_protection.event_pause_minutes','Minutos antes y después de cada anuncio seleccionado')
         card=self.card(1,'CUÁNTO PUEDE ARRIESGAR CADA ORDEN','shield')
         self.field(card,'risk.max_trade_money','Tope por orden en dinero',limits=(0,1e8),help='Pérdida máxima estimada si una orden llega a su protección. También se aplica el porcentaje: manda el menor. Con 0 no se habilita riesgo para nuevas órdenes.')
         self.field(card,'risk.max_trade_pct','Tope por orden sobre el patrimonio',limits=(0,100),help='Con 40 USD de patrimonio, 5% equivale a 2 USD. Manda el menor entre este porcentaje y el tope en dinero. Con 0 no se habilita riesgo para nuevas órdenes.')
@@ -226,6 +229,8 @@ class SettingsPanel(QWidget):
         text+='\n\nCambios sin guardar. Pulsa Guardar límites de riesgo.' if changed else '\n\n'+data['state']
         self.risk_preview.setText(text)
     def ai_voice(self):
+        training=self.card(2,'APRENDIZAJE LOCAL','analysis')
+        self.field(training,'learning.daily_outcome_learning','Reentrenar y aplicar modelos de trading validados con cierres MT5')
         card=self.card(2,'PAÍS Y HORA LOCAL','chat')
         from geo_preferences import catalog,continent_for
         saved=get(self.controller.cfg,'locale.country','GT')
@@ -257,14 +262,27 @@ class SettingsPanel(QWidget):
         for key,title in [('prepare','Preparación local'),('conversation','Generación conversacional'),('sources','Consulta de herramientas'),('deep_research','Investigación profunda'),('trade_review','Revisión de operaciones')]:self.field(card,'assistant.'+key+'_timeout_seconds',title+' (segundos)',limits=(1,900))
         self.add_button(card,'COMPROBAR PROVEEDOR SELECCIONADO',self.controller.check_ai_provider)
         self.field(card,'assistant.local_runtime_model','Archivo GGUF local (opcional)')
+        self.field(card,'assistant.dual_assistant','Combinar Gemma y Qwen',help='Activa la segunda opinión para preguntas complejas. Instala ambos modelos. El que elijas redacta la respuesta y el otro revisa la pregunta si hay tiempo. Se omite en órdenes de trading.')
+        self.field(card,'assistant.web_memory','Recordar fuentes públicas',help='Conserva hasta 200 fragmentos de fuentes oficiales durante 30 días. Para borrarlos di «borra la memoria web». Las consultas actuales requieren una nueva búsqueda.')
+        self.add_button(card,'USAR QWEN INSTALADO',lambda:self.use_installed_model(True))
+        self.add_button(card,'VOLVER A GEMMA',lambda:self.use_installed_model(False))
+        self.field(card,'assistant.wled_ip','IP local de luces WLED',help='Opcional. Solo para tu red privada de confianza. Escribe la IPv4 del controlador, guarda y pide «pon las luces en azul». «Modo fiesta» activa la escena 1 de WLED. Deja el campo vacío para desactivar el control.')
         self.add_button(card,'ELEGIR MODELO GGUF',self.choose_gguf)
-        note=label('El motor gratuito incluido es llama.cpp. Puedes elegir un modelo GGUF compatible más grande si dispones de RAM suficiente; no se descarga ni se activa hasta guardar. Más tamaño no garantiza mejores decisiones de trading.','muted');note.setWordWrap(True);card.body.addWidget(note)
+        note=label('Guarda tu selección para usarla en chat y llamada. El motor local también se comparte con el análisis. Haz una pregunta abierta y luego pregunta «¿Qué modelo usas?» para comprobar la última generación. Las acciones directas funcionan sin generar texto.','muted');note.setWordWrap(True);card.body.addWidget(note)
         self.field(card,'assistant.chat_warm_seconds','Reserva adicional entre mensajes (segundos)',limits=(0,60),help='Mantiene el modelo disponible para seguir conversando. Con 0 no añade una reserva: sigue vigente el tiempo de Mantener modelo cargado de Apariencia → Rendimiento. No cambia el riesgo ni la frecuencia del motor.')
         for path,title in [('assistant.enabled','Asistente activado'),('assistant.allow_live_orders','Permitir solicitudes operativas explícitas del chat'),('assistant.local_runtime_enabled','Motor local incluido'),('assistant.cross_chat_memory','Usar memoria de otras conversaciones')]:
             if get(self.controller.cfg,path) is not None:self.field(card,path,title)
         note=label('Reparar comprueba archivos y una respuesta real. Si falta la IA incluida, intenta recuperarla con una descarga verificada de unos 2,5 GB. Espera el resultado antes de cerrar.','muted');note.setWordWrap(True);card.body.addWidget(note)
         self.add_button(card,'COMPROBAR Y RECUPERAR IA LOCAL',self.controller.repair_ai);self.add_button(card,'MOTIVO Y REGISTRO',self.window.show_model_log)
         card=self.card(2,'PREFERENCIAS DE VOZ','sources');self.field(card,'voice.model','Modelo de reconocimiento',('tiny','base','small'))
+        self.field(card,'studio.call_backend','Proveedor de voz',(('local','Voz local'),('azure','Voz neuronal de Studio · Azure')),help='La voz local funciona sin credenciales de Azure. Azure Speech es opcional, requiere una clave y una región de Microsoft y procesa audio en la nube.')
+        from studio059.audio_devices import DevicePicker
+        for key,kind,title in (('azure_input','input','Micrófono de voz neuronal'),('azure_output','output','Salida de voz neuronal')):
+            pick=DevicePicker(kind,self.controller.cfg['studio'].get(key,''))
+            card.body.addWidget(label(title));card.body.addWidget(pick)
+            pick.currentIndexChanged.connect(lambda _=0,k=key,p=pick:self.extra.update({'studio.'+k:p.text()}))
+        note=label('Azure Speech procesa el audio en línea y requiere su clave y región. La llamada comienza al pulsar LLAMAR.','muted')
+        note.setWordWrap(True);card.body.addWidget(note)
         self.field(card,'voice.rate','Velocidad de voz',limits=(80,300))
         self.field(card,'voice.volume','Volumen de voz',limits=(0,1))
         note=label('El teléfono junto al envío del chat inicia la llamada y permite seleccionar micrófono, salida y voz.','muted');note.setWordWrap(True);card.body.addWidget(note)
@@ -297,6 +315,16 @@ class SettingsPanel(QWidget):
         self.field_captions['locale.region'].setText(self.text(division_label(country)))
         if mark:self.touched.add('locale.region')
 
+    def use_installed_model(self,qwen):
+        from bundled_model import installed_model_path
+        try:
+            path=installed_model_path(qwen)
+        except (ValueError,OSError) as exc:
+            self.window.show_error(str(exc))
+            return
+        self.fields['assistant.local_runtime_model'][0].setText(path)
+        self.fields['assistant.local_runtime_enabled'][0].setChecked(True)
+
     def choose_gguf(self):
         path,_=QFileDialog.getOpenFileName(self,'Seleccionar modelo local','','Modelo GGUF (*.gguf)')
         if not path:return
@@ -314,7 +342,7 @@ class SettingsPanel(QWidget):
         health=credential_health()
         if not health['readable']:
             warning=label(health['detail'],'body',INK['amber']);warning.setWordWrap(True);card.body.addWidget(warning)
-        for key,title in [('YOUTUBE_API_KEY','Clave YouTube (opcional)')]:
+        for key,title in [('YOUTUBE_API_KEY','Clave YouTube (opcional)'),('AZURE_SPEECH_KEY','Clave Azure Speech (opcional)'),('AZURE_SPEECH_REGION','Región Azure Speech')]:
             row=QHBoxLayout();caption=label(title);self.tr.bind(caption,title);row.addWidget(caption,1)
             entry=QLineEdit();entry.setEchoMode(QLineEdit.EchoMode.Password)
             entry.setPlaceholderText('Guardada' if saved.get(key) else 'Sin configurar')
@@ -376,7 +404,14 @@ class SettingsPanel(QWidget):
         for key,title,low,high in [('opacity','Visibilidad del fondo',0,100),('quality','Calidad',20,100),('max_memory_mb','Memoria del fondo (MB)',32,512),('max_cpu_percent','CPU máxima del fondo (%)',1,40)]:self.field(card,'studio.wallpaper.'+key,title,limits=(low,high))
         self.fields['studio.wallpaper.max_memory_mb'][0].setToolTip('Límite del proceso decodificador en Windows. Los fotogramas de la interfaz tienen un presupuesto adicional acotado; no es un límite de memoria de toda la aplicación.')
         self.wallpaper_status=label('','muted');self.wallpaper_status.setWordWrap(True);card.body.addWidget(self.wallpaper_status)
-        card=self.card(4,'AVATAR ORIGINAL','chat')
+        card=self.card(4,'AVATAR PROCEDURAL','chat')
+        self.field(card,'studio.avatar_shape','Forma del avatar',('Samoyedo','Cerebro'))
+        self.field(card,'studio.avatar_fps','Fluidez del avatar (FPS)',limits=(5,60))
+        self.field(card,'studio.avatar_autonomous','Gestos autónomos')
+        self.field(card,'studio.avatar_learn','Guardar variaciones de gestos')
+        self.field(card,'studio.avatar_motion','Intensidad de los gestos (%)',limits=(0,100))
+        self.field(card,'studio.avatar_speed','Velocidad de los gestos (%)',limits=(50,180))
+        self.add_button(card,'BIBLIOTECA DE GESTOS',self.open_gestures,glyph='chat')
         self.avatar_info=label('','muted');card.body.addWidget(self.avatar_info);self.update_avatar_info()
         self.field(card,'studio.reduce_motion','Reducir movimiento')
         card=self.card(4,'RENDIMIENTO','bolt')
@@ -419,6 +454,7 @@ class SettingsPanel(QWidget):
         self.add_button(updates,'Pausar descarga',lambda:self.controller.update_cancel.set())
         self.install_update_button=self.add_button(updates,'Actualizar y reiniciar',self.window.confirm_update_install)
         self.install_update_button.setEnabled(False)
+        updates.hide()
         card=self.card(5,'CÓMO TRABAJA EL MOTOR','shield');note=label('Akira comprueba cotizaciones, estructura, órdenes, margen y riesgo antes de cada cambio. Las fuentes aportan contexto cuando están disponibles. Ahorro reduce efectos e IA auxiliar; no retrasa protecciones ni obliga a abrir operaciones.','muted');note.setWordWrap(True);card.body.addWidget(note)
     def draft(self):
         result=copy.deepcopy(self.controller.cfg)
@@ -572,6 +608,11 @@ class SettingsPanel(QWidget):
     def original_avatar(self):self.avatar['active']=False;self.avatar_touched=True;self.update_avatar_info();self.window.set_avatar(self.avatar);self.schedule_preview()
     def update_avatar_info(self):
         self.avatar_info.setText(self.tr.text('Avatar original · recursos importados conservados'))
+
+    def open_gestures(self):
+        from integrated_avatar import GestureDialog
+        dialog=GestureDialog(self.window)
+        dialog.exec()
     def retranslate(self):
         for i,(source,_) in enumerate(self.categories):self.tabs.setTabText(i,self.tr.text(source))
         from geo_preferences import catalog

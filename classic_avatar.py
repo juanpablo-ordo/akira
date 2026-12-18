@@ -7,6 +7,8 @@ class ClassicBrain(Brain):
         super().__init__()
         self.setParent(owner)
         self.owner = owner
+        self.motion = owner.avatar_motion
+        self.set_shape("Samoyedo")
 
     def showEvent(self, event):
         super().showEvent(event)

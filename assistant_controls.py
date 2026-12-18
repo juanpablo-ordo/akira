@@ -9,28 +9,57 @@ from mt5_connection import account_identity
 
 class AssistantControls:
     def __init__(self):
+        self.recent = {}
         self.proposals = {}
         self.lock = threading.Lock()
 
+    def remember_origin(self,channel,origin):
+        with self.lock:
+            if len(self.recent)>=128:
+                self.recent.pop(next(iter(self.recent)))
+            self.recent[channel]=origin
+
     def reply(self, owner, text, channel):
         words = ' '.join(text.casefold().strip(' .!¡¿?').split())
-        # Local chat and speech can launch explicitly named system applications.
-        # Only fixed Windows executables are accepted; user text is never executed.
-        app = re.fullmatch(r'(?:abre|abrir|abrí) (?:el |la )?(calculadora|bloc de notas|explorador de archivos)', words)
-        if app:
+        if words in ('borra la memoria web','confirmo borrar memoria web','que aprendiste de internet','qué aprendiste de internet'):
+            from dual_assistant import notes_command
+            with self.lock:
+                key='web:'+channel
+                if words=='borra la memoria web':
+                    self.proposals[key]={'until':time.monotonic()+45}
+                    return 'Para borrar los fragmentos guardados di «confirmo borrar memoria web» en los próximos 45 segundos.'
+                if words=='confirmo borrar memoria web' and self.proposals.pop(key,{}).get('until',0)<=time.monotonic():
+                    return 'Solicita primero el borrado en este chat o llamada.'
+            return notes_command(owner.assistant.memory,words)
+        from pc_actions import desktop_reply,shortcut_request
+        if words=='confirmo abrir la aplicacion' or words=='confirmo abrir la aplicación':
+            with self.lock:
+                item=self.proposals.pop('app:'+channel,None)
+            if not item or item['until']<=time.monotonic() or shortcut_request(item['text'])!=item['shortcut']:
+                return 'Vuelve a pedir la aplicación. No hay un acceso directo confirmado y vigente.'
             import os
-            import subprocess
-            from pathlib import Path
-            if os.name != 'nt':
-                return 'Esta acción necesita Windows.'
-            names = {'calculadora':'calc.exe','bloc de notas':'notepad.exe','explorador de archivos':'explorer.exe'}
-            windows = Path(os.environ['SystemRoot'])
-            folder = windows if app[1] == 'explorador de archivos' else windows / 'System32'
             try:
-                subprocess.Popen([str(folder / names[app[1]])], shell=False)
-            except OSError as error:
-                return f'Windows no pudo abrir {app[1]}: {error}'
-            return f'Windows recibió la solicitud para abrir {app[1]}.'
+                os.startfile(str(item['shortcut'][0]))
+                return 'Windows recibió la solicitud para abrir '+item['shortcut'][0].stem+'.'
+            except OSError:
+                return 'Windows no pudo abrir ese acceso directo.'
+        shortcut=shortcut_request(text)
+        if shortcut:
+            with self.lock:
+                self.proposals['app:'+channel]=dict(until=time.monotonic()+45,text=text,shortcut=shortcut)
+            return 'Abrir el acceso directo '+shortcut[0].stem+' de AKIRA Apps. Si confías en él, di «confirmo abrir la aplicación» en 45 segundos.'
+        if words=='descarta la acción':
+            with self.lock:
+                self.proposals.pop('app:'+channel,None)
+                self.proposals.pop('web:'+channel,None)
+        local = desktop_reply(owner,text)
+        if local is not None:
+            if local.startswith('Modelo local configurado'):
+                with self.lock:
+                    previous=self.recent.get(channel)
+                return local+(' Respuesta anterior en este canal: '+previous+'.' if previous else '')
+            self.remember_origin(channel,'control directo')
+            return local
         cancel = re.fullmatch(r'(?:cancela|retira) (?:la )?pendiente(?: número)? #?([0-9]+)', words)
         change = re.fullmatch(r'(activa|desactiva) (btc|bitcoin|oro|xau|m30 (?:en|para) (?:bitcoin|btc|oro|xau))', words)
         pause = words in ('pausa las entradas','pausa nuevas entradas','pausa la operativa')

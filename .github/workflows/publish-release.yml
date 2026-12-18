@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'juanpablo-ordo/akira' && github.ref == 'refs/heads/akira-0.3-web-voz-recuperacion'
+    if: github.repository == 'juanpablo-ordo/akira' && github.ref == 'refs/heads/akira-1-clasica'
     runs-on: windows-latest
     timeout-minutes: 90
     environment: release

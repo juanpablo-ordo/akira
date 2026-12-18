@@ -47,7 +47,10 @@ def control_geometry(window,widget,check_text=False):
     y=widget.winfo_rooty()-window.winfo_rooty()
     inside=bool(widget.winfo_ismapped() and width>0 and height>0 and x>=-2 and y>=-2
         and x+width<=window.winfo_width()+2 and y+height<=window.winfo_height()+2)
-    result={'x':x,'y':y,'width':width,'height':height,'inside':inside}
+    result={'x':x,'y':y,'width':width,'height':height,'inside':inside,
+            'mapped':bool(widget.winfo_ismapped()),'manager':widget.winfo_manager(),
+            'parent_width':widget.master.winfo_width(),'parent_height':widget.master.winfo_height(),
+            'parent_mapped':bool(widget.master.winfo_ismapped())}
     if check_text:
         from tkinter import font
         face=font.Font(root=widget,font=widget.cget('font'))
@@ -80,6 +83,25 @@ def control_geometry(window,widget,check_text=False):
         result.update(text_width=needed,available_text_width=usable,readable=bool(readable))
     result['passed']=bool(inside and result.get('readable',True))
     return result
+
+def settled_control_geometry(window,controls,timeout=1.5):
+    """Wait for actual bounded controls after asynchronous resize callbacks.
+
+    The same bounds and native text checks remain mandatory. A fixed 250 ms
+    delay can expire before Windows maps a placed child after the split panes
+    settle. Permanently hidden or clipped widgets still fail at the deadline.
+    """
+    deadline=time.monotonic()+timeout
+    previous=None
+    while True:
+        window.update();window.update_idletasks()
+        rows={name:control_geometry(window,widget,name not in ('chat_entry','call'))
+              for name,widget in controls.items()}
+        signature=tuple((name,row['x'],row['y'],row['width'],row['height'],row['mapped'])
+                        for name,row in rows.items())
+        if all(row['passed'] for row in rows.values()) and signature==previous:return rows
+        if time.monotonic()>=deadline:return rows
+        previous=signature;time.sleep(.03)
 
 def strategy_directory_rendered(app):
     # Tk returns integer 0/1. The executable contract requires JSON true/false.
@@ -184,8 +206,7 @@ def run_ui_check(window):
             controls=dict(zip(('reset','report','pause'),app._toolbar_buttons))
             controls.update(chat_entry=app.chat_entry,chat_send=app.chat_send_button,call=app.call_icon,
                 privacy=app.privacy_button,welcome_title=app.chat_welcome_title)
-            compact_layout={name:control_geometry(window,widget,name not in ('chat_entry','call'))
-                for name,widget in controls.items()}
+            compact_layout=settled_control_geometry(window,controls)
             checks['compact_controls']=all(row['passed'] for row in compact_layout.values())
             window.geometry('1280x760+0+0');window.update_idletasks();app._apply_responsive_shell();window.update_idletasks()
             settle_layout(window)
@@ -207,6 +228,9 @@ def run_ui_check(window):
                 diagnostics=layout_diagnostics(app,checks)
                 diagnostics['initial_charts']=painted_charts
                 diagnostics['compact_layout']=compact_layout
+                diagnostics['chat_state']={'welcome_manager':app.chat_welcome.winfo_manager(),
+                    'history_rows':len(app.assistant.history),'current_page':app.current_page_index,
+                    'text_characters':len(app.chat.get('1.0','end'))}
                 raise NativeRenderError(detail,diagnostics)
             if (root/'logs/INTERFAZ_ERRORES.log').exists():raise RuntimeError('La autocomprobación detectó errores de interfaz; no se activa el ejecutable.')
             report={'version':UI_CHECK_VERSION,'status':'PASSED','data':'SYNTHETIC','broker':'FakeMT5',

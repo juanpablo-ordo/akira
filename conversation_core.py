@@ -15,8 +15,12 @@ PERSONALITY_PROMPTS={
 
 def personality_prompt(config):
     profile=(config.get('studio') or {}).get('personality','balanced')
-    if profile=='balanced':return PERSONALITY_PROMPTS['balanced']
-    return PERSONALITY_PROMPTS[profile]+' Explica operaciones, pérdidas y riesgos con lenguaje sobrio.'
+    style=PERSONALITY_PROMPTS[profile]
+    if profile!='balanced':
+        style+=' Explica operaciones, pérdidas y riesgos con lenguaje sobrio.'
+    return style+(' Si hay una errata evidente, responde con la interpretación más probable y aclárala brevemente. '
+                  'Si corrigen un nombre, aplica la corrección a la pregunta anterior. '
+                  'Contesta primero lo que te piden. No inventes acciones en el equipo ni confirmaciones de dispositivos.')
 
 
 def folded(text):
@@ -30,6 +34,7 @@ def needs_research(message):
     from conversation_intent import is_personal_conversation
     text=folded(message)
     if is_personal_conversation(message):return False
+    if re.search(r'\b(?:aprende (?:sobre|de internet)|consulta (?:la web|internet)|contrasta (?:con |las )?fuentes|verifica en internet)\b',text):return True
     explicit=bool(re.search(r'https?://|\b(?:busca|buscar|investiga|investigar|fuentes?|noticias?|'
         r'actualizad\w*|reciente\w*|ultima\w*|ultimo\w*|documentacion|youtube|video|'
         r'medicament\w*|diagnostic\w*|legislacion|leyes|invertir|inversiones)\b',text))
@@ -38,6 +43,8 @@ def needs_research(message):
     fiction_marked=bool(re.search(r'\b(?:inventa\w*|fictici\w*|ficcion)\b',text))
     if creative and not explicit and (fiction_marked or not factual_story):return False
     if needs_web_verification(message):return True
+    if re.search(r'\b(?:que sabes (?:de|sobre)|de que trata|que trata|que opinas (?:de|sobre)|reseña\w*|resena\w*|videojueg\w*|gameplay|trailer\w*)\b',text):
+        return True
     # A conceptual explanation differs from a specific external occurrence:
     # "cómo funciona RAM" is stable knowledge; "quién inventó..." needs sources.
     if re.search(r'\b(?:uso|utilizo|invento|descubrio|fundo|dirigio|escribio|publico|protagonizo|interpreto|nacio|murio)\b',text) and re.match(r'^[¿? ]*(?:que|quien|cual|cuando|donde|en que)\b',text):return True

@@ -7,6 +7,39 @@ from tests.fixtures import optional_ollama_fixture
 from conversation_core import needs_research,messages_for,presentation,ConversationState
 
 
+class VerificationDeadline(unittest.TestCase):
+    def test_ninth_reply_is_not_cancelled_by_time_spent_on_previous_eight(self):
+        from qa_conversation_rev11 import conversation_watchdog
+        cfg=load_config(DEFAULT);now=3.
+        # The failed Windows run completed the first eight replies in 559 s.
+        durations=[78.265,110.438,127.359,84.391,34.812,22.,74.36,27.5,65.]
+        crossed_old_limit=False
+        for duration in durations:
+            turn_started=now
+            for elapsed in (0.,duration/2,duration):
+                at=turn_started+elapsed
+                self.assertFalse(conversation_watchdog(cfg,9,started=0.,turn_started=turn_started,now=at)['expired'])
+                crossed_old_limit|=at>600
+            now+=duration
+        self.assertTrue(crossed_old_limit)
+
+    def test_a_stalled_reply_still_expires_before_the_whole_matrix(self):
+        from qa_conversation_rev11 import conversation_watchdog
+        cfg=load_config(DEFAULT)
+        self.assertFalse(conversation_watchdog(cfg,9,started=0.,turn_started=5.,now=369.99)['expired'])
+        state=conversation_watchdog(cfg,9,started=0.,turn_started=5.,now=370.)
+        self.assertTrue(state['expired']);self.assertGreater(state['budget_seconds'],370.)
+
+    def test_new_turns_do_not_extend_the_total_and_unstarted_workers_are_bounded(self):
+        from qa_conversation_rev11 import conversation_watchdog
+        cfg=load_config(DEFAULT);cfg['assistant'].update(prepare_timeout_seconds=10,conversation_timeout_seconds=20,sources_timeout_seconds=5)
+        self.assertFalse(conversation_watchdog(cfg,started=100.,now=109.99)['expired'])
+        self.assertTrue(conversation_watchdog(cfg,started=100.,now=110.)['expired'])
+        self.assertTrue(conversation_watchdog(cfg,2,started=100.,turn_started=160.,now=160.)['expired'])
+        self.assertFalse(conversation_watchdog(cfg,recovery=True,started=100.,now=362.99)['expired'])
+        self.assertTrue(conversation_watchdog(cfg,recovery=True,started=100.,now=363.)['expired'])
+
+
 class ConversationPolicy(unittest.TestCase):
     def test_science_question_from_recording_is_a_conversation(self):
         self.assertFalse(needs_research('que piensas de la ciencia'))

@@ -36,7 +36,7 @@ def source_presentation(name,row):
         'news':'Investing · noticias','fed':'Reserva Federal','youtube':'YouTube · transcripciones','strategy_reference':'Video de estrategia compartido'}
     prefix,_,suffix=name.partition(':')
     title=names.get(name,{'technical':'Análisis web','search':'Noticias web','coinglass':'CoinGlass',
-        'derivatives':'Derivados públicos','venue':'Exchange','global_news':'Noticias globales','macro':'Macroeconomía'}.get(prefix,prefix))
+        'derivatives':'Derivados públicos','venue':'Exchange','global_news':'Noticias globales','macro':'Macroeconomía','studio':'Fuentes integradas'}.get(prefix,prefix))
     if suffix:title+=' · '+suffix
     if prefix=='local_ai' and suffix:title='AKIRA · '+('Oro' if suffix.startswith('XAU') else 'Bitcoin' if suffix.startswith('BTC') else suffix)
     if prefix=='global_news':title=suffix+' · noticias'

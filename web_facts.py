@@ -83,7 +83,18 @@ _ROCKSTAR = re.compile(r'\b(?:rockstar|gta(?:\s+vi)?|grand theft auto|red dead r
 def _matches_requested_publisher(query, row):
     if not _ROCKSTAR.search(folded(query)):
         return True
+    version=re.search(r'\b(?:gta|grand theft auto)\s*(vi|v|[0-9]+)\b',folded(query))
+    body=folded(str(row.get('title') or '')+' '+str(row.get('text') or '')+' '+str(row.get('url') or ''))
+    if version:
+        requested={'vi':'6','v':'5'}.get(version[1],version[1])
+        aliases={'6':r'(?:6|vi)','5':r'(?:5|v)'}.get(requested,re.escape(requested))
+        pattern=r'\b(?:gta|grand theft auto)[ _-]*'+aliases+r'\b'
+        if requested=='6':pattern+=r'|/vi(?:[/?#]|$)'
+        if not re.search(pattern,body):
+            return False
     if _host(row.get('url','')) in {'rockstargames.com','take2games.com'}:
+        return True
+    if _classify(row)=='encyclopedia' and not needs_web_verification(query):
         return True
     text=folded(str(row.get('title') or '')+' '+str(row.get('text') or ''))
     return _classify(row)=='reputable' and bool(_ROCKSTAR.search(text))
@@ -141,7 +152,7 @@ def _relevance(query: str, row: dict) -> float:
     return hit/max(1,len(set(ts)))
 
 
-def _wiki(query: str, lang: str = "es", timeout: float = 7.0):
+def _wiki(query: str, lang: str = "es", timeout: float = 7.0, limit: int = 3):
     base = f"https://{lang}.wikipedia.org/w/api.php"
     qs = urllib.parse.urlencode({
         "action": "query", "list": "search", "srsearch": query,
@@ -149,7 +160,7 @@ def _wiki(query: str, lang: str = "es", timeout: float = 7.0):
     })
     data = _get_json(base + "?" + qs, timeout)
     out = []
-    for row in ((data.get("query") or {}).get("search") or [])[:3]:
+    for row in ((data.get("query") or {}).get("search") or [])[:limit]:
         title = str(row.get("title") or "").strip()
         if not title:continue
         qs2 = urllib.parse.urlencode({
@@ -378,13 +389,21 @@ def _dedupe_diverse(query,rows,limit=8,strict=False):
     return out
 
 
+def public_subject(query):
+    subject=re.sub(r'(?i)^(?:(?:que|qué)\s+(?:opinas|sabes|conoces)\s+(?:de|sobre)|(?:dime|cuentame|cuéntame|explicame|explícame)\s+(?:de\s+)?(?:que|qué)\s+trata|de\s+(?:que|qué)\s+trata)\s+','',query).strip()
+    subject=re.sub(r'(?i)\s+(?:(?:dime|cuentame|cuéntame)\s+)?de\s+(?:que|qué)\s+trata[?.! ]*$','',subject)
+    return re.sub(r'(?<=[a-zA-Z])(?=\d)',' ',subject).strip()
+
+
 def lookup_current_fact(query: str, timeout: float = 7.0, limit: int = 6):
     """Multi-index public search. Fresh questions never fall back to stale Wikipedia alone."""
-    query=understood(query);queries=_expanded_queries(query)
+    query=public_subject(understood(query));queries=_expanded_queries(query)
     jobs=[('rockstar-release',_rockstar_release,query)] if _ROCKSTAR.search(folded(query)) else []
     for q in queries:
         jobs.extend((('duckhtml',_duck_html,q),('bing',_bing_rss,q)))
     jobs.append(('duckduckgo',_duck,query))
+    if not needs_web_verification(query):
+        jobs.append(('wikipedia-es',lambda q,t:_wiki(q,'es',t,1),query))
     rows,errors=_collect_searches(jobs,timeout)
     nonwiki=_dedupe_diverse(query,rows,max(limit,4),strict=False)
     # A question asking for the latest/current fact must fail closed rather than

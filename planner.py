@@ -208,11 +208,14 @@ class PendingPlanner:
             from strategy_choice import selected as selected_strategy,STRATEGY_VERSION,SELECTOR_VERSION
             champion=((daily.get('family_champions') or {}).get(symbol) or {}).get(strategy_family(p),{})
             learned_adjust=0.0
-            if (daily.get('account')==list(self.g.identity or ()) and daily.get('execution_build')==BUILD_ID and
+            from trade_network import intact
+            if (self.cfg.get('learning',{}).get('daily_outcome_learning',True) and intact(champion) and
+                    daily.get('account')==list(self.g.identity or ()) and daily.get('execution_build')==BUILD_ID and
                     daily.get('strategy_version')==STRATEGY_VERSION and daily.get('selector_version')==SELECTOR_VERSION and
                     daily.get('selector_id')==selected_strategy(self.cfg) and champion.get('promoted') is True and
                     champion.get('feature_version')==FEATURE_VERSION and champion.get('test_samples',0)>=20):
-                values=entry_features(p.side,p,{},self.caches[symbol].frames,None,0)
+                spread=getattr(getattr(self,'_selection_quotes',{}).get(symbol),'spread',0)
+                values=entry_features(p.side,p,{},self.caches[symbol].frames,None,spread)
                 prob=probability(champion.get('weights',[]),values)
                 base=float(champion.get('base_rate',.5))
                 learned_adjust=max(-3.0,min(3.0,(prob-base)*10))

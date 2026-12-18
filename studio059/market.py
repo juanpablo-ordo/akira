@@ -25,7 +25,7 @@ def ema(seq, n):
     return value
 
 def indicators(bars, frame, now):
-    span = FRAMES[frame]
+    span = {'M1':60,'M5':300,'D1':86400,'W1':604800,**FRAMES}[frame]
     if any(b.opened+span > now for b in bars):
         raise ValueError("Vela abierta")
     if len(bars)<50 or any(b.opened <= a.opened for a,b in zip(bars,bars[1:])):

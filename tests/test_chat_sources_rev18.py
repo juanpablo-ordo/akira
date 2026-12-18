@@ -8,6 +8,18 @@ from source_recovery import SourceDeadline
 
 
 class ChatSources(unittest.TestCase):
+    def test_small_context_keeps_read_source_after_a_long_conversation(self):
+        from conversation_state import prompt_messages
+        for budget in (3000,3500,5000):
+            history=[{'role':'user','text':'Tema anterior'},
+                     {'role':'assistant','text':'Respuesta anterior extensa. '*400}]*6
+            evidence='CONTENIDO LEÍDO: El dato solicitado es una orquídea violeta. '+('Texto del documento. '*500)
+            messages=prompt_messages('Instrucciones normales. '*100,'¿Qué dato indica el documento?',history,
+                evidence=evidence,state={'large':'s'*20000},continuity={'topic':'p'*10000},budget=budget)
+            self.assertLessEqual(sum(len(row['content']) for row in messages),budget)
+            self.assertTrue(any('orquídea violeta' in row['content'] for row in messages))
+            self.assertEqual(messages[-1]['content'],'¿Qué dato indica el documento?')
+
     def test_tool_enabled_json_answer_reaches_the_visible_chat(self):
         import io,json
         from akira_local_ai import _post_direct_cancellable,visible_output

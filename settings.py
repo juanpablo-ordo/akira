@@ -78,6 +78,16 @@ def load_config(path):
                             'local_runtime_enabled','local_runtime_exe','local_runtime_model',
                             'auto_install_local_ai'):
                     cfg['assistant'][key]=copy.deepcopy(DEFAULT['assistant'][key])
+    from bundled_model import QWEN_PATH
+    assistant = cfg['assistant']
+    chosen = str(assistant.get('local_runtime_model','')).replace(chr(92),'/')
+    name = Path(chosen).name
+    qwen = Path(QWEN_PATH).name
+    if (assistant.get('local_runtime_enabled') and name in (MODEL_NAME,qwen)
+            and str(assistant.get('local_endpoint','')).endswith('/v1/chat/completions')):
+        for key in ('local_model','local_model_lite','fast_chat_model'):
+            if name==qwen or assistant.get(key)==qwen:
+                assistant[key]=name
     # Hide amounts for fresh installs; preserve every explicit visibility choice.
     if 'privacy' not in (raw.get('desktop') or {}):cfg['desktop']['privacy']=True
     cfg['desktop']['visibility_preference_saved']=True
@@ -424,7 +434,8 @@ def load_config(path):
     if cfg['execution'].get('review_policy') not in ('required','technical'):raise ValueError('La revisión de entradas debe ser IA obligatoria o técnica determinista')
     if cfg['assistant'].get('conversation_style') not in ('natural','mentor','detailed'):raise ValueError('Estilo de conversación inválido')
     guard=cfg['capital_protection']
-    for key in ('enabled','one_position_per_symbol','strict_pending_quality','fomc_pause','loss_pause_enabled'):
+    if type(cfg['learning']['daily_outcome_learning']) is not bool:raise ValueError('Reentrenamiento debe ser booleano')
+    for key in ('enabled','one_position_per_symbol','strict_pending_quality','fomc_pause','macro_pause','europe_pause','international_pause','loss_pause_enabled'):
         if type(guard[key]) is not bool:raise ValueError('capital_protection.'+key+' debe ser booleano')
     for key in ('trade_pct','portfolio_pct','symbol_pct','daily_loss_pct','max_drawdown_pct'):
         if isinstance(guard[key],bool) or not .1<=guard[key]<=100:raise ValueError('capital_protection.'+key+' debe estar entre 0.1 y 100')

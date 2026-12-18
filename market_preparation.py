@@ -42,11 +42,13 @@ def build_preopen_plan(symbol,frames,now,config,market,events=(),positions=()):
                 {'side':'WAIT','condition':'Sin confirmación estructural, con gap que invalida el plan, spread excesivo o presupuesto insuficiente.'}]
     retained=[{k:e.get(k) for k in ('id','title','url','published_utc','verification','category')}
               for e in events if symbol in e.get('symbols',[]) and 0<=now-float(e.get('published_utc',0))<=7*86400][:8]
+    scheduled=[{k:e.get(k) for k in ('id','title','url','scheduled','source','currency')}
+               for e in events if symbol in e.get('symbols',[]) and now<=float(e.get('scheduled') or 0)<=now+7*86400][:12]
     active=[{'ticket':int(value(p,'ticket',0)),'side':'BUY' if value(p,'type')==0 else 'SELL',
              'entry':value(p,'price_open'),'sl':value(p,'sl'),'tp':value(p,'tp'),
              'management':'SL/TP conservados en el bróker; gestión dinámica pendiente de sesión y tick válidos.'}
             for p in positions if value(p,'symbol')==symbol]
-    payload={'symbol':symbol,'evidence':evidence,'weekly':weekly,'events':retained,'positions':active}
+    payload={'symbol':symbol,'evidence':evidence,'weekly':weekly,'events':retained,'scheduled_events':scheduled,'positions':active}
     revision=hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()
     return {**payload,'revision':revision,'prepared_at':now,'session':market.get('session'),
         'state':'PREPARED' if not missing else 'WAITING_HISTORY','missing':missing,
@@ -69,6 +71,9 @@ def preopen_text(plan):
     for row in plan.get('scenarios',[]):
         lines.append(row['side']+(' · referencia '+str(round(row['reference'],4)) if 'reference' in row else '')+': '+row['condition'])
     if plan.get('positions'):lines.append(str(len(plan['positions']))+' posición(es) conservada(s); SL/TP siguen en MT5.')
+    if plan.get('scheduled_events'):
+        from datetime import datetime, timezone
+        lines.append('Próximos anuncios · '+ ' / '.join(datetime.fromtimestamp(e['scheduled'],timezone.utc).strftime('%d/%m %H:%M UTC ')+e['title'] for e in plan['scheduled_events'][:4]))
     if plan.get('events'):lines.append('Contexto fechado: '+'; '.join(e['title'] for e in plan['events'][:3]))
     neural=(plan.get('neural_review') or {}).get(plan.get('symbol'),{})
     if neural:lines.append('Revisión IA del historial: '+str(neural.get('thesis') or '')+' '+str(neural.get('note') or ''))

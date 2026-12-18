@@ -44,3 +44,20 @@ def normalize_message(value):
 
 def understood(value):
     return normalize_message(value)[0]
+
+
+def followup_definition(text,history):
+    """Resolve a near-identical corrected subject, never replay a prior command."""
+    from difflib import SequenceMatcher
+    subject = str(text).strip(' ¿?!.')
+    if not re.fullmatch(r'[\w -]{3,48}',subject):
+        return text
+    previous = next((r.get('text') or r.get('content') or '' for r in reversed(history)
+                     if r.get('role')=='user'),'')
+    match = re.fullmatch(r'(?i)[¿ ]*(?:dime |explica(?:me)? )?¿?qu[eé] (?:es|significa) ([\w -]{3,48})[?.! ]*',previous)
+    if not match:
+        return text
+    old = match[1].casefold().strip()
+    if old!=subject.casefold() and SequenceMatcher(None,old,subject.casefold()).ratio()>=.78:
+        return '¿Qué es '+subject+'?'
+    return text

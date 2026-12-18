@@ -99,7 +99,11 @@ class GestureLibrary:
 class Motion:
     def __init__(self,library=None):
         self.library=library;self.state="En espera";self.values=pose(self.state);self.target=pose(self.state)
-        self.active=[];self.variant=0;self.last=time.monotonic();self.last_gesture=0.;self.phase=0.;self.autonomous=True;self.learn=True;self.intensity=.8;self.speed=1.;self.level=0.
+        self.active=[];self.manual=False;self.variant=0;self.last=time.monotonic();self.last_gesture=0.;self.phase=0.;self.autonomous=True;self.learn=True;self.intensity=.8;self.speed=1.;self.level=0.
+    def play(self,gesture,now=None):
+        now=time.monotonic() if now is None else now
+        self.state=gesture.context;self.target=pose(gesture.context)
+        self.active=[(now,gesture)];self.manual=True;self.last_gesture=now
     def trigger(self,context,now=None):
         if context not in CONTEXTS: return
         now=time.monotonic() if now is None else now
@@ -109,15 +113,16 @@ class Motion:
     def set_state(self,state):
         if state not in CONTEXTS:state="En espera"
         if self.state!=state:
-            self.state=state;self.target=pose(state);self.active=[]
+            self.state=state;self.target=pose(state);self.active=[];self.manual=False
             if self.autonomous:self.trigger(state)
     def step(self,now=None):
         now=time.monotonic() if now is None else now
         dt=max(0.,min(.1,now-self.last));self.last=now;self.phase=(self.phase+dt*self.speed) % 1000
-        if self.autonomous and now-self.last_gesture>5/self.speed:self.trigger(self.state,now)
+        if self.autonomous and not self.manual and now-self.last_gesture>5/self.speed:self.trigger(self.state,now)
         self.active=[(t,g) for t,g in self.active if (now-t)*self.speed<g.duration]
+        if not self.active:self.manual=False
         target=dict(self.target)
-        if self.autonomous:
+        if self.autonomous or self.manual:
             for t,g in self.active:
                 elapsed=max(0.,(now-t)*self.speed);weight=sin(pi*min(1,elapsed/g.duration))*.75*self.intensity
                 v=g.sample(elapsed);base=pose(g.context)

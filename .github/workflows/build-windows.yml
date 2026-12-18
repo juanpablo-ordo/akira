@@ -7,7 +7,7 @@ on:
       version:
         description: Versión de entrega
         type: choice
-        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0']
+        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4', '1.0.5', '1.0.6', '1.0.7']
         default: 'auto'
   push:
     branches:
@@ -40,7 +40,7 @@ concurrency:
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
-  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1-clasica' && '1.0.0') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
+  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1-clasica' && '1.0.7') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
 
 jobs:
   build-windows:
@@ -67,6 +67,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'No se pudieron instalar las dependencias verificadas.' }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { throw 'El entorno bloqueado contiene dependencias incompatibles.' }
+
+      - name: Verificar búsquedas públicas y noticias BTC desde Windows
+        shell: pwsh
+        run: |
+          @'
+          from identity_lookup import lookup
+          from global_sources import news_feed
+          import json
+          from pathlib import Path
+          report={}
+          answer,rows=lookup('¿Quién es Whatever Tomorrow?',None)
+          report['answer']=answer
+          report['matches']=len(rows)
+          for name in ('CoinDesk Bitcoin','Bitcoin en prensa'):
+              try:
+                  items=news_feed(name)
+                  report[name]=dict(count=len(items),titles=[item['title'] for item in items[:2]])
+              except Exception as exc:
+                  report[name]=dict(error=type(exc).__name__)
+          print(json.dumps(report,ensure_ascii=False))
+          Path('diagnostics/IDENTITY_AND_BTC.json').write_text(json.dumps(report),encoding='utf-8')
+          if not rows:print('::warning::Sin coincidencias públicas verificables desde este servidor')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Error en las consultas públicas' }
 
       - name: Incorporar identidad pública del canal de actualizaciones
         shell: pwsh
@@ -135,6 +159,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Los archivos no coinciden con el manifiesto SHA256.' }
           Write-Host 'Fuente Studio Rev19 encontrada. Esta prueba no certifica MT5 demo ni rentabilidad.'
 
+      - name: Diagnóstico de disponibilidad de calendarios oficiales e internacionales
+        shell: pwsh
+        timeout-minutes: 2
+        run: python -m economic_calendar
+
       - name: Comprobar primero reconexión MT5, runners, chat y recursos
         timeout-minutes: 5
         shell: pwsh
@@ -179,6 +208,13 @@ jobs:
           python qa_sources_rev10.py --report diagnostics/PUBLIC_SOURCES_SOURCE_REV10.json
           if ($LASTEXITCODE -ne 0) { throw 'No se verificaron las lecturas públicas reales; revisar cobertura y diagnóstico antes de compilar.' }
 
+      - name: Recuperar el modelo incluido de la caché
+        id: model-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gemma-4-E2B-it-Q4_K_M.gguf
+          key: akira-model-${{ runner.os }}-${{ hashFiles('bundled_model.py') }}
+
       - name: Comprobar recuperación y diálogo real antes de compilar
         shell: pwsh
         timeout-minutes: 45
@@ -194,12 +230,22 @@ jobs:
           if ($null -eq $server) { throw 'Falta llama-server.exe.' }
           python -c "import os; from pathlib import Path; from bundled_model import MODEL_NAME; from installer.smoke_local_ai import get_model; get_model(Path(os.environ['RUNNER_TEMP'])/MODEL_NAME)"
           if ($LASTEXITCODE -ne 0) { throw 'No se verificó el modelo incluido.' }
+          Add-Content $env:GITHUB_ENV 'AKIRA_MODEL_VERIFIED=true'
+          python qa_dual_assistant.py "$($server.FullName)"
+          if ($LASTEXITCODE -ne 0) { throw 'Gemma y Qwen no completaron la revisión combinada.' }
           python qa_conversation_rev18.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/REAL_CHAT_REV18.json
           if ($LASTEXITCODE -ne 0) { throw 'La recuperación o el diálogo real falló; no compilar un instalador defectuoso.' }
           python qa_conversation_rev19.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/REAL_CHAT_REV19.json
           if ($LASTEXITCODE -ne 0) { throw 'No se completaron veinte turnos de Rev19.' }
           python qa_execution_review_rev19.py --exe "$($server.FullName)" --model "$env:RUNNER_TEMP/gemma-4-E2B-it-Q4_K_M.gguf" --report diagnostics/EXACT_REVIEW_REV19.json
           if ($LASTEXITCODE -ne 0) { throw 'La revisión neuronal exacta falló.' }
+
+      - name: Conservar el modelo con su huella verificada para siguientes compilaciones
+        if: ${{ always() && env.AKIRA_MODEL_VERIFIED == 'true' && steps.model-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/gemma-4-E2B-it-Q4_K_M.gguf
+          key: akira-model-${{ runner.os }}-${{ hashFiles('bundled_model.py') }}
 
       - name: Obtener referencia Rev13 para comparar la interfaz
         uses: actions/checkout@v4

@@ -41,6 +41,7 @@ def build_command(source,destination,work):
   command+=['--add-binary',str(helper)+os.pathsep+'.']
  for package in ('certifi','truststore','MetaTrader5','ctranslate2','faster_whisper','sounddevice','pyttsx3','piper','reportlab','PIL','imageio_ffmpeg','yt_dlp','yt_dlp_ejs','docx','tzdata','tzlocal','pypdf','onnxruntime','tokenizers'):
   command+=['--collect-all',package]
+ command+=['--collect-all','azure.cognitiveservices.speech']
  for package in ('pyttsx3.drivers.sapi5','tests.fake_mt5','numpy','onnxruntime','av','win32com.propsys.propsys','win32com.propsys.pscon','win32com.shell.shell','pythoncom','win32crypt'):
   command+=['--hidden-import',package]
  for package in UI_MODULES:

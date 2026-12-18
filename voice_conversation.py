@@ -111,7 +111,15 @@ class CallConversation:
             remembered=re.fullmatch(r'(?is)\s*(?:akira[, ]+)?recuerda\s+que\s+(.+)',text)
             forgotten=re.fullmatch(r'(?is)\s*(?:akira[, ]+)?olvida\s+que\s+(.+?)[.!?]*',text)
             operational=self.operation(text,self.snapshot()) if self.operation is not None and not cancel.is_set() else None
-            if operational:
+            from identity_lookup import lookup
+            identity=None
+            if not operational and not cancel.is_set() and (self.config().get('assistant') or {}).get('auto_research',True):
+                identity=lookup(text,cancel,self.snapshot().get('network_available',True),spoken=True)
+            if identity:
+                answer,links=identity
+                metrics['provider']='web'
+                if links and not cancel.is_set():self.voice.event('sources',rows=links)
+            elif operational:
                 answer=operational;metrics['provider']='estado_mt5'
             elif remembered:
                 self.assistant.chats.remember(remembered.group(1));answer='Lo recordaré.';metrics['provider']='saved_memory'
@@ -122,6 +130,8 @@ class CallConversation:
                 answer='Eliminé ese recuerdo.' if matches else 'No encontré un recuerdo que coincida exactamente.'
                 metrics['provider']='saved_memory'
             else:
+                from language_normalization import followup_definition
+                text=followup_definition(text,self.history)
                 from local_inference import PRIORITY
                 from akira_local_ai import chat,visible_output
                 from ai_providers import AIProviderManager
@@ -154,6 +164,9 @@ class CallConversation:
                         from network_tls import connection_message
                         evidence['web_errors']=[connection_message(error)[0]]
                     if cancel.is_set():return
+                    from dual_assistant import remember_public
+                    if '://' not in research_query:
+                        remember_public(store,acfg,web_rows)
                     evidence['public_web']=web_rows
                     evidence['web_consulted_utc']=time.time()
                 while len(json.dumps(evidence,ensure_ascii=False,default=str))>1700:
@@ -178,10 +191,22 @@ class CallConversation:
                 manager=AIProviderManager(cfg)
                 def local():
                     runtime=self.assistant._managed_model
+                    receipt=getattr(runtime,'thread_generation',None)
+                    if receipt is not None:receipt.model=''
                     with PRIORITY.interactive(cancel_event=cancel),runtime.session(acfg['local_endpoint'],cfg.get('desktop'),cancel_event=cancel),visible_output(visible):
+                        from dual_assistant import add_memory
+                        if 'public_web' not in evidence:
+                            add_memory(messages,store,acfg,text)
+                        dual=getattr(self.assistant,'dual',None)
+                        if dual:
+                            dual.enrich(runtime,acfg,messages,text,web_rows,cancel,3,spoken=True)
+                        if cancel.is_set():raise RuntimeError('Llamada interrumpida')
                         answer=chat(messages,model=acfg.get('local_model',''),endpoint=acfg['local_endpoint'],
                             timeout=45,think=False,cancel_event=cancel,options={'num_predict':180,'temperature':.3})
                         if str(answer).strip():
+                            metrics['model']=getattr(receipt,'model','')
+                            if dual and metrics['model']:
+                                metrics['model']=dual.origin(metrics['model'])
                             self.assistant._model_inference_verified=True
                             self.assistant._model_inference_error='';self.assistant._last_response_error=''
                             self.assistant._status_due=0
@@ -214,6 +239,9 @@ class CallConversation:
             if not cancel.is_set() and not self.closed:
                 self.voice.event('error',text='No pude responder en la llamada: '+str(error)[:200])
         finally:
+            if getattr(self,'on_origin',None) and not cancel.is_set() and metrics.get('provider')!='estado_mt5':
+                origin={'local':metrics.get('model') or 'modelo sin identificar','cloud':'proveedor en la nube'}
+                self.on_origin(origin.get(metrics.get('provider'),'respuesta directa'))
             metrics['complete_seconds']=round(time.monotonic()-started,3);self.metrics=metrics
             with self.lock:
                 self.busy=False
