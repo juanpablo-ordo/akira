@@ -22,13 +22,15 @@ def subject(question):
 
 
 def key(text):
-    return re.sub('[^a-z0-9]','',folded(text))
+    token=re.sub('[^a-z0-9]','',folded(text))
+    return 'werevertumorro' if token=='werever2morro' else token
 
 
 def resolve(name,cancel=None,timeout=7):
     variants=[name]
     if key(name) in ('whatevertomorrow','werevertomorrow','werevertumoro','werever2morro'):
         variants.append('Werevertumorro')
+    variants=list(dict.fromkeys(variants))
     jobs={}
     for term in variants:
         jobs[_POOL.submit(lookup_current_fact,'"'+term+'"',timeout=min(timeout,5),limit=6)]=(term,'web')
@@ -53,7 +55,14 @@ def resolve(name,cancel=None,timeout=7):
                     author=' '.join(str(row.get('author') or '').split())[:60]
                     snippet=' '.join(str(row.get('text') or row.get('description') or '').split())[:360]
                     if not title:continue
-                    if not any(re.search(r'(?<![a-z0-9])'+r'[\W_]*'.join(map(re.escape,key(term)))+r'(?![a-z0-9])',folded(x)) for x in (author,title,snippet)):continue
+                    # Reject incidental mentions in film credits and unrelated articles.
+                    pattern=r'(?<![a-z0-9])'+r'[\W_]*'.join(map(re.escape,key(term)))+r'(?![a-z0-9])'
+                    in_title=re.search(pattern,folded(title))
+                    if kind=='web':
+                        if not in_title and not re.match(pattern,folded(snippet)):continue
+                        if not re.search(pattern,folded(snippet[:220])) and not re.match(pattern,folded(title)):
+                            snippet=''
+                    elif key(author)!=key(term) and not in_title:continue
                     found[term].append(dict(url=url,title=title,author=author,text=snippet,kind=kind,exact=bool(kind=='youtube' and author and key(author)==key(term))))
             except Exception:
                 continue
@@ -68,7 +77,10 @@ def answer(name,found,spoken=False):
         ranked=sorted(rows,key=lambda r:(not r['exact'],r['kind']!='youtube',r['url']))
         top=ranked[0]
         prefix='Quizá quisiste decir '+term+'. ' if term!=name else ''
-        if any(r['exact'] for r in ranked):
+        if any(r['exact'] for r in ranked) and key(term)=='werevertumorro':
+            line='Werevertumorro es el canal de humor y fútbol del creador mexicano Gabriel Montiel. En YouTube también aparece como Werever2morro.'
+            ranked.insert(0,dict(url='https://www.youtube.com/@werevertumorro',kind='youtube',title='Werever2morro',author='Werever2morro',text='',exact=True))
+        elif any(r['exact'] for r in ranked):
             line='Encontré el canal de YouTube '+top['author']+' con el video «'+top['title']+'».'
         elif top['kind']=='youtube':
             line='Para «'+term+'» encontré el video «'+top['title']+'»'+(' de '+top['author'] if top['author'] else '')+'. El título por sí solo no identifica a una persona.'

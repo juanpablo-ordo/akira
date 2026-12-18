@@ -57,6 +57,19 @@ class UserCases(TestCase):
             self.assertIn('Werevertumorro',spoken)
             call.close()
 
+    def test_windows_result_does_not_identify_creator_by_film_credits(self):
+        movie=dict(title='Dedicada a mi ex',url='https://es.wikipedia.org/wiki/Dedicada_a_mi_ex',
+                   text='Dedicada a mi ex es una película de comedia. En la película aparecen personalidades de YouTube como Werevertumorro.')
+        channel=dict(title='LOS PEORES VECINOS ◀︎▶︎WEREVERTUMORRO◀︎▶︎',author='Werever2morro',url='https://www.youtube.com/watch?v=hGJbfMbJm3M')
+        song=dict(title='Chet Faker - Whatever Tomorrow (Official Music Video)',author='Chet Faker',url='https://www.youtube.com/watch?v=EWvZF-Nu9ZU')
+        with patch('identity_lookup.lookup_current_fact',return_value={'results':[movie]}),patch('identity_lookup.youtube_search',return_value=[channel,song]):
+            for spoken in (True,False):
+                answer,rows=lookup('¿Quién es Whatever Tomorrow?',None,spoken=spoken)
+                self.assertIn('Gabriel Montiel',answer)
+                self.assertIn('Chet Faker',answer)
+                self.assertNotIn('película',answer)
+                self.assertNotIn(movie['url'],[r['url'] for r in rows])
+
     def test_irrelevant_and_offline(self):
         q='quien es cualquier artista'
         with patch('identity_lookup.lookup_current_fact',return_value={'results':[dict(url='https://www.sat.gob.gt/',title='SAT',text='registro público')]}),patch('identity_lookup.youtube_search',side_effect=TimeoutError):
