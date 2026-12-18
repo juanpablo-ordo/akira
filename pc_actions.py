@@ -87,6 +87,8 @@ def desktop_reply(owner,text):
     raw = re.sub(r'^(?:(?:oye |hey )?akira[, ¿]+)?(?:por favor[, ]+)?(?:(?:me )?puedes |podrías |quiero que )?', '',raw,flags=re.I)
     raw = re.sub(r'[, ]+por favor$','',raw,flags=re.I)
     words = folded(raw)
+    words=re.sub(r'^(?:podrias |puedes |me puedes )?(?:abrirme|abrime|abreme|abrir|abre|iniciar|inicia|lanzar|lanza) (?:mi |el |la )?(?:aplicacion de |app de )?(?:whats ?app|wasap|guasap)(?: en (?:mi |la )?(?:pc|computadora))?$','abre whatsapp',words)
+    words=re.sub(r'^(abre|abrir|abreme|inicia|abrirme) mi ',r'\1 ',words)
     if words in ('modo fiesta','activa el modo fiesta','pon modo fiesta','pon el modo fiesta','pongan modo fiesta'):
         return wled(owner.cfg['assistant'].get('wled_ip',''),'fiesta')
     brightness=re.fullmatch(r'(?:pon|ajusta|baja|sube) (?:el )?brillo de (?:las )?luces (?:a|al) ([1-9][0-9]?|100) ?(?:%|por ciento)',words)
@@ -146,7 +148,12 @@ def desktop_reply(owner,text):
             key(MEDIA[words],0,2,0)
             return 'Envié el control multimedia a Windows.'
         if app[1] in LINKS:
-            os.startfile(LINKS[app[1]])
+            try:
+                os.startfile(LINKS[app[1]])
+            except OSError:
+                if app[1]!='whatsapp':raise
+                os.startfile('https://web.whatsapp.com/')
+                return 'Windows no pudo iniciar WhatsApp de escritorio. Solicité abrir WhatsApp Web en tu navegador.'
         else:
             windows = Path(os.environ['SystemRoot'])
             base = windows if app[1]=='explorador de archivos' else windows/'System32'

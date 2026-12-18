@@ -1111,7 +1111,8 @@ class ContextWorker:
             key=' '.join(str(item.get('title','')).casefold().split())
             if not key or key in seen:continue
             seen.add(key);dedup.append(item)
-        news=dedup
+        from global_sources import prioritize_bitcoin
+        news=prioritize_bitcoin(dedup)
         from market_events import event_alerts
         from economic_calendar import collect
         calendar=collect(sources,now,self.cfg['research']['enabled'])

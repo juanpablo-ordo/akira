@@ -111,7 +111,15 @@ class CallConversation:
             remembered=re.fullmatch(r'(?is)\s*(?:akira[, ]+)?recuerda\s+que\s+(.+)',text)
             forgotten=re.fullmatch(r'(?is)\s*(?:akira[, ]+)?olvida\s+que\s+(.+?)[.!?]*',text)
             operational=self.operation(text,self.snapshot()) if self.operation is not None and not cancel.is_set() else None
-            if operational:
+            from identity_lookup import lookup
+            identity=None
+            if not operational and not cancel.is_set() and (self.config().get('assistant') or {}).get('auto_research',True):
+                identity=lookup(text,cancel,self.snapshot().get('network_available',True),spoken=True)
+            if identity:
+                answer,links=identity
+                metrics['provider']='web'
+                if links and not cancel.is_set():self.voice.event('sources',rows=links)
+            elif operational:
                 answer=operational;metrics['provider']='estado_mt5'
             elif remembered:
                 self.assistant.chats.remember(remembered.group(1));answer='Lo recordaré.';metrics['provider']='saved_memory'

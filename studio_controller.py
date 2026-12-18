@@ -320,6 +320,11 @@ class StudioController:
         from decision_brain import fast_command,instant_review,simple_order_request,trade_result_text
         from mentor_context import diagnostic_reply,system_question
         if nonliteral_hint(text):return None
+        from studio_presenter import risk_question,entry_explanation
+        if risk_question(text):
+            return entry_explanation(snapshot,bool(self.cfg.get('desktop',{}).get('privacy',True)))
+        from identity_lookup import subject
+        if subject(text):return None
         if getattr(self,'voice',None) and hasattr(self,'assistant_controls'):
             answer=self.assistant_controls.reply(self,text,'call:'+str(self.voice.session_id))
             if answer is not None:return answer

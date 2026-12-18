@@ -1532,6 +1532,18 @@ class AkiraAssistant:
             if self.cancelled():self.conversation.update('CANCELLED','Respuesta detenida por ti',active=False)
 
     def _reply_turn(self,message,snapshot,use_cloud=True):
+        from studio_presenter import risk_question,entry_explanation
+        if risk_question(message) and not self.is_trade_control_message(message):
+            answer=entry_explanation(snapshot,bool(self.cfg.get('desktop',{}).get('privacy',True)))
+            self._remember_turn(message,answer)
+            return answer
+        from identity_lookup import lookup,subject
+        if subject(message) and (self.cfg.get('assistant') or {}).get('auto_research',True):
+            self._progress('BUSCANDO','Consultando el nombre en la web y en YouTube')
+            answer,rows=lookup(message,self._cancel_event,snapshot.get('network_available',True))
+            if self.cancelled():return ''
+            self._remember_turn(message,answer)
+            return answer
         # Repair language only; keep explicit trade commands on their original path.
         if not self.is_trade_control_message(message):
             from language_normalization import followup_definition

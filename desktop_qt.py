@@ -935,8 +935,15 @@ class StudioWindow(QMainWindow):
         self.budget_limit_bar.setEnabled(data['ready']);self.budget_bar.setEnabled(data['ready'])
         self.budget_limit_bar.setFormat(data['budget_format']);self.budget_bar.setFormat(data['usage_format'])
         empty=bool(view.get('connected')) and not view.get('orders') and not view.get('positions')
-        self.budget_activity.setVisible(empty);self.budget_reasons.setVisible(empty)
-        if empty:
+        blocked=bool(view.get('connected')) and any('BLOQUE' in str(r.get('state','')).upper() for r in (view.get('status') or {}).values())
+        self.budget_activity.setVisible(empty or blocked);self.budget_reasons.setVisible(empty or blocked)
+        self.budget_reasons.setToolTip('')
+        if blocked:
+            from studio_presenter import entry_explanation
+            reason=entry_explanation(view,self.private)
+            self.budget_activity.setText(reason)
+            self.budget_reasons.setToolTip(reason)
+        elif empty:
             rows=[market_activity(view,symbol) for symbol,on in self.cfg['symbols'].items() if on]
             self.budget_activity.setText('Próximas entradas\n'+'\n'.join(row['title']+': '+row['state']+(' · '+row['detail'][:220] if not self.private else '') for row in rows))
         if hasattr(self,'settings_panel'):self.settings_panel.refresh_risk_preview()

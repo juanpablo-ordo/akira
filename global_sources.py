@@ -1,5 +1,5 @@
 """Public reference data. Never supplies executable MT5 prices or risk limits."""
-import csv,io,math,time
+import csv,io,math,time,re
 from concurrent.futures import ThreadPoolExecutor,as_completed
 from datetime import datetime,timedelta,timezone
 from urllib.request import Request
@@ -9,6 +9,8 @@ from email.utils import parsedate_to_datetime
 from providers import _public_json,parse_rss,_freshness_weight,lexical_bias
 
 NEWS_FEEDS={
+ 'CoinDesk Bitcoin':'https://www.coindesk.com/arc/outboundfeeds/rss/',
+ 'Bitcoin en prensa':'https://news.google.com/rss/search?q=Bitcoin+OR+BTC+when:1d&hl=es-419&gl=GT&ceid=GT:es-419',
  'Federal Reserve':'https://www.federalreserve.gov/feeds/press_all.xml',
  'BLS':'https://www.bls.gov/feed/cpi.rss',
  'SEC':'https://www.sec.gov/news/pressreleases.rss',
@@ -114,15 +116,21 @@ def news_feed(name):
  now=time.time();seen=set();out=[]
  for row in rows:
   title=' '.join(str(row.get('title') or '').split());url=row.get('url','')
+  if name in ('CoinDesk Bitcoin','Bitcoin en prensa') and not re.search(r'(?i)\b(?:bitcoin|btc)\b',title):continue
   key=title.casefold()
   if not title or key in seen:continue
   seen.add(key)
-  try:published=parsedate_to_datetime(row.get('date','')).timestamp()
+  try:
+   stamp=parsedate_to_datetime(row.get('date',''))
+   published=(stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()
   except (ValueError,TypeError,OverflowError):
-   try:published=datetime.fromisoformat(str(row.get('date','')).replace('Z','+00:00')).timestamp()
+   try:
+    stamp=datetime.fromisoformat(str(row.get('date','')).replace('Z','+00:00'))
+    published=stamp.timestamp() if stamp.tzinfo else None
    except (ValueError,TypeError,OverflowError):published=None
   # Keep undated material as a reference; never count it as breaking news.
   if published is not None and (published>now+300 or now-published>7*86400):continue
+  if name in ('CoinDesk Bitcoin','Bitcoin en prensa') and (published is None or now-published>86400):continue
   out.append({**row,'provider':name,'fetched':now,'verified_publication':published is not None,'published_utc':published,
    'importance':'oficial' if name in ('BLS','Federal Reserve','SEC','ECB','CFTC') else 'prensa',
    'impact':'Contexto; dirección del impacto no confirmada por un titular',
@@ -137,3 +145,11 @@ def market_consensus(rows,now):
  mean=sum(values)/len(values);dispersion=sum(abs(x-mean) for x in values)/len(values)
  weight=.12*max(0,1-dispersion)
  return max(-1,min(1,mean)),weight,f'{len(values)} venues BTC; desequilibrio agregado {mean:+.3f}; divergencia {dispersion:.3f}; precios de referencia USD/USDT separados'
+
+
+def prioritize_bitcoin(rows):
+    # Reserve up to four visible slots for dated reports, without dropping other items.
+    crypto=[r for r in rows if r.get('provider') in ('CoinDesk Bitcoin','Bitcoin en prensa') and r.get('published_utc')]
+    if not crypto:return rows
+    recent=sorted(crypto,key=lambda r:r['published_utc'],reverse=True)[:4]
+    return recent+[r for r in rows if r not in recent]

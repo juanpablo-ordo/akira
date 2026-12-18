@@ -190,6 +190,9 @@ def market_activity(view,symbol):
     title='Oro' if symbol.startswith('XAU') else 'Bitcoin' if symbol.startswith('BTC') else symbol
     state=human(decision.get('state') or status.get('state') or 'Esperando datos')
     detail=human(decision.get('reason') or status.get('detail') or 'Esperando condiciones válidas para una pendiente.')
+    if 'BLOQUE' in str(status.get('state','')).upper():
+        state=human(status['state'])
+        detail=human(status.get('detail') or detail)
     if view.get('connected') is False:state='Sin conexión con MT5';detail='Esperando el terminal; no se envían nuevas órdenes.'
     elif market.get('scheduled_closed'):
         state='Mercado cerrado';detail=human(status.get('detail') or market.get('state') or 'Esperando la sesión de este instrumento.')
@@ -237,3 +240,49 @@ def report_html(report):
         for row in rows[:120]:result.append('<tr>'+''.join('<td>'+rich_text(x)+'</td>' for x in row)+'</tr>')
         result.append('</table>' if rows else '</table><p>No hay registros en este período.</p>')
     return ''.join(result)
+
+
+def entry_explanation(view,private=False,symbols=None):
+    """Explain only observed constraints, including concurrent manual positions."""
+    if not view.get('connected'):
+        return 'Sin conexión con MT5. No puedo confirmar el bloqueo actual.'
+    ledger=view.get('portfolio_risk') or {}
+    lines=[]
+    for symbol in (symbols or view.get('status') or {}):
+        status=(view.get('status') or {}).get(symbol) or {}
+        state=str(status.get('state') or '')
+        if not state:continue
+        detail=str(status.get('detail') or '')
+        if private:
+            low=detail.casefold()
+            if 'pérdida' in low and 'diari' in low:detail='Se alcanzó el límite diario.'
+            elif 'sin sl' in low:detail='Hay exposición sin protección calculable.'
+            elif 'presupuesto' in low:detail='El presupuesto no cubre el riesgo mínimo de la propuesta.'
+            else:detail='Importes y detalles ocultos. Usa el ojo de la cuenta para verlos.'
+        lines.append(symbol+' · '+human(state)+' · '+human(detail))
+    rows=ledger.get('rows') or []
+    unknown=[r for r in rows if r.get('risk_known') is False]
+    if unknown:
+        for r in unknown[:6]:
+            label={'position':'Posición','pending':'Pendiente','intent':'Solicitud'}.get(r.get('kind'),'Exposición')
+            label+=' de AKIRA' if r.get('owned') else ' manual o externa'
+            label+=' '+str(r.get('symbol',''))
+            if not private and r.get('ticket'):label+=' #'+str(r['ticket'])
+            reason='sin SL' if r.get('kind') in ('position','pending') and r.get('sl')==0 else 'riesgo sin calcular'
+            lines.append(label+' · '+reason)
+        lines.append('El motor reserva todo el límite conjunto mientras haya riesgo sin calcular. Subir el tope no libera presupuesto.')
+    elif ledger and ledger.get('available_usd')==0:
+        lines.append('No queda presupuesto conjunto disponible.')
+    if not private and not unknown:
+        for row in rows[:6]:
+            if row.get('reserved_usd') and row.get('ticket'):
+                lines.append(str(row.get('symbol',''))+' #'+str(row['ticket'])+' · reserva '+format(row['reserved_usd'],'.2f')+' '+str(ledger.get('currency') or ''))
+    if not private and ledger and ledger.get('available_usd') is not None:
+        lines.append('Disponible para nuevas entradas: '+format(ledger['available_usd'],'.2f')+' '+str(ledger.get('currency') or ''))
+    return '\n'.join(lines) or 'Esperando la evaluación de entradas de MT5.'
+
+
+def risk_question(text):
+    from conversation_core import folded
+    text=folded(text)
+    return bool(re.search(r'\b(?:bloqueo de riesgo|por que (?:akira )?no (?:metes?|operas?|abres?|entras?|colocas?)|que (?:te |me )?bloquea|por que (?:estas?|esta akira) bloquead[ao]|diagnostico de riesgo|motivo del bloqueo)\b',text))
