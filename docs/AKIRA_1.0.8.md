@@ -4,7 +4,7 @@ Esta rama parte de la revisión 086692f1c0a9 de 1.0.7. El ZIP de GitHub contiene
 
 ## Preguntas y órdenes
 
-«¿Me puedo poner en short en BTC si llega a 50 mil?» es una consulta. Se descartan como instrucciones de ejecución las preguntas, citas y condiciones reconocidas. La vía rápida exige una instrucción directa al inicio. Las órdenes explícitas mantienen el flujo previo y los controles de ejecución. La detección de lenguaje es heurística. Para explorar hipótesis usa Observación o una cuenta demo.
+«¿Me puedo poner en short en BTC si llega a 50 mil?» es una consulta. Se descartan como instrucciones de ejecución las preguntas, citas y condiciones reconocidas. La vía rápida exige una instrucción directa al inicio. Las órdenes explícitas mantienen el flujo previo y los controles de ejecución. Para escenarios de precio reconocidos, la búsqueda usa el instrumento y temas de mercado en lugar de repetir las cifras propuestas. Si se demora y caduca la vista inicial, el chat de escritorio solo puede recuperar una vista reciente de la misma cuenta conectada. La detección de lenguaje es heurística. Para explorar hipótesis usa Observación o una cuenta demo.
 
 ## Primera comprobación
 

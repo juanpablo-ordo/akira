@@ -542,6 +542,21 @@ class AkiraAssistant:
         fresh=needs_web_verification(q)
         rows=[q]
         if trading:
+            # Search the instrument, not a customer's proposed level or account details.
+            low=q.lower()
+            assets=[name for pattern,name in ((r'\b(?:bitcoin|btc\w*)\b','Bitcoin'),
+                       (r'\b(?:oro|gold|xau\w*)\b','gold XAUUSD')) if re.search(pattern,low)]
+            scenario=bool(re.search(r'\b(?:shorts?|longs?|soporte|resistencia|ruptura|'
+                r'precio|comprar|vender|venderlo|cotiza|caer|subir|rango|lateraliza\w*|'
+                r'cuenta|saldo|presupuesto|mi entrada|mi orden|apalancamiento)\b|\d{3,}|\b\d+ mil\b',low))
+            if assets and scenario:
+                topic=' '.join(assets)
+                focus=' '.join(tag for tag in ('Fed','FOMC','CPI','ETF','Nasdaq','Nvidia','MSTR','Coinbase','FOMO',
+                    'Alejo Rolls','Beecthor','Plan BTC') if re.search(r'\b'+tag.lower()+r'\b',low))
+                base=(topic+' '+focus).strip()
+                rows=[base+' precio noticias hoy',base+' technical analysis support resistance '+year,
+                      base+' futures positioning sentiment '+year,base+' liquidity volatility '+year]
+                return rows[:max(1,int(limit or 4))]
             rows += [q+' latest technical analysis liquidity support resistance '+year,
                      q+' market structure order blocks liquidity '+year,
                      q+' futures positioning derivatives sentiment '+year,
@@ -1194,6 +1209,9 @@ class AkiraAssistant:
             variants=self._research_variants(research_query,trading=trading,limit=int(cfg.get('research_query_variants',4) if deep else cfg.get('fast_research_variants',2)))
             from classic_research import headline_topic
             topic = headline_topic(research_query)
+            market_search=bool(trading and variants and variants[0].endswith(' precio noticias hoy'))
+            if not topic and market_search:
+                topic=headline_topic('noticias '+variants[0])
             jobs={}
             workers=max(2,min(8,len(variants)*(2 if want_youtube else 1) + bool(topic)))
             with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='akira_chat_research') as pool:
@@ -1234,6 +1252,14 @@ class AkiraAssistant:
             yt_rows=yt_unique[:12]
             yt_result={'query':research_query,'queries':variants[:2],'results':yt_rows}
             from web_facts import label_sources
+            if market_search:
+                # Prefer price coverage before restricting evidence to one item per publisher.
+                rows=[r for r in rows if 'wikipedia.org' not in self._source_host(r.get('url',''))]
+                rows.sort(key=lambda r: not bool(re.search(
+                    r'(?i)\b(?:price|precio|rally|breakout|support|resistance|futures|funding|'
+                    r'liquidations?|volatility|futuros|soporte|resistencia|ETF|caída|repunte)\b',
+                    str(r.get('title','')))))
+                if not rows:web_errors.append('market_sources_unavailable')
             source_rows=label_sources(rows)+yt_rows
             web_context=source_brief(source_rows)
             # Si el usuario pidió analizar YouTube explícitamente, leer además el
@@ -1256,7 +1282,8 @@ class AkiraAssistant:
             minimum=max(1,int(cfg.get('minimum_fresh_sources',2) or 2))
             if self._credible_source_count(source_rows)<minimum and not routing['repair']:
                 try:
-                    extra=self._read_public('fact:'+research_query,lambda:lookup_current_fact(research_query+' '+str(datetime.now().year),timeout=7.5,limit=max(6,minimum+2)))
+                    retry_query=self._research_variants(research_query,trading=trading,limit=1)[0]
+                    extra=self._read_public('fact:'+retry_query,lambda:lookup_current_fact(retry_query+' '+str(datetime.now().year),timeout=7.5,limit=max(6,minimum+2)))
                     seen={str(r.get('url') or '').rstrip('.,)') for r in source_rows}
                     for r in extra.get('results') or []:
                         u=str(r.get('url') or '').rstrip('.,)')
@@ -1387,7 +1414,8 @@ class AkiraAssistant:
             if trading:
                 review_rows=[{'text':s+' '+row['scenario']['summary']} for s,row in state['symbols'].items()
                              if row.get('scenario',{}).get('summary')]+source_rows
-            self.dual.enrich(self._managed_model,cfg,messages,message,review_rows,self._cancel_event,
+            review_question='Contrasta este escenario. '+message if trading and market_question(message) else message
+            self.dual.enrich(self._managed_model,cfg,messages,review_question,review_rows,self._cancel_event,
                              min(12,self._turn_budget.remaining('deep_research' if deep else 'conversation')*.25))
         timeout=self._turn_budget.remaining('deep_research' if deep else 'conversation')
         if timeout<=0:raise TimeoutError('La generación agotó su presupuesto independiente')

@@ -28,6 +28,7 @@ def call_web_lookup(text,timeout=5,limit=4,force=False):
     from web_facts import lookup_current_fact,lookup_verified_current_fact
     from assistant_akira import AkiraAssistant
     if not force and not needs_research(text):return None
+    text=AkiraAssistant._research_variants(text,trading=True,limit=1)[0] if AkiraAssistant._is_trading_question(text) else text
     if AkiraAssistant._strict_current_fact(text):
         return lookup_verified_current_fact(text,timeout=timeout,limit=limit)
     return lookup_current_fact(text,timeout=timeout,limit=limit)

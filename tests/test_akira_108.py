@@ -350,6 +350,20 @@ class Conversation(unittest.TestCase):
             finally:
                 bot._managed_model.shutdown()
 
+    def test_market_search_keeps_personal_levels_out_of_public_queries(self):
+        from assistant_akira import AkiraAssistant
+        from voice_conversation import call_web_lookup
+        message='Bitcoin está en 47 mil, si llega a 50 mil ¿me pongo en short? Cuenta 987655.'
+        variants=AkiraAssistant._research_variants(message,True,2)
+        self.assertEqual(len(set(variants)),2)
+        for q in variants:
+            self.assertIn('Bitcoin',q)
+            self.assertNotRegex(q,'47 mil|50 mil|987655')
+        with patch('web_facts.lookup_current_fact',return_value={'results':[]}) as search:
+            call_web_lookup(message,force=True)
+            self.assertEqual(search.call_args.args[0],variants[0])
+        self.assertIn('gold XAUUSD Fed',AkiraAssistant._research_variants('Precio del oro tras la Fed',True,1)[0])
+
     def test_names_are_visible_after_verification(self):
         from cyber_ui import source_presentation
         label,state,detail=source_presentation('local_ai:BTCUSDm',dict(fresh=True,verified_models=['Gemma','Qwen'],detail='Revisión conjunta'))
