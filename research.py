@@ -66,6 +66,8 @@ def review_input(snapshot,sources,now=None,stale_seconds=600,max_chars=18000,sce
             'scenarios':[{k:_review_value(p[k],string_limit=160) for k in scenario_keys if k in p}
                 for p in (row.get('scenario_book') or [])[:scenario_limit] if isinstance(p,dict)],
             'runner':{k:_review_value((row.get('runner') or {}).get(k),string_limit=160) for k in ('state','detail')}}
+        if row.get('scenario_note'):
+            market[symbol]['M15_context']=str(row['scenario_note'])[:240]
     evidence={};unavailable=[];reduced=[]
     if any(k.startswith('calendar:') for k in sources):
         from economic_calendar import collect,agenda
@@ -75,7 +77,7 @@ def review_input(snapshot,sources,now=None,stale_seconds=600,max_chars=18000,sce
         evidence['economic_calendar']={'available':bool(upcoming),'data':upcoming,
             'unavailable':[s for s,r in calendar['sources'].items() if r['state']!='actualizado']}
     for name,row in sources.items():
-        if name.startswith('calendar:'):continue
+        if name.startswith(('calendar:','daily:')):continue
         if name.split(':')[0] in ('local_ai','cloud','strategy_reference') or not isinstance(row,dict):continue
         stamp=float(row.get('updated') or 0);age=max(0,now-stamp) if stamp else None
         fresh=stamp and -5<=now-stamp<(86400 if name=='macro:FRED' else stale_seconds)
@@ -722,6 +724,23 @@ class ContextWorker:
             model_name=AssistantStartup(self.root,self.cfg).preferred_model(available,endpoint) or choose_text_model(available,
                 str(acfg.get('local_model') or self.cfg['research'].get('local_ai_model') or 'qwen3:8b'),
                 str(acfg.get('local_model_lite') or 'qwen3:4b'),prefer_fast=True)
+            if acfg.get('local_runtime_enabled') and acfg.get('dual_assistant',True):
+                from akira_model_runtime import shared_runtime
+                primary=shared_runtime(acfg,self.root)
+                reviewer=getattr(primary,'market_reviewer',None)
+                cancel=getattr(self._inference,'cancel',None) or self.stop
+                if reviewer and not cancel.is_set():
+                    question='Contrasta la estructura M15 y H1 con las fuentes. Señala incertidumbre, sin sugerir órdenes.'
+                    review=[{'role':'user','content':prompt+payload}]
+                    observed=[{'text':symbol+' '+snapshot['symbols'][symbol].get('scenario_note','')} for symbol in symbols]
+                    observed.extend([{'text':payload[:280]},{'text':payload[-280:]}])
+                    reviewer.enrich(primary,acfg,review,question,observed,cancel,7)
+                    meta['model_team']=reviewer.origin(model_name)
+                    if review[-1]['content']!=prompt+payload:
+                        prompt=review[-1]['content'].removesuffix(payload)
+                    if cancel.is_set():
+                        from local_inference import BackgroundDeferred
+                        raise BackgroundDeferred('Revisión cedida a la conversación')
             text=ollama_chat([{'role':'system','content':('Eres AKIRA. Revisa el resumen técnico; no afirmes haber leído los valores omitidos.' if meta.get('input_scope')=='COMPACT_INDICATORS_COMPLETE_TIMEFRAMES' else 'Eres AKIRA. Revisa indicadores completos; conserva incertidumbre y nunca inventes niveles.')},
                 {'role':'user','content':prompt+payload}],model=model_name,endpoint=endpoint,timeout=(90 if (self.cfg.get('desktop') or {}).get('performance_profile')=='Ahorro de energía' else 60) if acfg.get('local_runtime_enabled') else 30,
                 options={'num_predict':140 if compact else 350 if (self.cfg.get('assistant') or {}).get('local_runtime_enabled') else 700,'num_ctx':8192,'temperature':0.10},think=False,response_format=schema,
@@ -763,7 +782,7 @@ class ContextWorker:
         # CoinGlass is retired for all new research tasks. Older rows remain
         # in the audit history but cannot influence a fresh decision.
         if name.startswith('coinglass'):return False
-        flags={'news':'investing','youtube':'youtube','macro':'global_news','global_news':'global_news','venue':'global_markets','coinglass':'coinglass','derivatives':'coinglass_public_fallback','technical':'technical_search'}
+        flags={'daily':'global_markets','news':'investing','youtube':'youtube','macro':'global_news','global_news':'global_news','venue':'global_markets','coinglass':'coinglass','derivatives':'coinglass_public_fallback','technical':'technical_search'}
         return bool(r.get(flags.get(name.split(':')[0],''),True))
 
     def _local_review_interval(self):
@@ -819,6 +838,9 @@ class ContextWorker:
                     jobs['local_ai:'+symbol]=(interval,lambda s=symbol,v=row:self._summary({**snapshot,'symbols':{s:v}},sources))
             else:jobs['local_ai']=(interval,lambda:self._summary(snapshot,sources))
         if r.get('cloud',False) and self.cfg.get('assistant',{}).get('cloud',False) and self.cfg.get('assistant',{}).get('cloud_optional',True) and snapshot.get('symbols'):jobs['cloud']=(r.get('cloud_refresh_seconds',180),lambda:self._summary(snapshot,sources,True))
+        from market_context import schedule
+        from providers import _public_json
+        jobs.update(schedule(self.cfg,self.clock,_public_json))
         return jobs
 
     def _preopen_summary(self,snapshot,symbol,row,sources):
@@ -983,6 +1005,7 @@ class ContextWorker:
             row=sources.get(name,{})
             if row.get('error'):return 0.0
             age=max(0.0,now-float(row.get('updated',0) or 0))
+            if name.startswith('daily:'):return float(bool(row.get('updated') and 0<=now-row['updated']<7200))
             if name.startswith('calendar:'):return float(bool(row.get('updated') and age<(43200 if name=='calendar:CensusNext' else 7200)))
             if name=='macro:FRED':return 1.0 if row.get('updated') and age<86400 else 0.0
             if name.startswith('preopen_ai:'):return 1.0 if row.get('updated') and age<1800 else 0.0
@@ -1045,6 +1068,9 @@ class ContextWorker:
                             'enabled':self.source_enabled(name),'fresh':freshness(name)>0 and name not in component_errors,'inflight':name in inflight and self.source_enabled(name),'error':component_errors.get(name) or r.get('error',''),
                             'last_attempt':r.get('last_attempt',0),'retry_after_seconds':round(max(0,self.due.get(name,0)-now),1),
                             'updated':r.get('updated',0),'content_digest':r.get('content_digest'),'detail':str((r.get('data') or {}).get('detail',''))[:300] if isinstance(r.get('data'),dict) else ''}
+            if name.startswith('local_ai:') and isinstance(data,dict):
+                model_meta=data.get('_meta') or {}
+                statuses[name]['detail']=model_meta.get('model_team') or model_meta.get('model','')
             statuses[name]['automatic_pause']=bool(r.get('automatic_pause'))
             statuses[name]['waiting_for_worker']=bool(r.get('waiting_for_worker'))
             statuses[name]['circuit_open']=bool(r.get('circuit_open'))
@@ -1127,7 +1153,14 @@ class ContextWorker:
         source_updates=[float(r.get('updated',0) or 0) for name,r in sources.items() if self.source_enabled(name) and isinstance(r,dict) and r.get('updated')]
         context_updated=max(source_updates) if source_updates else 0.0
         updated_iso=datetime.fromtimestamp(context_updated,timezone.utc).isoformat() if context_updated else ''
-        return {**evolution,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
+        from market_context import context
+        daily={}
+        if self.source_enabled('daily'):
+            for s in fusion:
+                try:daily[s]=context(s,sources,now)
+                except (TypeError,ValueError,KeyError,AttributeError,OverflowError,OSError):
+                    daily[s]={'detail':'Se descartaron datos diarios inválidos.'}
+        return {**evolution,'daily_context':daily,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
                 'videos':videos,'video_analysis':videos,
                 'coinglass':coinglass,'derivatives':derivatives,'liquidation_levels':liquidation_levels,'news':news[:24],'events':events,'weekly_events':weekly_events,'economic_calendar':calendar,
                 'preopen_reviews':{name.partition(':')[2]:row.get('data') for name,row in sources.items() if name.startswith('preopen_ai:') and freshness(name)>0},

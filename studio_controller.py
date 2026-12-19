@@ -42,6 +42,7 @@ class StudioController:
         self.reporter=Reporter(self.folder/'logs',callback=lambda row:self.emit('log',row),console=False)
         self.assistant=AkiraAssistant(self.cfg,self.folder,trade_callback=self.bridge.request,
             progress_callback=lambda row:self.emit('chat_progress',row),auto_prepare=False)
+        self.assistant.media_permission=self.media_permission
         self._runtime_cfg=copy.deepcopy(self.cfg)
         self.actor=None;self._services_started=False
 
@@ -207,6 +208,19 @@ class StudioController:
             self.emit('notice',{'title':title,'body':safe_text(body),'severity':severity})
 
     def operation_notices(self,view):
+        if time.monotonic()>=getattr(self,'_next_media_notice',0):
+            from media_review import video_url
+            for video in (view.get('research') or {}).get('videos',[]):
+                if not isinstance(video,dict) or video.get('status') not in ('metadata_only','captions_unavailable'):
+                    continue
+                try:url=video_url(video.get('url'))
+                except ValueError:continue
+                title='Vídeo sin subtítulos'
+                body='Puedo revisar muestras con tu permiso. Ve a Fuentes y elige Revisar vídeo en chat.'
+                if self.notices.add_once(title,body,'video:'+url,severity='info'):
+                    self.emit('notice',dict(title=title,body=body,severity='info'))
+                    self._next_media_notice=time.monotonic()+3600
+                    break
         for row in view.get('position_closures') or []:
             key=row.get('id')
             if row.get('state')!='CONFIRMADO MT5' or not key or key in self._closure_seen:continue
@@ -293,6 +307,13 @@ class StudioController:
             finally:self.chat_busy=False
         self._chat_thread=threading.Thread(target=run,name='AkiraInteractiveChat',daemon=True)
         self._chat_thread.start();return True
+
+    def media_permission(self,request):
+        if self.closed or request.cancel.is_set():
+            return 'deny'
+        self.notify('Permiso para revisar un vídeo','Revisa el enlace y elige una acción en AKIRA.')
+        self.emit('media_permission',request)
+        return request.wait()
 
     def cancel_chat(self):
         self.assistant.cancel_current_reply()

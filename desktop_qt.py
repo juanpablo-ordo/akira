@@ -459,6 +459,7 @@ class StudioWindow(QMainWindow):
     def build_sources(self):
         _,layout=self.page();self.sources_split,(left,right)=self.split(layout,(3,2));card=self.card('FUENTES EN TIEMPO REAL','sources')
         card.body.addWidget(self.btn('CALENDARIO ECONÓMICO',self.show_calendar,glyph='analysis'))
+        card.body.addWidget(self.btn('REVISAR VÍDEO EN CHAT',self.review_discovered_video,glyph='chat'))
         self.source_search=QLineEdit();self.source_search.setPlaceholderText(self.text('Buscar fuente, tipo o descripción…'));self.source_search.textChanged.connect(self.render_sources);card.body.addWidget(self.source_search)
         self.source_table=self.table(['Estado','Fuente','Último intento','Último éxito','Antigüedad','Próxima consulta','APORTE O MOTIVO']);self.source_table.itemSelectionChanged.connect(self.source_selected);card.body.addWidget(self.source_table,1)
         card.body.addWidget(self.btn('ACTUALIZAR AHORA',lambda:self.controller.request({'action':'refresh_sources'}),glyph='refresh'));left.addWidget(card,1)
@@ -699,6 +700,48 @@ class StudioWindow(QMainWindow):
                 if state.get('phase')=='ERROR':self.director.publish('alert','respuesta interrumpida')
                 elif activity['expression']=='waiting':self.director.publish('waiting','estado del motor')
 
+    def media_permission(self,request):
+        if not request.active():
+            return
+        box=QMessageBox(self)
+        box.setWindowTitle('AKIRA · Permiso por una sola vez')
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText('¿Qué me autorizas a hacer con este vídeo?\n'+request.url)
+        box.setInformativeText('Analizar descarga una copia temporal de hasta 120 MB. Usaré Whisper para muestras de audio y, si está disponible, Ollama local para seis imágenes. Puede descargarse el modelo de voz. El resumen queda en el chat. Abrir solo muestra el enlace en tu navegador. No leeré tu pantalla ni tus otras pestañas.')
+        inspect=box.addButton('Analizar localmente',QMessageBox.ButtonRole.AcceptRole)
+        browser=box.addButton('Solo abrir enlace',QMessageBox.ButtonRole.ActionRole)
+        deny=box.addButton('Denegar',QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(deny)
+        box.setEscapeButton(deny)
+        timer=QTimer(box)
+        timer.timeout.connect(lambda:None if request.active() else box.reject())
+        timer.start(250)
+        def finished(_):
+            timer.stop()
+            choice=box.clickedButton()
+            action='inspect' if choice is inspect else 'open' if choice is browser else 'deny'
+            if request.decide(action) and action=='open':
+                if not QDesktopServices.openUrl(QUrl(request.url)):
+                    self.controller.notify('Navegador','El sistema no pudo abrir el enlace.','warning')
+            box.deleteLater()
+        box.finished.connect(finished)
+        box.open()
+
+    def review_discovered_video(self):
+        from media_review import video_url
+        videos={}
+        for row in (self.controller.view.get('research') or {}).get('videos',[]):
+            try:url=video_url(row.get('url'))
+            except (ValueError,AttributeError):continue
+            videos[str(len(videos)+1)+' · '+str(row.get('title') or url)[:95]]=url
+        if not videos:
+            self.information('Vídeos','Todavía no hay vídeos disponibles. También puedes pegar un enlace en el chat y pedir que lo analice.')
+            return
+        selected,ok=QInputDialog.getItem(self,'AKIRA','Elige un vídeo para revisar en el chat',list(videos),0,False)
+        if ok:
+            self.navigate(5)
+            self.chat_entry.setText('Analiza el audio y los fotogramas de este vídeo '+videos[selected])
+
     def handle_event(self,event):
         kind,data=event['kind'],event['data']
         if kind=='snapshot':
@@ -804,6 +847,7 @@ class StudioWindow(QMainWindow):
             if cmd.get('action')=='verify_pending' and 'require' in cmd and not data.get('ok'):self._review_overrides.pop(cmd.get('id'),None);self.pending_selected()
             details='\n'.join(str(r.get('symbol',''))+': '+str(r.get('detail','')) for r in data.get('results') or [])
             self.controller.notify('Resultado de solicitud',str(data.get('detail') or data.get('error') or data.get('note') or details or ('Solicitud procesada' if data.get('ok') else data)), 'info' if data.get('ok') else 'warning')
+        elif kind=='media_permission':self.media_permission(data)
         elif kind=='notice':
             self.render_notices();prefs=self.cfg['desktop']
             if prefs.get('notifications',True):
@@ -1170,6 +1214,8 @@ class StudioWindow(QMainWindow):
                       .replace('PREOPEN_AI','preparación de apertura')
                       .replace('_',' '))
             regime_text='\nContexto de mercado: '+str(regime.get('regime') or 'Sin datos').replace('_',' ').lower()+(('\nEscenarios vigilados: '+candidates) if candidates else '')+'\nEstos escenarios no garantizan beneficios.'
+            summary=(((v.get('symbols') or {}).get(symbol) or {}).get('scenario') or {}).get('summary')
+            if summary:regime_text+='\n'+summary
             sections.append(symbol+' · Motivo de la decisión\n'+readable[:1500]+regime_text+('\n\n'+preopen_text(plan) if plan else ''))
         for event in v.get('event_reviews',[])[-5:]:
             decisions='; '.join(s+': '+str(r.get('detail') or r.get('state') or '') for s,r in event.get('symbols_reviewed',{}).items())

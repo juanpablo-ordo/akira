@@ -65,7 +65,7 @@ Name: "{autodesktop}\AKIRA"; Filename: "{app}\AKIRA.exe"; Parameters: "{code:Get
 
 [Tasks]
 #if Copy(AppVersion, 1, 4) == "1.0."
-Name: "qwen"; Description: "Descargar Qwen 1.5B para combinarlo con Gemma en chat y llamada (1.12 GB, opcional)"; GroupDescription: "Modelos de IA"; Flags: unchecked
+Name: "qwen"; Description: "Descargar Qwen 1.5B para combinarlo con Gemma en chat, llamadas y revisión de mercado (1.12 GB, opcional)"; GroupDescription: "Modelos de IA"; Check: not WizardSilent
 #endif
 Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; GroupDescription: "Accesos directos"; Flags: checkedonce
 

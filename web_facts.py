@@ -80,6 +80,29 @@ _REPUTABLE_HOSTS = {
 _ROCKSTAR = re.compile(r'\b(?:rockstar|gta(?:\s+vi)?|grand theft auto|red dead redemption)\b', re.I)
 
 
+def community(url):
+    host=_host(url)
+    return any(host==name or host.endswith('.'+name) for name in ('reddit.com','gtaforums.com','resetera.com','steamcommunity.com'))
+
+
+def label_sources(rows):
+    # Surface a dissenting view early enough to fit a small context window.
+    regular,forums,seen=[],[],set()
+    for row in rows:
+        url=str(row.get('url') or '')
+        host=_host(url)
+        key=(host if host else url)
+        if key in seen:
+            continue
+        seen.add(key)
+        if community(url):
+            forums.append(dict(row,source_class='foro · opinión sin verificar'))
+        else:
+            regular.append(row)
+    regular.sort(key=lambda r:0 if _is_official(str(r.get('url',''))) else 1)
+    return regular[:2]+forums[:1]+regular[2:]+forums[1:]
+
+
 def _matches_requested_publisher(query, row):
     if not _ROCKSTAR.search(folded(query)):
         return True
@@ -92,6 +115,8 @@ def _matches_requested_publisher(query, row):
         if requested=='6':pattern+=r'|/vi(?:[/?#]|$)'
         if not re.search(pattern,body):
             return False
+    if community(row.get('url','')) and version:
+        return True
     if _host(row.get('url','')) in {'rockstargames.com','take2games.com'}:
         return True
     if _classify(row)=='encyclopedia' and not needs_web_verification(query):
@@ -338,6 +363,7 @@ def _rockstar_release(query,timeout):
 def _classify(row):
     url=str(row.get('url') or '')
     host=_host(url)
+    if community(url):return 'foro · opinión sin verificar'
     if _is_official(url):return 'official'
     if _is_wikipedia(url):return 'encyclopedia'
     if any(host==h or host.endswith('.'+h) for h in _REPUTABLE_HOSTS):return 'reputable'
@@ -364,6 +390,7 @@ def _dedupe_diverse(query,rows,limit=8,strict=False):
         url=str(r.get('url') or '').strip(); title=str(r.get('title') or '').strip()
         if not url or not title or (r.get('engine')!='official-direct' and not _article_link(url)):continue
         if r.get('engine')=='google-news-rss' or not _matches_requested_publisher(query,r):continue
+        if strict and community(url):continue
         key=url.split('#',1)[0].rstrip('/')
         if key in seen:continue
         seen.add(key)
@@ -397,7 +424,12 @@ def public_subject(query):
 
 def lookup_current_fact(query: str, timeout: float = 7.0, limit: int = 6):
     """Multi-index public search. Fresh questions never fall back to stale Wikipedia alone."""
-    query=public_subject(understood(query));queries=_expanded_queries(query)
+    from conversation_core import opinion_prompt
+    opinions=bool(opinion_prompt(query) or re.search(r'\b(?:foros?|reddit|reseñas?)\b',query,re.I))
+    query=public_subject(re.sub(r'(?i)^[¿¡ ]*(?:mira[, ]+)?(?:akira[, ]+)?[¿ ]*','',understood(query)))
+    queries=_expanded_queries(query)
+    if opinions:
+        queries=[query,query+' site:reddit.com discussion',query+' review crítica',*queries[1:3]]
     jobs=[('rockstar-release',_rockstar_release,query)] if _ROCKSTAR.search(folded(query)) else []
     for q in queries:
         jobs.extend((('duckhtml',_duck_html,q),('bing',_bing_rss,q)))
@@ -413,7 +445,8 @@ def lookup_current_fact(query: str, timeout: float = 7.0, limit: int = 6):
             try: rows.extend(_wiki(query,lang,timeout))
             except Exception as exc: errors.append(f'wikipedia-{lang}:{type(exc).__name__}')
             if len(rows)>=limit*3:break
-    clean=_dedupe_diverse(query,rows,limit,strict=False)
+    clean=_dedupe_diverse(query,rows,limit*3 if opinions else limit,strict=False)
+    if opinions:clean=label_sources(clean)[:limit]
     return {"query":query,"results":clean,"errors":errors,"source_count":len(clean),"fresh_required":needs_web_verification(query)}
 
 

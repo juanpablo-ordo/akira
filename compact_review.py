@@ -21,6 +21,8 @@ def build(snapshot,sources,now,stale=600):
             frames[tf]=[finite(row.get(k)) for k in FIELDS]
             omitted+=sum(k not in FIELDS for k in row);count+=1
         symbols[symbol]={'bid':finite(info.get('bid')),'ask':finite(info.get('ask')),'frames':frames}
+        if info.get('scenario_note'):
+            symbols[symbol]['M15_context']=str(info['scenario_note'])[:190]
     if not symbols:raise ValueError('No hay activos abiertos para revisar')
     evidence={};omitted_sources=[]
     for name,row in sources.items():

@@ -933,6 +933,19 @@ class Engine:
         return {'operation':'pending_decision','pending_decision_scope':scope,
                 'pending_decisions':{**trace,'h1_last_bar':bar}}
 
+    def scenario_report(self,symbol):
+        from market_scenarios import scenario
+        setup=scenario(symbol,self.planner.caches[symbol].frames,self.g.clock())
+        if not symbol.startswith(('BTC','XAU')):
+            return {}
+        ctx=self.planner.research_context
+        external=ctx.get('daily_context',{}).get(symbol,{})
+        stats=ctx.get('scenario_learning',{}).get(symbol,{})
+        if (stats.get('state'),stats.get('direction'))!=(setup['state'],setup.get('direction')):
+            stats={}
+        return {**setup,'external':external,'learning':stats,
+                'summary':' '.join(x for x in (setup['detail'],external.get('detail'),stats.get('detail')) if x)}
+
     def research_snapshot(self):
         out={}
         snap=self.g.snapshot()
@@ -945,6 +958,13 @@ class Engine:
             out[s]={'bid':q.bid if q else None,'ask':q.ask if q else None,'spread':q.spread if q else None,'quote_time':q.time if q else None,
                     'frames':frames,'broker_book':self.planner.broker_book.get(s,{}),'pending_book':book,'scenario_book':book,
                     'bars':{tf:[b.to_dict() for b in c.frames[tf].bars[-320 if tf in ('M5','M15') else 180:]] for tf in ('M5','M15','H1','H4','D1') if tf in c.frames}}
+            setup=self.scenario_report(s)
+            if setup:
+                out[s]['scenario']=setup
+                ext=setup['external']
+                out[s]['scenario_note']=(setup['detail'][:115]+
+                    (' Ánimo BTC Alternative.me '+str(ext['greed'])+'/100.' if 'greed' in ext else '')+
+                    (' Presión de acciones '+str(ext['pressure']) if ext.get('pressure') else ''))
             baseline=getattr(self.planner,'pending_adaptation_baseline',{}).get(s,[])
             out[s]['adaptation_candidates']=[p.to_dict() for p in baseline]
             if q:
@@ -1503,6 +1523,7 @@ class Engine:
                     (self.planner.research_context.get('coinglass') or {}).get(s))
             from adaptive_route import PREFERENCES
             regime=self.planner.v203_regime(s)
+            symbols[s]['scenario']=self.scenario_report(s)
             symbols[s]['adaptive_regime']={**regime,
                 'candidates':list(PREFERENCES.get(regime.get('regime'),())),
                 'validation':'REAL_SELECTOR_BOUNDED_PRIORITY_AND_EXISTING_HOLDOUT',
@@ -1605,6 +1626,14 @@ class Engine:
         evidence=evaluate(plan,self.planner.caches[plan.symbol].frames,
             owned_outcomes(self.g) if live else self._confirmed_outcomes,self.g.clock(),
             strict=self.cfg['execution'].get('require_primary_structural_engine',True),config=self.cfg)
+        setup=self.scenario_report(plan.symbol)
+        if setup:
+            from market_scenarios import defer_reason
+            reason=defer_reason(plan,setup,setup['external'])
+            evidence['scenario']=setup
+            evidence['checks'].append(dict(name='Estructura M15 y contexto diario',passed=not reason,reason=reason or setup['summary']))
+            if reason and evidence['allowed'] and self.cfg['execution'].get('require_primary_structural_engine',True):
+                evidence.update(allowed=False,reason=reason)
         safety=self.entry_safety(live=live)
         if not safety['allowed']:
             evidence.update(allowed=False,reason=safety['reason'])

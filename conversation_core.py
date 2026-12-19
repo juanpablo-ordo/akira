@@ -28,12 +28,22 @@ def folded(text):
     return ''.join(c for c in value if not unicodedata.combining(c))
 
 
+def opinion_prompt(message):
+    if not re.search(r'\b(?:que opinas|que te parece|tu opinion|como ves|resena)\b',folded(message)):
+        return ''
+    return ('Da tu valoración primero, como en una charla entre amigos. Explica un detalle concreto que te convence '
+            'y otro que te genera dudas, si hay evidencia. Puedes discrepar. Distingue hechos de opiniones de foros '
+            'y de tu interpretación. No finjas que jugaste o viste algo. Si faltan fuentes, admítelo. Sé breve.')
+
+
 def needs_research(message):
     """Stable knowledge and conversation do not become news searches by default."""
     from web_facts import needs_web_verification
     from conversation_intent import is_personal_conversation
     text=folded(message)
     if is_personal_conversation(message):return False
+    if opinion_prompt(message) and re.search(r'\b(?:gta|juegos?|videojuegos?|series?|peliculas?|bitcoin|btc|xau|oro|foros?)\b',text):
+        return True
     if re.search(r'\b(?:aprende (?:sobre|de internet)|consulta (?:la web|internet)|contrasta (?:con |las )?fuentes|verifica en internet)\b',text):return True
     explicit=bool(re.search(r'https?://|\b(?:busca|buscar|investiga|investigar|fuentes?|noticias?|'
         r'actualizad\w*|reciente\w*|ultima\w*|ultimo\w*|documentacion|youtube|video|'

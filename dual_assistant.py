@@ -11,7 +11,7 @@ from conversation_core import folded
 
 QWEN_NAME=Path(QWEN_PATH).name
 REVIEW_ENDPOINT='http://127.0.0.1:18989/v1/chat/completions'
-COMPLEX=re.compile(r'\b(compara\w*|contrasta\w*|investiga\w*|analiza\w*|razona\w*|verifica\w*|explica\w* paso a paso|a fondo|ambos modelos|segunda opinion|ventajas y desventajas|programa\w*)\b')
+COMPLEX=re.compile(r'\b(opinas?|te parece|valoracion|resena|compara\w*|contrasta\w*|investiga\w*|analiza\w*|razona\w*|verifica\w*|explica\w* paso a paso|a fondo|ambos modelos|segunda opinion|ventajas y desventajas|programa\w*)\b')
 
 
 class DualAssistant:
@@ -90,6 +90,7 @@ class DualAssistant:
         self.turn.reviewer=''
         self.turn.reason=''
         if not settings.get('dual_assistant',True) or not primary.enabled() or cancel.is_set():
+            self.turn.reason='revisión dual desactivada o motor externo'
             return
         if isinstance(getattr(primary,'profile',None),dict) and 0 < primary.profile.get('detected_ram_gb',0) <= 9:
             self.turn.reason='memoria limitada'
@@ -97,6 +98,7 @@ class DualAssistant:
         if not (len(rows)>1 or COMPLEX.search(folded(text)) or len(text)>240):
             return
         if seconds<1:
+            self.turn.reason='sin tiempo para segunda opinión'
             return
         try:
             draft=self.review(primary,settings,text,rows,cancel,seconds,spoken)

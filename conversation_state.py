@@ -161,6 +161,7 @@ def source_brief(rows,limit=8):
         if not url or url in seen:continue
         seen.add(url)
         selected.append({k:str(row.get(k) or '')[:n] for k,n in
-            (('title',200),('url',700),('text',3500),('description',500),('read_status',80),('source_class',80))})
+            (('source_class',60),('read_status',45),('published',40),('title',140),('url',360),
+             ('text',520 if len(rows)>1 else 3500),('description',160))})
         if len(selected)>=limit:break
     return json.dumps(selected,ensure_ascii=False)

@@ -277,6 +277,15 @@ class EvolutionWorker:
     def cycle(self):
         with self.lock:cfg=copy.deepcopy(self.cfg);snap=copy.deepcopy(self.snapshot);videos=copy.deepcopy(self.videos);state=copy.deepcopy(self.state)
         kc=cfg.get('knowledge',{})
+        if cfg.get('learning',{}).get('daily_outcome_learning',True):
+            try:
+                from scenario_learning import update
+                state['scenario_learning']=update(self.root,snap)
+                state['errors'].pop('scenario_learning',None)
+            except Exception as error:
+                state['errors']['scenario_learning']=type(error).__name__
+        else:
+            state['scenario_learning']={}
         if cfg.get('learning',{}).get('daily_outcome_learning',True) and 'confirmed_learning_outcomes' in snap:
             from strategy_choice import selected
             state['daily_learning']=self.learner.run_by_family(snap['confirmed_learning_outcomes'],
