@@ -315,6 +315,41 @@ class Conversation(unittest.TestCase):
             finally:
                 bot._managed_model.shutdown()
 
+    def test_slow_search_can_refresh_only_the_same_account_without_trading(self):
+        import time
+        from assistant_akira import AkiraAssistant
+        bot=object.__new__(AkiraAssistant)
+        bot.trade_callback=Mock()
+        old=dict(account=dict(login=105,server='Test'),connected=True,as_of_utc=time.time()-25,
+                 conversation_memory={'saved':['tema']})
+        live={**old,'as_of_utc':time.time(),'conversation_memory':{}}
+        bot.snapshot_reader=lambda:live
+        current=bot._refresh_after_search(old)
+        self.assertEqual(current['as_of_utc'],live['as_of_utc'])
+        self.assertEqual(current['conversation_memory'],old['conversation_memory'])
+        for change in [dict(account=dict(login=106,server='Test')),dict(connected=False),
+                       dict(account=dict(login=105,server='Demo')),dict(as_of_utc=time.time()+60),dict(as_of_utc=old['as_of_utc'])]:
+            bot.snapshot_reader=lambda:{**live,**change}
+            self.assertIs(bot._refresh_after_search(old),old)
+        bot.trade_callback.assert_not_called()
+
+    def test_failed_web_lookup_is_visible_in_chat(self):
+        from assistant_akira import AkiraAssistant
+        from contextlib import nullcontext
+        with tempfile.TemporaryDirectory() as root:
+            bot=AkiraAssistant(load_config(DEFAULT),Path(root))
+            bot.cfg['assistant'].update(auto_youtube_research=False,self_review=False)
+            try:
+                with patch.object(bot._managed_model,'session',return_value=nullcontext()),patch(
+                        'assistant_akira.ollama_status',return_value=dict(ok=True,models=['gemma4'])),patch.object(
+                        bot,'_source_tool',side_effect=TimeoutError()),patch.object(bot.dual,'review',return_value=''),patch(
+                        'assistant_akira.ollama_agent',return_value='Tengo dudas.') as generate:
+                    answer=bot.reply('Mira Akira, ¿qué opinas de GTA 6?',{},use_cloud=False)
+                self.assertIn('No pude verificar fuentes',answer)
+                self.assertIn('Falló la consulta pública',str(generate.call_args.args[0]))
+            finally:
+                bot._managed_model.shutdown()
+
     def test_names_are_visible_after_verification(self):
         from cyber_ui import source_presentation
         label,state,detail=source_presentation('local_ai:BTCUSDm',dict(fresh=True,verified_models=['Gemma','Qwen'],detail='Revisión conjunta'))

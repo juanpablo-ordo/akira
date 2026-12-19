@@ -417,6 +417,20 @@ class AkiraAssistant:
                 'research_state':research.get('research_state','')},
             'paused':snapshot.get('paused',False),'mode':snapshot.get('mode','')}
 
+    def _refresh_after_search(self,snapshot):
+        """Read the current desktop view. Never ask the trading gateway to run a command."""
+        from mt5_connection import account_identity
+        reader=getattr(self,'snapshot_reader',None)
+        identity=account_identity(snapshot.get('account') or {})
+        if not reader or not all(identity) or not snapshot.get('connected'):
+            return snapshot
+        latest=reader() or {}
+        if not latest.get('connected') or account_identity(latest.get('account') or {})!=identity:
+            return snapshot
+        if not 0<=time.time()-float(latest.get('as_of_utc') or 0)<=10:
+            return snapshot
+        return {**latest,'conversation_memory':snapshot.get('conversation_memory',{})}
+
     def _create_local_file(self,args):
         filename=Path(str(args.get('filename') or 'reporte_akira.md').strip()).name
         filename=re.sub(r'[^A-Za-z0-9._() -]','_',filename)[:120]
@@ -1270,6 +1284,8 @@ class AkiraAssistant:
              "Si el usuario escribe solo el nombre de una empresa, serie, persona, producto o tema, interprétalo usando el contexto de la conversación y busca información antes de improvisar. Para 'último', 'actual', 'hoy', lanzamientos y noticias, una respuesta sin evidencia reciente es inválida. "
              "No afirmes que no puedes navegar si las herramientas públicas están disponibles. No inventes datos si una herramienta falla. OpenAI NO es necesario para funcionar. Nunca le digas al usuario que necesita créditos para conversar, buscar, leer o resumir. "
              "No finjas conciencia real ni sentimientos reales: el comportamiento tipo Jarvis significa iniciativa, memoria, herramientas, verificación y buena conversación, no conciencia. En trading, las herramientas conversacionales nunca saltan Engine/Gateway ni cambian lotaje/riesgo por sí solas.")
+        if trading and snapshot.get('as_of_utc') and time.time()-float(snapshot['as_of_utc'])>10:
+            snapshot=self._refresh_after_search(snapshot)
         state=self.compact(snapshot) if trading else {'conversation_memory':snapshot.get('conversation_memory',{})}
         if trading and state.get('as_of_utc') and time.time()-float(state['as_of_utc'])>10:
             return '🐾 El último estado MT5 tiene más de 10 segundos. No puedo afirmar que estos precios u órdenes sigan vigentes; revisa la conexión y vuelve a preguntar.'
@@ -1325,6 +1341,9 @@ class AkiraAssistant:
         from conversation_core import opinion_prompt
         if opinion_prompt(message):
             sys=opinion_prompt(message)+' '+sys.replace('En consultas informativas desarrolla de 180 a 300 palabras cuando las fuentes lo permitan.','')
+        no_evidence=bool(not urls and not source_rows and web_errors)
+        if no_evidence:
+            sys='Falló la consulta pública. No atribuyas opiniones ni hechos a fuentes externas. '+sys
         if trading and market_question(message):
             sys=('Pregunta informativa. No ejecutes acciones ni digas que se envió una orden. Trata precios propuestos '
                  'como hipótesis. Distingue rango, ruptura y rechazo con escenarios_M15. Un nivel redondo no confirma un giro. '+sys)
@@ -1405,6 +1424,8 @@ class AkiraAssistant:
         text=enforce_release_constraint(text,grounding)
         if tool_result.get('untrusted_source') and 'audio_samples' in tool_result:
             text+=f"\n\nAlcance · {tool_result['audio_samples']} fragmentos de audio y {tool_result['frames_analyzed']} imágenes analizadas. "+str(tool_result.get('note',''))
+        if no_evidence:
+            text='No pude verificar fuentes en línea para esta respuesta.\n\n'+text
         if source_rows and not urls and web_errors:
             text+='\n\nConsulta parcial. Algunas fuentes no respondieron.'
         if source_rows:

@@ -43,6 +43,7 @@ class StudioController:
         self.assistant=AkiraAssistant(self.cfg,self.folder,trade_callback=self.bridge.request,
             progress_callback=lambda row:self.emit('chat_progress',row),auto_prepare=False)
         self.assistant.media_permission=self.media_permission
+        self.assistant.snapshot_reader=lambda:self.view
         self._runtime_cfg=copy.deepcopy(self.cfg)
         self.actor=None;self._services_started=False
 
