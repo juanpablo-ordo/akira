@@ -39,10 +39,14 @@ def source_presentation(name,row):
         'derivatives':'Derivados públicos','venue':'Exchange','global_news':'Noticias globales','macro':'Macroeconomía','studio':'Fuentes integradas'}.get(prefix,prefix))
     if suffix:title+=' · '+suffix
     if prefix=='local_ai' and suffix:title='AKIRA · '+('Oro' if suffix.startswith('XAU') else 'Bitcoin' if suffix.startswith('BTC') else suffix)
+    if prefix=='daily':
+        title='Alternative.me · ánimo de BTC' if suffix=='sentiment' else 'Yahoo Finance · '+suffix
     if prefix=='global_news':title=suffix+' · noticias'
     if prefix=='technical_review':title='Resumen técnico · '+suffix
     if prefix=='preopen_ai':title='Preparación de la próxima apertura · '+suffix
     error=public_status(row.get('error') or '');detail=public_status(row.get('detail') or '')
+    if prefix=='local_ai' and row.get('verified_models') and not error:
+        detail=' · '.join(row['verified_models'])+' · '+detail
     code=str(row.get('state') or (row.get('data') or {}).get('state') or '').upper()
     if row.get('enabled') is not False and row.get('fallback_sources'):
         replacements=', '.join(source_presentation(key,{})[0] for key in row['fallback_sources'])

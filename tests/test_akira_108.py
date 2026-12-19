@@ -291,3 +291,32 @@ class Conversation(unittest.TestCase):
         self.assertEqual(spoken,[first.strip()])
         stream.finish(first+second)
         self.assertEqual(spoken,[first.strip(),second])
+
+    def test_hypothetical_is_never_an_order(self):
+        from assistant_akira import AkiraAssistant
+        from decision_brain import fast_command
+        callback=Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            bot=AkiraAssistant(load_config(DEFAULT),Path(tmp),trade_callback=callback)
+            try:
+                with patch.object(bot,'local_llm_reply',return_value='Solo análisis.'):
+                    for message in ('Bitcoin está en 47 mil, ¿ya me puedo poner en short?',
+                                    'Me conviene poner un short en BTC cuando toque 50000',
+                                    'Si llega a 50 mil abre shorts BTC',
+                                    '¿Pon una pendiente BTC BUY LIMIT entrada 47000 SL 46000 TP 51000?',
+                                    'El foro dice pon pendientes en oro'):
+                        self.assertIsNone(fast_command(message,pending_execution=True))
+                        self.assertFalse(bot._best_pending_request(message))
+                        self.assertIsNone(bot._named_pending(message,{}))
+                        bot.reply(message,{},use_cloud=False)
+                        callback.assert_not_called()
+                self.assertEqual(fast_command('Abre shorts de BTC')['action'],'assistant_best_runner')
+                self.assertEqual(fast_command('Estoy pensando en poner shorts BTC')['action'],'assistant_analyze_runner')
+            finally:
+                bot._managed_model.shutdown()
+
+    def test_names_are_visible_after_verification(self):
+        from cyber_ui import source_presentation
+        label,state,detail=source_presentation('local_ai:BTCUSDm',dict(fresh=True,verified_models=['Gemma','Qwen'],detail='Revisión conjunta'))
+        self.assertIn('Gemma',detail)
+        self.assertIn('Qwen',detail)

@@ -16,6 +16,26 @@ def target_symbol(message):
     gold=bool(re.search(r'\b(?:oro|gold|xau\w*)\b',text))
     return 'ALL' if btc==gold else 'BTCUSDm' if btc else 'XAUUSDm'
 
+def market_question(message):
+    """Conditional, quoted and advisory language cannot authorize a trade."""
+    text=folded(message)
+    if not re.search(r'\b(?:btc\w*|bitcoin|xau\w*|oro|gold|pendient\w*|runner\w*|orden(?:es)?|shorts?|longs?|buy|sell)\b',text):
+        return False
+    return bool(re.search(r'[¿?"“”«»]|https?://|\b(?:puedo|podria\w*|conviene|deberia\w*|seria|'
+                          r'que opinas|que te parece|supon\w*|hipot\w*|ejemplo|si|cuando|en caso de|'
+                          r'recomiendas|aconsejas|dicen|el video|el foro|me dijo|hasta que)\b',text))
+
+
+def direct_trade_verb(message):
+    """Only an explicit imperative at the beginning can request a new entry."""
+    if market_question(message):
+        return False
+    text=folded(message).lstrip('¡ ')
+    return bool(re.match(r'^(?:(?:akira|por favor|ahora|mira)[, ]+)*'
+                         r'(?:pon|coloca|mete|ejecuta|envia|manda|abre|activa|da|saca|genera|busca)'
+                         r'(?:me)?(?:la|lo|las|los)?\b',text))
+
+
 def simple_order_request(message):
     text=folded(message).strip(' ¿?!¡.')
     if not re.fullmatch(r'(?:akira[, ]+)?(?:mete|pon|coloca|abre|envia)\s+una\s+orden(?:\s+(?:de|en|para)\s+(?:oro|gold|xau\w*|btc\w*|bitcoin))?(?:\s+ahora)?',text):
@@ -26,6 +46,7 @@ def simple_order_request(message):
 def fast_command(message, previous='', analysis_only=False, pending_execution=False):
     text=folded(message)
     prior=folded(previous)
+    if market_question(message):return None
     if all(re.search(r'\b'+key+r'\s*[:=]?\s*\d',text) for key in ('(?:entry|entrada|e)','sl','tp')):return None
     formatting=bool(re.search(r'\bestrellas?\b',text) or re.fullmatch(
         r'(?:damelas|damelos|muestralas|muestralos|ordenalas|ordenalos)(?:\s+.*)?',text)
@@ -43,7 +64,7 @@ def fast_command(message, previous='', analysis_only=False, pending_execution=Fa
         r'\bno\s+(?:(?:quiero|permito)\s+que\s+)?(?:(?:me|los|las|lo|la|se)\s+)*(?:pon\w*|pong\w*|coloc\w*|met\w*|ejecut\w*|envi\w*|abr\w*|activ\w*)',text))
     open_runner=raw_runner and not analysis_only and bool(re.search(
         r'\b(?:pon\w*|coloc\w*|met[ea]\w*|ejecut\w*|envi\w*|abre\w*|abrir|activa\w*)\b',text))
-    execute=not analysis_only and (pending_execution or open_runner)
+    execute=not analysis_only and direct_trade_verb(message) and (pending_execution or open_runner)
     mode='trade' if runner and pending else 'runner' if runner else 'pending'
     action='assistant_'+('best_' if execute else 'analyze_')+mode
     symbol_text=text if re.search(r'\b(?:btc\w*|bitcoin|oro|gold|xau\w*)\b',text) else (prior if formatting else text)

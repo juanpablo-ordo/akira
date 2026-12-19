@@ -8,6 +8,12 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'REVISAR VÍDEO EN CHAT':'REVIEW VIDEO IN CHAT',
+    'Buscar datos públicos en chat y llamadas':'Search public sources in chat and calls',
+    'Incluir YouTube en búsquedas del chat':'Include YouTube in chat searches',
+    'Mercados externos, acciones y sentimiento de BTC':'External markets, stocks and BTC sentiment',
+    'Habilitar integración de YouTube':'Enable YouTube integration',
+    'Investigar vídeos de mercado en segundo plano':'Research market videos in the background',
     'Combinar Gemma y Qwen':'Combine Gemma and Qwen',
     'Recordar fuentes públicas':'Remember public sources',
     'USAR QWEN INSTALADO':'USE INSTALLED QWEN',

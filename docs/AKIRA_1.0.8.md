@@ -2,6 +2,10 @@
 
 Esta rama parte de la revisión 086692f1c0a9 de 1.0.7. El ZIP de GitHub contiene código fuente. El instalador de Windows se genera por separado cuando finalizan los controles de compilación.
 
+## Preguntas y órdenes
+
+«¿Me puedo poner en short en BTC si llega a 50 mil?» es una consulta. Se descartan como instrucciones de ejecución las preguntas, citas y condiciones reconocidas. La vía rápida exige una instrucción directa al inicio. Las órdenes explícitas mantienen el flujo previo y los controles de ejecución. La detección de lenguaje es heurística. Para explorar hipótesis usa Observación o una cuenta demo.
+
 ## Primera comprobación
 
 Usa un perfil de prueba y selecciona Observación antes de conectar una cuenta demo. Las actualizaciones conservan las preferencias financieras existentes. No se cambió el presupuesto, el lote, la verificación de órdenes, la protección de posiciones ni el cálculo de SL y TP.

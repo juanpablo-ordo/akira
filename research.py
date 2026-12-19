@@ -1070,7 +1070,10 @@ class ContextWorker:
                             'updated':r.get('updated',0),'content_digest':r.get('content_digest'),'detail':str((r.get('data') or {}).get('detail',''))[:300] if isinstance(r.get('data'),dict) else ''}
             if name.startswith('local_ai:') and isinstance(data,dict):
                 model_meta=data.get('_meta') or {}
-                statuses[name]['detail']=model_meta.get('model_team') or model_meta.get('model','')
+                team=str(model_meta.get('model_team') or model_meta.get('model') or '')
+                statuses[name]['verified_models']=[label for label in ('Gemma','Qwen') if label.lower() in team.lower()]
+                statuses[name]['detail']=('Revisión conjunta' if ' con revisión de ' in team else
+                    'Revisión individual'+(' · '+team.partition(' · ')[2] if ' · ' in team else '')) if team else ''
             statuses[name]['automatic_pause']=bool(r.get('automatic_pause'))
             statuses[name]['waiting_for_worker']=bool(r.get('waiting_for_worker'))
             statuses[name]['circuit_open']=bool(r.get('circuit_open'))

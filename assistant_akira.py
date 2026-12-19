@@ -35,7 +35,7 @@ from conversation_state import (ConversationState,is_repair,is_operational,is_ca
                                 prompt_messages,source_brief,strip_stock_followup)
 from web_facts import _is_official
 from chat_store import ChatStore
-from decision_brain import fast_command as route_fast_request, trade_result_text, instant_review, simple_order_request
+from decision_brain import fast_command as route_fast_request, trade_result_text, instant_review, simple_order_request, market_question, direct_trade_verb
 from assistant_startup import AssistantStartup
 from language_normalization import understood,normalize_message
 from conversation_intent import self_reply,is_personal_conversation
@@ -336,7 +336,7 @@ class AkiraAssistant:
         m=str(message or "").lower()
         # Coincidencias por palabra: "Guatemala" contiene "ema" y una pregunta
         # política terminaba en el resumen de trading, sin respuesta de IA.
-        pattern=(r"\b(?:btc|bitcoin|xau|oro|gold|trade|trading|"
+        pattern=(r"\b(?:btc\w*|bitcoin|xau\w*|oro|gold|trade|trading|shorts?|longs?|"
                  r"pendient\w*|runner\w*|orden(?:es)?|mt5|mercado|entry|entrada|stop|sl|tp|"
                  r"riesgo|vela(?:s)?|ema\d*|rsi|macd|vwap|funding|coinglass|liquidez)\b")
         return bool(re.search(pattern,m,re.I))
@@ -552,7 +552,7 @@ class AkiraAssistant:
     @staticmethod
     def _explicit_trade_request(message):
         from conversation_intent import nonliteral_hint
-        if nonliteral_hint(message):return False
+        if nonliteral_hint(message) or not direct_trade_verb(message):return False
         m=(message or '').lower()
         if (AkiraAssistant._analysis_only(m) or
                 any(x in m for x in ('por qué','por que','porque no','cómo','como '))):
@@ -570,7 +570,7 @@ class AkiraAssistant:
     @staticmethod
     def _best_pending_request(message):
         from conversation_intent import nonliteral_hint
-        if nonliteral_hint(message):return False
+        if nonliteral_hint(message) or not direct_trade_verb(message):return False
         m=(message or '').lower().strip()
         # V194: para este proyecto "dame/saca/genera pendientes" significa
         # analizar el mapa actual Y colocarlo; no es una petición pasiva de texto.
@@ -1325,6 +1325,9 @@ class AkiraAssistant:
         from conversation_core import opinion_prompt
         if opinion_prompt(message):
             sys=opinion_prompt(message)+' '+sys.replace('En consultas informativas desarrolla de 180 a 300 palabras cuando las fuentes lo permitan.','')
+        if trading and market_question(message):
+            sys=('Pregunta informativa. No ejecutes acciones ni digas que se envió una orden. Trata precios propuestos '
+                 'como hipótesis. Distingue rango, ruptura y rechazo con escenarios_M15. Un nivel redondo no confirma un giro. '+sys)
         if trading:
             state={'escenarios_M15':{s:v['scenario'].get('summary','') for s,v in state['symbols'].items()},**state}
         # Selected response locale applies to ordinary LLM text; exact financial
@@ -1347,6 +1350,8 @@ class AkiraAssistant:
         # made the small model ignore the supplied transcript and claim that the
         # video could not be accessed, despite the captions being in evidence.
         tools=self._local_tools() if deep or file_request or (urls and explicit_research and not source_rows) else []
+        if trading and market_question(message):
+            tools=[]
         if tools and small_context:
             if file_request:
                 allowed=({'create_word_document'} if re.search(r'\b(?:word|docx)\b',message,re.I) else
@@ -1712,7 +1717,7 @@ class AkiraAssistant:
             if exact is not None and self.trade_callback is not None:
                 answer=self._trade_result_text(self._queue_trade_plan(exact,message))
                 self._remember_turn(message,answer);return answer
-            if not nonliteral and is_technical_request(message) and not self._explicit_trade_request(message) and self.trade_callback is not None:
+            if not nonliteral and not market_question(message) and is_technical_request(message) and not self._explicit_trade_request(message) and self.trade_callback is not None:
                 m=str(message).lower();btc=bool(re.search(r'\b(?:btc\w*|bitcoin)\b',m));gold=bool(re.search(r'\b(?:oro|xau\w*|gold)\b',m))
                 target='ALL' if btc==gold else 'BTCUSDm' if btc else 'XAUUSDm'
                 result=self.trade_callback({'action':'assistant_analyze_pending','symbol':target})
