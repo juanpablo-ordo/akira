@@ -41,7 +41,7 @@ def stage_install(profile, installer, release, current_exe=None):
     return subprocess.Popen([str(runtime/'AKIRA.exe'),'--update-job',str(ticket)],
         cwd=str(runtime),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
         env={**os.environ,'PYINSTALLER_RESET_ENVIRONMENT':'1'},
-        creationflags=subprocess.CREATE_NO_WINDOW)
+        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 
 
 def wait_for_app(pid):
@@ -134,7 +134,7 @@ def run_install_job(ticket):
         launch_env=os.environ.copy()
         launch_env['PYINSTALLER_RESET_ENVIRONMENT']='1'
         subprocess.Popen([str(exe),'--app-root',str(profile)],cwd=str(app),
-                         env=launch_env,creationflags=subprocess.CREATE_NO_WINDOW)
+                         env=launch_env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     return 0 if state['status']=='PASSED' else 1
 
 

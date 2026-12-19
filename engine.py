@@ -1631,8 +1631,12 @@ class Engine:
             from market_scenarios import defer_reason
             reason=defer_reason(plan,setup,setup['external'])
             evidence['scenario']=setup
-            evidence['checks'].append(dict(name='Estructura M15 y contexto diario',passed=not reason,reason=reason or setup['summary']))
-            if reason and evidence['allowed'] and self.cfg['execution'].get('require_primary_structural_engine',True):
+            strict=self.cfg['execution'].get('require_primary_structural_engine',True)
+            if plan.lane=='PENDING':
+                strict=strict and self.cfg.get('capital_protection',{}).get('strict_pending_quality',True)
+            evidence['checks'].append(dict(name='Estructura M15 y contexto diario',passed=not (reason and strict),
+                reason=(reason or setup['summary']) if strict else 'Solo observación · '+(reason or setup['summary'])))
+            if strict and reason and evidence['allowed']:
                 evidence.update(allowed=False,reason=reason)
         safety=self.entry_safety(live=live)
         if not safety['allowed']:

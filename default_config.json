@@ -379,7 +379,7 @@
     "deep_research_default": true,
     "multisource_factual": true,
     "auto_research": true,
-    "auto_youtube_research": false,
+    "auto_youtube_research": true,
     "research_pages": 5,
     "research_youtube_results": 5,
     "research_youtube_transcripts": 2,
