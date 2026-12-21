@@ -364,6 +364,63 @@ class Conversation(unittest.TestCase):
             self.assertEqual(search.call_args.args[0],variants[0])
         self.assertIn('gold XAUUSD Fed',AkiraAssistant._research_variants('Precio del oro tras la Fed',True,1)[0])
 
+    def test_voice_balance_present_only_for_fresh_account_question(self):
+        import time
+        from assistant_akira import AkiraAssistant
+        from voice_conversation import CallConversation
+        from contextlib import nullcontext
+        with tempfile.TemporaryDirectory() as root:
+            bot=AkiraAssistant(load_config(DEFAULT),Path(root))
+            view={'connected':True,'as_of_utc':time.time(),'account':{'balance':19375.24,'currency':'USD'}}
+            call=CallConversation(bot,lambda:bot.cfg,lambda:view,Mock())
+            try:
+                with patch.object(bot._managed_model,'session',return_value=nullcontext()),patch(
+                        'voice_conversation.call_web_lookup') as web,patch('akira_local_ai.chat',
+                        side_effect=['Tu saldo es 19375.24 USD.','Me gusta la ciencia.','Sin datos.']) as chat,patch.object(
+                        bot.dual,'review',return_value=''):
+                    call._reply('Bien el saldo de mi cuenta.',threading.Event())
+                    self.assertIn('19375.24',str(chat.call_args))
+                    web.assert_not_called()
+                    call._reply('Qué piensas de la ciencia',threading.Event())
+                    self.assertNotIn('19375.24',str(chat.call_args))
+                    view['as_of_utc']-=60
+                    call._reply('¿Cuál es mi saldo?',threading.Event())
+                    self.assertNotIn('19375.24',str(chat.call_args))
+            finally:
+                call.close()
+                bot._managed_model.shutdown()
+
+    def test_exact_order_uses_full_budget_and_rejects_overdue_output(self):
+        from contextlib import nullcontext
+        from research import ContextWorker
+        from execution_review import request_id
+        with tempfile.TemporaryDirectory() as root:
+            cfg=load_config(DEFAULT)
+            cfg['assistant'].update(provider_mode='local',trade_review_timeout_seconds=150)
+            worker=ContextWorker(cfg,Path(root))
+            plan=dict(key='QA',symbol='XAUUSDm',kind='LIMIT',side=1,entry=2222,sl=2210,tp=2250,
+                      lane='PENDING',review_scope='EXECUTION')
+            batch=[dict(plan=plan,snapshot={'symbols':{'XAUUSDm':{'frames':{'H1':{'trend':1}}}}},fingerprint='QA')]
+            answer=dict(verdict='APPROVE',reason='Consistente',evidence=['order.entry','H1.trend'],missing=[],contradictions=[])
+            try:
+                for elapsed in (124,151):
+                    now=[0.]
+                    def completion(*args,**kw):
+                        now[0]+=elapsed
+                        return answer
+                    with patch.object(worker,'_local_session',return_value=nullcontext()),patch(
+                            'research.time',monotonic=lambda:now[0]),patch('research.ollama_chat',side_effect=completion) as generate:
+                        if elapsed==124:
+                            result=worker._execution_summary(batch,{})
+                            self.assertEqual(result[request_id(plan)]['data']['verdict'],'APPROVE')
+                        else:
+                            with self.assertRaisesRegex(RuntimeError,'fuera de plazo'):
+                                worker._execution_summary(batch,{})
+                        self.assertEqual(generate.call_count,1)
+                        self.assertEqual(generate.call_args.kwargs['timeout'],150)
+            finally:
+                worker.close()
+
     def test_names_are_visible_after_verification(self):
         from cyber_ui import source_presentation
         label,state,detail=source_presentation('local_ai:BTCUSDm',dict(fresh=True,verified_models=['Gemma','Qwen'],detail='Revisión conjunta'))

@@ -2,6 +2,13 @@
 import copy,json,re,threading,time
 
 
+def _balance_question(text):
+    return bool(re.search(
+        r'(?i)\b(?:(?:mi|my|nuestro) (?:saldo|balance|equity|equidad)|'
+        r'(?:saldo|balance|equity|equidad) (?:de (?:mi|la) cuenta|en mt5|actual)|'
+        r'cu[aá]nto (?:dinero )?tengo en mi cuenta|(?:my )?account balance)\b',text))
+
+
 def call_research_query(text,history):
     """Resolve an explicit source follow-up without treating arbitrary speech as a new search."""
     follow_up = re.compile(r'(?i)\b(?:otras? fuentes?|m[aá]s fuentes?|otra referencia|investiga m[aá]s|busca m[aá]s)\b')
@@ -175,12 +182,19 @@ class CallConversation:
                 from conversation_core import opinion_prompt
                 from web_facts import label_sources
                 trading=bool(re.search(r'(?i)\b(?:bitcoin|btc\w*|xau\w*|oro|trading)\b',text))
+                balance_question=_balance_question(text)
+                if not balance_question:
+                    state.pop('account',None)
+                elif not view.get('connected') or (view.get('as_of_utc') and not 0<=time.time()-float(view['as_of_utc'])<=10):
+                    state.pop('account',None)
                 if trading:
                     evidence['escenarios_M15']={s:v['scenario']['summary'] for s,v in view.get('symbols',{}).items()
                         if (v.get('scenario') or {}).get('summary') and 0<=time.time()-float(view.get('as_of_utc') or 0)<=10}
+                elif balance_question:
+                    evidence['state']={'account':state.get('account',{})}
                 else:
                     evidence.pop('state',None)
-                if acfg.get('auto_research',True) and (needs_research(text) or research_query!=text or trading) and not cancel.is_set():
+                if not balance_question and acfg.get('auto_research',True) and (needs_research(text) or research_query!=text or trading) and not cancel.is_set():
                     self.voice.event('state',text='Consultando fuentes públicas de la pregunta…')
                     try:
                         research=call_web_lookup(research_query,force=trading or research_query!=text) or {}
@@ -220,7 +234,16 @@ class CallConversation:
                     self.voice.event('state',text='Consulta parcial. Algunas fuentes no respondieron.')
                 if evidence.get('web_consulted_utc') and not web_rows:
                     prompt='La búsqueda no produjo evidencia. Dilo claramente antes de opinar. '+prompt
-                history=[{**r,'content':r['content'][:320]} for r in self.history[-6:]]
+                if balance_question:
+                    prompt=('La pregunta es sobre la cuenta. Responde con la cifra y la moneda que figuran en state.account. '
+                            'Para saldo usa balance. Si faltan datos, dilo sin deducir cifras del historial. '+prompt)
+                history=[]
+                private=False
+                for r in self.history[-6:]:
+                    if r['role']=='user':
+                        private=_balance_question(r['content'])
+                    if not private:
+                        history.append({**r,'content':r['content'][:320]})
                 messages=[{'role':'system','content':prompt}]+history+[{'role':'user','content':text[:800]}]
                 manager=AIProviderManager(cfg)
                 def local():
