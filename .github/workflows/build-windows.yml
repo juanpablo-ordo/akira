@@ -81,12 +81,19 @@ jobs:
           from pathlib import Path
           report={}
           from public_media import failure
-          from live_markets import CHANNELS, probe
+          from live_markets import CHANNELS, probe, stream
           from winrt.windows.media.ocr import OcrEngine
           from winrt.windows.graphics.imaging import SoftwareBitmap
           for channel in (CHANNELS[0],CHANNELS[6]):
               try:
-                  report[channel[0]]=probe(channel[0])['status']
+                  result=probe(channel[0])
+                  report[channel[0]]=result['status']
+                  if result['status']=='live':
+                      try:
+                          stream(result)
+                          report[channel[0]+' · formato']='verified'
+                      except Exception as issue:
+                          report[channel[0]+' · formato']=failure(issue)[0]
               except Exception as error:
                   report[channel[0]]=failure(error)[0]
           answer,rows=lookup('¿Quién es Whatever Tomorrow?',None)

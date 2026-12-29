@@ -331,7 +331,7 @@ class StudioController:
         from mentor_context import diagnostic_reply,system_question
         if nonliteral_hint(text):return None
         from studio_guidance import fresh_answer
-        current=fresh_answer(text,self.view)
+        current=fresh_answer(text,snapshot or {})
         if current:return current
         from studio_presenter import risk_question,entry_explanation
         if risk_question(text):

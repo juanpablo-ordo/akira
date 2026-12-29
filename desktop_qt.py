@@ -990,7 +990,7 @@ class StudioWindow(QMainWindow):
         if learning:summary.append('Aprendizaje: '+str(learning.get('confirmed_closures',0))+' cierres · '+str(learning.get('validated_models',0))+' modelos validados.')
         self.system_text.setText('\n'.join(summary));self.system_text.setToolTip(full_detail)
         for symbol,(price,status,chart) in (self.home_markets.items() if self.page_index==0 else []):
-            info=(view.get('symbols') or {}).get(symbol) or {};price.setText(number(info.get('bid')));status.setText((activity(view,symbol)+'\n' if activity(view,symbol) else '')+market_activity(view,symbol)['text']);chart.set_data((info.get('bars_by_timeframe') or {}).get('M15') or info.get('bars') or [])
+            info=(view.get('symbols') or {}).get(symbol) or {};price.setText(number(info.get('bid')));status.setText(market_activity(view,symbol)['text']);chart.set_data((info.get('bars_by_timeframe') or {}).get('M15') or info.get('bars') or [])
         if self.page_index==1:self.render_pending()
         elif self.page_index==2:self.render_account()
         elif self.page_index==3:self.render_analysis()

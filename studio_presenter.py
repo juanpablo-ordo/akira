@@ -191,7 +191,8 @@ def market_activity(view,symbol):
     state=human(decision.get('state') or status.get('state') or 'Esperando datos')
     detail=human(decision.get('reason') or status.get('detail') or 'Esperando condiciones válidas para una pendiente.')
     if 'BLOQUE' in str(status.get('state','')).upper():
-        state=human(status['state'])
+        from studio_guidance import activity
+        state=activity(view,symbol) or human(status['state'])
         detail=human(status.get('detail') or detail)
     if view.get('connected') is False:state='Sin conexión con MT5';detail='Esperando el terminal; no se envían nuevas órdenes.'
     elif market.get('scheduled_closed'):

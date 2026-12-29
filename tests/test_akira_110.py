@@ -78,6 +78,11 @@ class Auto(unittest.TestCase):
             with self.assertRaises(ValueError):watch(dict(item(),url='file:///x'),'.',{},Event(),opening)
             opening.assert_not_called()
 
+    def test_voice_uses_supplied_snapshot_without_window(self):
+        from studio_controller import StudioController
+        view=dict(connected=True,symbols={'BTCUSDm':dict(quote_time=time.time(),bid=100,ask=101)})
+        self.assertIn('100.00',StudioController.call_operation(object(),'Precio BTC',view))
+
     def test_new_year(self):
         from economic_calendar import html_releases
         html='<h2>Year 2027</h2><tr><td>January 28</td><td>8:30 AM</td><td>N ews</td><td>GDP (Advance Estimate)</td></tr>'
