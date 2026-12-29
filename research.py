@@ -907,6 +907,16 @@ class ContextWorker:
         self._cache_dirty=getattr(self,'_cache_dirty',False)
         try:
             self._poll_jobs()
+            # Browser samples can arrive even during a public network cooldown.
+            # Do the SQLite write off the UI and MT5 threads, outside the lock.
+            if self.source_enabled('directos'):
+                with self.lock:
+                    manual=list(self.live_samples.values())
+                    media=(self.sources.get('multimedia') or {}).get('data') or {}
+                marker=tuple((r.get('url'),r.get('observed')) for r in manual)
+                if manual and marker!=getattr(self,'_manual_study_marker',None):
+                    self.strategy_lab.adaptation.ingest_broadcasts(manual+media.get('rows',[]))
+                    self._manual_study_marker=marker
         finally:
             if self._cache_dirty:
                 self._save()

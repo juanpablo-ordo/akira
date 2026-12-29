@@ -23,9 +23,11 @@ def suggest(w,view):
     for row in (research.get('directos') or {}).get('rows',[]):
         if not current(row,now):continue
         entry=next((r for r in history if r.get('url')==row['url']),{})
-        if entry.get('code') not in ('NO_CONTENT','FORMAT','NETWORK_ERROR') or now-entry['observed']>600:continue
+        if entry.get('code') not in ('NO_CONTENT','FORMAT','NETWORK_ERROR','AUTH_REQUIRED') or not 0<=now-entry.get('observed',0)<600:continue
         title='Directo de '+row['name']
-        body='No pude estudiar el directo público. ¿Me permites abrir YouTube y usar su pestaña durante 90 segundos? Tú eliges si compartir 12 s de imagen y audio.'
+        reason=('YouTube pidió iniciar sesión. No accederé a tu cuenta y el reproductor puede seguir restringido.'
+                if entry['code']=='AUTH_REQUIRED' else 'No pude estudiar el directo público.')
+        body=reason+' ¿Me permites abrir YouTube y usar su pestaña durante 90 segundos? Tú eliges si compartir 12 s de imagen y audio.'
         if not w.controller.notices.add_once(title,body,'tab:'+row['url'],severity='info'):continue
         w._live_due=now+900
         box=QMessageBox(w)
@@ -93,7 +95,7 @@ class LivePanel(QDialog):
         self.notice.setTextFormat(Qt.TextFormat.PlainText)
         self.notice.setWordWrap(True)
         layout.addWidget(self.notice)
-        tabs=QTabWidget()
+        tabs=self.tabs=QTabWidget()
         layout.addWidget(tabs)
         channel=QWidget()
         box=QVBoxLayout(channel)
@@ -197,6 +199,7 @@ class LivePanel(QDialog):
     def launch(self,row):
         if getattr(self.w,'_live_cancel',None) or not enabled(self.w) or not current(row,time.time()):return
         c=self.w.controller
+        self.tabs.setCurrentIndex(0)
         self.frame.hide()
         self.output.setPlainText('Comprobando la emisión y preparando la muestra…')
         event=threading.Event()

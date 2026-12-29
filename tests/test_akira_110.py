@@ -100,6 +100,30 @@ class Auto(unittest.TestCase):
         self.assertFalse(bands(source,'current_intensity',True))
 
 class Interface(unittest.TestCase):
+    def test_authentication_prompts_only_for_tab_and_never_starts_on_dismiss(self):
+        from PySide6.QtWidgets import QApplication
+        from desktop_qt import StudioWindow
+        from live_panel import suggest
+        app=QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            w=StudioWindow(folder,preview=True,start_actor=False)
+            try:
+                now=time.time()
+                w.controller.cfg['research']['youtube']=True
+                w.controller.cfg['extensions']['youtube']['enabled']=True
+                w.controller.view=dict(research=dict(directos=dict(rows=[dict(item(),checked=now)]),
+                    multimedia=dict(rows=[dict(url=item()['url'],code='AUTH_REQUIRED',observed=now)])))
+                with patch.object(w.controller,'preview',False),patch('live_panel.open_panel') as opening:
+                    suggest(w,w.controller.view)
+                    self.assertIn('sesión',w._tab_permission.text())
+                    w._tab_permission.reject()
+                    app.processEvents()
+                    opening.assert_not_called()
+                    self.assertNotEqual(w.page_index,5)
+            finally:
+                w.close()
+                app.processEvents()
+
     def test_controls(self):
         from PySide6.QtWidgets import QApplication,QToolButton
         from desktop_qt import StudioWindow

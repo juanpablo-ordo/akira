@@ -759,7 +759,7 @@ class StudioWindow(QMainWindow):
     def review_discovered_video(self):
         from live_panel import open_panel
         open_panel(self)
-        self.live_panel.history.parentWidget().setCurrentWidget(self.live_panel.history)
+        self.live_panel.tabs.setCurrentWidget(self.live_panel.history)
 
     def handle_event(self,event):
         kind,data=event['kind'],event['data']
