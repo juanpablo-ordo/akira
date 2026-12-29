@@ -8,6 +8,12 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'DISTRIBUCIÓN Y BOTONES':'LAYOUT AND BUTTONS',
+    'Mapa por instrumento':'Pending map by instrument',
+    'DIRECTOS Y ESTRATEGIAS':'LIVE STREAMS AND STRATEGIES',
+    'Clásico · 1 por dirección':'Classic · 1 per side',
+    'Dos zonas · hasta 4 pendientes':'Two zones · up to 4 pending orders',
+    'Tres zonas · hasta 6 pendientes':'Three zones · up to 6 pending orders',
     'REVISAR VÍDEO EN CHAT':'REVIEW VIDEO IN CHAT',
     'Buscar datos públicos en chat y llamadas':'Search public sources in chat and calls',
     'Incluir YouTube en búsquedas del chat':'Include YouTube in chat searches',
