@@ -284,6 +284,23 @@ class BackgroundSurface(QWidget):
             texture=self.style.get('panel_texture','Neon grid');line=QColor(colors['LINE']);line.setAlpha(60);g.setPen(QPen(line,.5))
             if texture=='Neon grid':
                 for x in range(-self.height(),self.width(),100):g.drawLine(x,0,x+self.height(),self.height())
+            elif texture in ('Circuitos','Escamas','Ondas'):
+                edge=QColor(self.accent);edge.setAlpha(67);g.setPen(QPen(edge,1))
+                if texture=='Ondas':
+                    for baseline in range(0,self.height()+72,36):
+                        path=QPainterPath()
+                        for x in range(0,self.width()+8,8):
+                            y=baseline+19*math.sin(x*.014+baseline*.006)
+                            if not x:path.moveTo(x,y)
+                            else:path.lineTo(x,y)
+                        g.drawPath(path)
+                else:
+                    for i,y in enumerate(range(-36,self.height()+36,36)):
+                        for x in range(-60+(i%2)*30,self.width()+60,60):
+                            if texture=='Escamas':g.drawArc(x,y,60,56,0,-180*16)
+                            else:
+                                g.drawLine(x,y,x+29,y);g.drawLine(x+29,y,x+44,y+15)
+                                g.drawEllipse(QPointF(x+45,y+16),2,2)
             elif texture in ('Órbitas','Panales','Retícula','Horizonte'):
                 edge=QColor(self.accent);edge.setAlpha(70);g.setPen(QPen(edge,1))
                 if texture=='Órbitas':

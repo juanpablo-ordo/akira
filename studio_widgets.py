@@ -242,7 +242,7 @@ class CandleChart(QWidget):
         levels=dict(levels or {});series={name:tuple(values) for name,values in (series or {}).items()}
         signature=(tuple(valid),tuple((r.get('time'),r.get('tick_volume',r.get('volume'))) for r in bars),
                    tuple(sorted(levels.items())),tuple(series.items()),self.plot_mode,self.plot_frame,
-                   tuple(sorted((indicator_values or {}).items())))
+                   tuple(sorted((indicator_values or {}).items())),getattr(self.plot,'liquidity',()))
         self.indicator_values=dict(indicator_values or {})
         self.bars=bars
         if signature!=self._signature:

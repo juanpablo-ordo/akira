@@ -92,7 +92,15 @@ def html_releases(source, raw):
     parser = VisibleText()
     parser.feed(raw)
     data = ' '.join(' '.join(parser.parts).split())
-    if source == 'BLS':
+    if source == 'BEA':
+        year=re.search(r'Year\s+(20\d\d)\b',data)
+        if not year:return
+        pattern=(MONTH+r' (\d{1,2}) (\d{1,2}):(\d{2}) ([AP]M) (?:N\s*ews |D\s*ata )?'
+                 r'(GDP|Gross Domestic Product|Personal Income and Outlays|U\.S\. International Trade in Goods and Services)\b')
+        for month,day,hour,minute,ampm,title in re.findall(pattern,data):
+            dt=datetime(int(year[1]),MONTHS.index(month)+1,int(day),int(hour)%12+12*(ampm=='PM'),int(minute),tzinfo=ZoneInfo(NY))
+            yield release(source,title,dt.timestamp(),bool(HIGH.search(title)))
+    elif source == 'BLS':
         pattern = (MONTH+r' (\d{1,2}), (20\d\d) (\d{1,2}):(\d{2}) ([AP]M) '
                    r'(Employment Situation|Consumer Price Index|Producer Price Index|Job Openings and Labor Turnover Survey|Employment Cost Index)\b')
         for month,day,year,hour,minute,ampm,title in re.findall(pattern,data):
@@ -163,7 +171,7 @@ def download(source, year):
     try:
         rows = list(parser(source,read(URLS[source].format(year))))
     except (OSError,ValueError):
-        if source not in ('BLS','Census'):raise
+        if source not in ('BLS','Census','BEA'):raise
         rows = []
     if source=='Census':
         def requested_year(row):
@@ -173,6 +181,18 @@ def download(source, year):
             rows = [dict(row,url=CENSUS_LIST) for row in parser(source,read(CENSUS_LIST)) if requested_year(row)]
     if not rows and source=='BLS':
         rows = list(html_releases(source,read(f'https://www.bls.gov/schedule/{year}/home.htm')))
+    if source in ('BEA','BLS'):
+        today=datetime.now(ZoneInfo(NY))
+        if not any(r['scheduled']>=today.timestamp() for r in rows):
+            urls=(['https://www.bea.gov/news/schedule','https://www.bea.gov/news/schedule/next-year'] if source=='BEA'
+                  else [f'https://www.bls.gov/schedule/{year+1}/home.htm'] if today.month==12 else [])
+            for url in urls:
+                try:
+                    more=[dict(r,url=url) for r in html_releases(source,read(url)) if r['scheduled']>=today.timestamp()]
+                except (OSError,ValueError):continue
+                if more:
+                    rows.extend(more)
+                    break
     rows.sort(key=lambda e:e['scheduled'])
     if not rows:
         raise ValueError('Sin fechas reconocibles en '+source)
@@ -227,8 +247,11 @@ def collect(sources, now, enabled=True):
         status[name] = dict(state=state,updated=updated,upcoming=count,url=URLS[source].format(datetime.fromtimestamp(now,timezone.utc).year+(name=='CensusNext')))
         if fresh and source=='Census' and isinstance(rows,list) and rows and isinstance(rows[0],dict) and rows[0].get('url')==CENSUS_LIST:
             status[name]['url']=CENSUS_LIST
-        if fresh and source=='BLS' and isinstance(rows,list) and rows and isinstance(rows[0],dict) and rows[0].get('url','').endswith('/home.htm'):
-            status[name]['url']=f'https://www.bls.gov/schedule/{datetime.fromtimestamp(now,ZoneInfo(NY)).year}/home.htm'
+        if fresh and source in ('BLS','BEA') and isinstance(rows,list):
+            first=next((r for r in rows if isinstance(r,dict) and isinstance(r.get('scheduled'),(float,int)) and r['scheduled']>=now),{})
+            url=first.get('url','')
+            if isinstance(url,str) and url.startswith(('https://www.bea.gov/news/schedule','https://www.bls.gov/schedule/')):
+                status[name]['url']=url
     return {'sources':status,'fed_years':[y for y,dates in years.items() if len(dates)>=7],'events':[events[k] for k in sorted(events)]}
 
 

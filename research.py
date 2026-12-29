@@ -84,6 +84,15 @@ def review_input(snapshot,sources,now=None,stale_seconds=600,max_chars=18000,sce
         valid=bool(fresh and not row.get('error') and row.get('data'))
         evidence[name]={'available':valid,'age_seconds':round(age,1) if age is not None else None,
             'error':str(row.get('error') or '')[:80]}
+        if name in ('multimedia','directos'):
+            # No instructions, titles, URLs or transcripts in a decision prompt.
+            samples=[r for r in (row.get('data') or {}).get('rows',[]) if r.get('code')=='SAMPLE'
+                     and r.get('live') and 0<=now-r.get('observed',0)<600] if valid else []
+            from live_markets import crowd
+            valid=evidence[name]['available']=bool(samples)
+            if valid:evidence[name]['data']={'partial_count':len(samples),'crowding':crowd(samples,now)}
+            else:unavailable.append(name)
+            continue
         if valid:evidence[name]['data']=_review_value(row['data'])
         else:unavailable.append(name)
     payload={'as_of_utc':snapshot.get('as_of_utc') or snapshot.get('updated'),
@@ -785,7 +794,7 @@ class ContextWorker:
     def source_enabled(self,name):
         if name.startswith('preopen_ai:'):
             return bool(self.cfg.get('symbols',{}).get(name.partition(':')[2]) and self.source_enabled('local_ai'))
-        if name in ('youtube','strategy_reference','directos'):
+        if name in ('youtube','strategy_reference','directos','multimedia'):
             return bool(self.cfg.get('extensions',{}).get('youtube',{}).get('enabled',False) and self.cfg['research'].get('enabled',True) and self.cfg['research'].get('youtube',False))
         if name.startswith('local_ai:'):
             return bool(self.cfg.get('symbols',{}).get(name.partition(':')[2]) and self.source_enabled('local_ai'))
@@ -844,6 +853,11 @@ class ContextWorker:
             previous=(sources.get('directos') or {}).get('data') or {}
             if self.clock()>=previous.get('pause',0):
                 jobs['directos']=(30,lambda:rotate(previous,self.clock))
+            from public_media import next_item,work
+            item=next_item(sources,self.clock())
+            prior=(sources.get('multimedia') or {}).get('data') or {}
+            if item:
+                jobs['multimedia']=(45,lambda:work(self,item,prior))
             jobs['youtube']=(max(900,r['youtube_discovery_seconds']),self._youtube)
             jobs['strategy_reference']=(86400,self._strategy_reference)
         if r.get('local_model',True) and snapshot.get('symbols'):jobs['model']=(r['model_refresh_seconds'],lambda:self._models(snapshot))
@@ -903,7 +917,7 @@ class ContextWorker:
         now=self.clock()
         with self.lock:
             for name,future in self.jobs.items():
-                limit=300 if name.split(':')[0] in ('local_ai','cloud','preopen_ai') else 120 if name in ('youtube','strategy_reference') else 45
+                limit=300 if name.split(':')[0] in ('local_ai','cloud','preopen_ai') else 130 if name=='multimedia' else 120 if name in ('youtube','strategy_reference') else 45
                 if name not in self._expired_jobs and not future.done() and now-self._job_started.get(name,now)>limit:
                     self._expired_jobs.add(name);old=self.sources.get(name) or {}
                     self.sources[name]={**old,'error':'TimeoutError: La consulta superó su plazo; el análisis técnico continúa.',
@@ -956,6 +970,8 @@ class ContextWorker:
                     from youtube_support import classify_error
                     if name in ('youtube','strategy_reference') and classify_error(e) in ('AUTH_REQUIRED','RATE_LIMITED','MISSING_RUNTIME','ACCESS_DENIED'):
                         self.due[name]=now+3600
+                if name=='multimedia':
+                    self.due[name]=max(self.due.get(name,0),now+25)
                 if name.startswith('local_ai:'):
                     if not deferred:
                         # Cool down after completion, not after launch. Slow
@@ -974,7 +990,7 @@ class ContextWorker:
             if now<getattr(self,'_schedule_due',0) and marker==getattr(self,'_schedule_marker',None):return
             self._schedule_due=now+.75;self._schedule_marker=marker
             snapshot=self.snapshot
-            if sources is None:sources={name:snapshot_copy(row) for name,row in self.sources.items() if self.source_enabled(name)}
+            if sources is None:sources={name:row for name,row in self.sources.items() if self.source_enabled(name)}
             if self._evolution_started:
                 if self.evolution.cfg.get('learning')!=self.cfg.get('learning'):
                     self.evolution.update(self.cfg)
@@ -1002,7 +1018,7 @@ class ContextWorker:
                     self._job_started[name]=now
                     self.sources[name]={**(self.sources.get(name) or {}),'last_attempt':now}
                     if kind not in ('local_ai','cloud','preopen_ai','model'):
-                        task=lambda n=name,f=fn:self.source_deadlines.run(n,f,120 if n in ('youtube','strategy_reference') else 40)
+                        task=fn if name=='multimedia' else lambda n=name,f=fn:self.source_deadlines.run(n,f,120 if n in ('youtube','strategy_reference') else 40)
                     else:task=fn
                     self.jobs[name]=pool.submit(task)
 
@@ -1102,6 +1118,7 @@ class ContextWorker:
             if name=='directos' and isinstance(data,dict):
                 from live_markets import current
                 usable=any(current(row,now) for row in data.get('rows',[]))
+            if name=='multimedia':usable=bool(data and any(r.get('code')=='SAMPLE' and 0<=now-r.get('observed',0)<600 for r in data.get('rows',[])))
             if name=='youtube' and isinstance(data,dict):usable=any(r.get('complete') and r.get('body') for r in data.get('rows',[]))
             statuses[name]={'age_seconds':round(max(0,now-float(r.get('updated',now))),1) if r.get('updated') else None,
                             'usable':usable and not bool(r.get('error')) and self.source_enabled(name),
@@ -1205,8 +1222,11 @@ class ContextWorker:
                     daily[s]={'detail':'Se descartaron datos diarios inválidos.'}
         from live_markets import crowd
         live=((sources.get('directos') or {}).get('data') or {}) if self.source_enabled('directos') else {}
+        from public_media import themes
+        media=(sources.get('multimedia') or {}).get('data') or {} if self.source_enabled('directos') else {}
+        samples.extend(r for r in media.get('rows',[]) if r.get('live') and r.get('code')=='SAMPLE')
         cues=crowd(samples,now) if self.source_enabled('directos') else {}
-        return {**evolution,'directos':live,'crowd':cues,'daily_context':daily,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
+        return {**evolution,'directos':live,'multimedia':media,'live_topics':themes(samples,now) if self.source_enabled('directos') else {},'crowd':cues,'daily_context':daily,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
                 'videos':videos,'video_analysis':videos,
                 'coinglass':coinglass,'derivatives':derivatives,'liquidation_levels':liquidation_levels,'news':news[:24],'events':events,'weekly_events':weekly_events,'economic_calendar':calendar,
                 'preopen_reviews':{name.partition(':')[2]:row.get('data') for name,row in sources.items() if name.startswith('preopen_ai:') and freshness(name)>0},

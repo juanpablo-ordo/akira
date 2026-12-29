@@ -1248,7 +1248,8 @@ class Engine:
                 observed=cmd.get('observed')
                 if not match or not isinstance(observed,(int,float)) or not 0<=now-observed<=90:
                     return {'ok':False,'error':'El directo cambió o la muestra venció.'}
-                self.context.live_samples[match['name']]=dict(name=match['name'],observed=observed,cues=classify(cmd.get('body','')))
+                from public_media import observations
+                self.context.live_samples[match['name']]=observations(match,str(cmd.get('body',''))[:4000],observed)
             return {'ok':True,'detail':'Muestra parcial recibida. Solo se evalúan indicios de saturación.'}
         if action=='refresh_sources':
             if self.context:

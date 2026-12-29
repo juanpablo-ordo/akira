@@ -48,6 +48,15 @@ class Chart(QWidget):
         show_time_axis=getattr(self,'show_time_axis',True)
         rng=max(high-low,1e-9);left=8;right=max(left+1,self.width()-getattr(self,'axis_width',max(85,p.fontMetrics().horizontalAdvance(axis_label(high,self.mode,self.digits))+12)));top=24;volume_height=min(76,int(self.height()*.17)) if self.mode=='Precio' else 0;bottom=max(top+1,self.height()-(30 if show_time_axis else 8)-volume_height)
         def y(v):return bottom-(v-low)/rng*(bottom-top)
+        if self.mode=='Precio':
+            for lo,hi,weight in getattr(self,'liquidity',()):
+                if hi<low or lo>high:continue
+                a,b=y(min(high,hi)),y(max(low,lo))
+                color=QColor('#ffb637' if weight>=75 else '#19c6c0' if weight>=40 else '#658bff')
+                color.setAlpha(round(17+weight*.76))
+                p.fillRect(QRectF(left,a,right-left,max(1,b-a)),color)
+                color.setAlpha(210)
+                p.fillRect(QRectF(right-42*weight/100,a,42*weight/100,max(2,b-a)),color)
         step=max(1,(right-left)/len(bars))
         for frac in ((0,.5,1) if self.height()<140 else (0,.25,.5,.75,1)):
             p.setPen(QPen(QColor("#294459"),1));yy=top+(bottom-top)*frac;p.drawLine(QPointF(left,yy),QPointF(right,yy))

@@ -62,6 +62,7 @@ def menu(w,key,b,pos):
     if not isinstance(data,dict):data={}
     popup=QMenu(w)
     paint=popup.addAction('Elegir color…')
+    detach=popup.addAction('Quitar acceso flotante' if key in w._pins else 'Crear acceso flotante para arrastrar')
     shapes={popup.addAction(label):radius for label,radius in [('Recto',0),('Redondeado',8),('Cápsula',16)]}
     reset=popup.addAction('Recuperar estilo original')
     group=w._button_groups.get(key)
@@ -76,6 +77,10 @@ def menu(w,key,b,pos):
     choice=popup.exec(b.mapToGlobal(pos))
     popup.deleteLater()
     if not choice:return
+    if choice==detach:
+        if key in w._pins:w._pins[key].remove()
+        else:pin(w,key,b,[.5,.5])
+        return
     if choice in moves:
         j=moves[choice]
         order[i],order[j]=order[j],order[i]
@@ -94,11 +99,17 @@ def menu(w,key,b,pos):
     write(store,name,data)
 
 def install(w):
+    w._pins={}
     w._button_groups={}
     w._portal_buttons={}
     boxes={}
+    # Preserve 1.0.9 control indices while adding new shortcuts.
+    original=0
     for idx,b in enumerate(controls(w)):
-        key='b'+str(idx)
+        if b.property('new_key'):key=str(b.property('new_key'))
+        else:
+            key='b'+str(original)
+            original+=1
         b._base_style=b.styleSheet()
         w._portal_buttons[key]=b
         data=read(w._layout_file,'style/'+key,{})
@@ -121,6 +132,9 @@ def install(w):
         place(value,read(w._layout_file,'order/'+group,[]))
     w._metric_original=list(w.metrics)
     apply(w,read(w._layout_file,'arrangement',{}))
+    for key,b in w._portal_buttons.items():
+        point=read(w._layout_file,'pin/'+key,None)
+        if point:pin(w,key,b,point)
 
 def apply(w,state):
     if not isinstance(state,dict):return
@@ -144,7 +158,7 @@ def editor(w):
     modal.setWindowTitle('AKIRA   /   Distribución del portal')
     modal.resize(730,470)
     outer=QVBoxLayout(modal)
-    note=QLabel('Arrastra los paneles de Inicio entre columnas. Ordena las métricas dentro de su lista. Haz clic derecho sobre un botón del portal para cambiar su estilo o posición dentro del grupo.')
+    note=QLabel('Arrastra los paneles de Inicio entre columnas. Ordena las métricas dentro de su lista. Haz clic derecho sobre un botón del portal para cambiar su estilo, moverlo dentro del grupo o crear un acceso flotante que puedes arrastrar a cualquier punto de la ventana.')
     note.setWordWrap(True)
     outer.addWidget(note)
     row=QHBoxLayout()
@@ -193,3 +207,91 @@ def editor(w):
     footer.rejected.connect(modal.reject)
     modal.exec()
     modal.deleteLater()
+
+class Pin(QPushButton):
+    """A movable shortcut inherits the real control and its availability."""
+    def __init__(self,w,key,original,point):
+        super().__init__(w.surface)
+        self.host=w
+        self.key=key
+        self.original=original
+        self.point=point
+        self.anchor=None
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self.options)
+        self.clicked.connect(self.invoke)
+        self.sync()
+
+    def options(self,pos):
+        menu=QMenu(self)
+        remove=menu.addAction('Quitar acceso flotante')
+        if menu.exec(self.mapToGlobal(pos))==remove:self.remove()
+        menu.deleteLater()
+
+    def remove(self):
+        self.host._pins.pop(self.key,None)
+        write(self.host._layout_file,'pin/'+self.key,None)
+        self.hide()
+        self.deleteLater()
+
+    def invoke(self):
+        if self.original.isVisibleTo(self.host) and self.original.isEnabled():
+            self.original.click()
+        self.sync()
+
+    def bounds(self):
+        return max(1,self.host.surface.width()-self.width()),max(1,self.host.surface.height()-self.height())
+
+    def sync(self):
+        if self.anchor is not None:return
+        b=self.original
+        if not b.isVisibleTo(self.host):
+            self.hide()
+            return
+        self.setText(b.text())
+        self.setIcon(b.icon())
+        self.setToolTip('Arrastra para mover. Clic derecho para quitar.')
+        self.setEnabled(b.isEnabled())
+        if self.styleSheet()!=b.styleSheet():self.setStyleSheet(b.styleSheet())
+        self.resize(min(390,max(92,self.sizeHint().width()+16)),max(36,self.sizeHint().height()))
+        x,y=self.bounds()
+        self.move(round(self.point[0]*x),round(self.point[1]*y))
+        self.show()
+        self.raise_()
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.MouseButton.LeftButton:
+            self.anchor=event.globalPosition().toPoint()
+            self.before=self.pos()
+            self.moving=False
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self,event):
+        if self.anchor is not None:
+            delta=event.globalPosition().toPoint()-self.anchor
+            if delta.manhattanLength()>5:self.moving=True
+            if self.moving:
+                self.setDown(False)
+                x,y=self.bounds()
+                pos=self.before+delta
+                self.move(max(0,min(x,pos.x())),max(0,min(y,pos.y())))
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self,event):
+        if self.anchor is not None and event.button()==Qt.MouseButton.LeftButton:
+            self.anchor=None
+            if self.moving:
+                x,y=self.bounds()
+                self.point=[self.x()/x,self.y()/y]
+                write(self.host._layout_file,'pin/'+self.key,self.point)
+                self.setDown(False)
+                event.accept()
+                return
+        super().mouseReleaseEvent(event)
+
+def pin(w,key,b,point):
+    if not isinstance(point,list) or len(point)!=2 or not all(type(v) in (float,int) and 0<=v<=1 for v in point):return
+    if key in w._pins:return
+    w._pins[key]=Pin(w,key,b,point)
+    write(w._layout_file,'pin/'+key,point)

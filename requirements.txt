@@ -1,5 +1,5 @@
 MetaTrader5==5.0.6180
-yt-dlp[default]==2026.8.19
+yt-dlp[default]==2026.12.12
 tzdata>=2025.2
 tzlocal>=5,<6
 Pillow
@@ -25,3 +25,9 @@ tokenizers>=0.21,<1
 certifi>=2026.7.22
 truststore==0.10.5
 cryptography>=44,<50
+winrt-runtime==4.2.1; sys_platform == 'win32'
+winrt-windows-foundation==4!10.0.28000.3231; sys_platform == 'win32'
+winrt-windows-foundation-collections==4!10.0.28000.3231; sys_platform == 'win32'
+winrt-windows-graphics-imaging==4!10.0.28000.3231; sys_platform == 'win32'
+winrt-windows-media-ocr==4!10.0.28000.3231; sys_platform == 'win32'
+winrt-windows-storage-streams==4!10.0.28000.3231; sys_platform == 'win32'

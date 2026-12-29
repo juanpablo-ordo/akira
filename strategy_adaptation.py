@@ -219,6 +219,29 @@ class StrategyAdaptation:
                 added.append('CONFLUENCE')
         return added
 
+    def ingest_broadcasts(self, samples):
+        # Partial observations may nominate a predefined experiment only.
+        # Require two distinct channels and two distinct streams. Never call
+        # ingest_source() or mark clips as full educational transcripts.
+        from public_media import themes
+        now=self.clock()
+        nominations=themes(samples,now)
+        if not any(len(v)>=2 for v in nominations.values()):return []
+        added=[]
+        with self.db() as db:
+            for code,names in nominations.items():
+                if code not in RULES or len(names)<2:continue
+                rows={r['url']:r for r in samples if r.get('live') and r.get('name') in names and
+                      code in r.get('topics',[]) and 0<=now-r.get('observed',0)<600}
+                if len(rows)<2:continue
+                rule=RULES[code]
+                sources=[dict(url=url,author=r['name'],caption_type='directo parcial',observed=r['observed'],
+                              sha256=digest([url,r['observed'],code])) for url,r in rows.items()]
+                profile=dict(id=code,rule_version=RULE_VERSION,name=rule['name'],rule=rule['rule'],sources=sources,
+                             state='HIPÓTESIS DE DIRECTOS · SIN VALIDAR',auto_live_activation=False)
+                if db.execute('INSERT OR IGNORE INTO profiles VALUES (?,?)',(code,json.dumps(profile))).rowcount:added.append(code)
+        return added
+
     def read(self):
         with self.lock: return copy.deepcopy(self._summary)
 
@@ -264,7 +287,7 @@ class StrategyAdaptation:
                                 'net_r': None, 'sources': [{k:s.get(k,'') for k in ('url','title','author','sha256','caption_type')} for s in profile['sources'][-3:]]}
                         if runner: case.update(fill=quote, opened_at=stamp)
                         db.execute('INSERT OR IGNORE INTO trials VALUES (?,?,?,?,?,?)', (tid, cohort, group_key, case['state'], now, json.dumps(case)))
-            db.execute('DELETE FROM trials WHERE id NOT IN (SELECT id FROM trials ORDER BY created DESC LIMIT ?)', (MAX_TRIALS,))
+            if now>=self._due:db.execute('DELETE FROM trials WHERE id NOT IN (SELECT id FROM trials ORDER BY created DESC LIMIT ?)', (MAX_TRIALS,))
         if now >= self._due:
             self._due = now + 60
             self.evaluate(cohort, identity, profiles, now)

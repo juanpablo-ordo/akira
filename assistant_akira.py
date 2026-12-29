@@ -1521,7 +1521,8 @@ class AkiraAssistant:
                     # The only boot probe is a full inference, not just /health.
                     from local_inference import PRIORITY
                     effective=self._managed_model.desktop_policy(self.cfg.get('desktop') or {})
-                    if (bool(cfg.get('preload',False)) and not PRIORITY.users and
+                    requested=cfg.get('preload',False) or cfg.get('local_runtime_start_on_launch',False)
+                    if (requested and not PRIORITY.users and time.monotonic()>=getattr(self,'_next_warm',0) and
                             effective.get('performance_profile')!='Ahorro de energía' and not self._managed_model_boot_attempted):
                         self._managed_model_boot_attempted=True
                         try:
@@ -1531,11 +1532,15 @@ class AkiraAssistant:
                         except Exception as exc:
                             from local_inference import BackgroundDeferred
                             if isinstance(exc,BackgroundDeferred):self._managed_model_boot_attempted=False
+                            elif getattr(self,'_warm_failures',0)<2:
+                                self._warm_failures=getattr(self,'_warm_failures',0)+1
+                                self._next_warm=time.monotonic()+30*self._warm_failures
+                                self._managed_model_boot_attempted=False
                             self._model_inference_verified=False
                             self._model_inference_error=type(exc).__name__+': '+str(exc)[:250]
                     remote=ollama_status(self._managed_model.endpoint_for(endpoint),force=True)
                     if not remote.get('ok'):
-                        if self._managed_model_boot_attempted and not self._model_inference_verified:
+                        if (self._managed_model_boot_attempted or getattr(self,'_warm_failures',0)) and not self._model_inference_verified:
                             row={'ready':False,'mode':'IA LOCAL NO INICIADA','phase':'FAILED','models':[],
                                  'error':self._model_inference_error,'detail':'El inicio de la IA falló: '+self._model_inference_error+'. VER MOTIVO Y REGISTRO conserva la salida del motor.'}
                         else:

@@ -209,19 +209,6 @@ class StudioController:
             self.emit('notice',{'title':title,'body':safe_text(body),'severity':severity})
 
     def operation_notices(self,view):
-        if time.monotonic()>=getattr(self,'_next_media_notice',0):
-            from media_review import video_url
-            for video in (view.get('research') or {}).get('videos',[]):
-                if not isinstance(video,dict) or video.get('status') not in ('metadata_only','captions_unavailable'):
-                    continue
-                try:url=video_url(video.get('url'))
-                except ValueError:continue
-                title='Vídeo sin subtítulos'
-                body='Puedo revisar muestras con tu permiso. Ve a Fuentes y elige Revisar vídeo en chat.'
-                if self.notices.add_once(title,body,'video:'+url,severity='info'):
-                    self.emit('notice',dict(title=title,body=body,severity='info'))
-                    self._next_media_notice=time.monotonic()+3600
-                    break
         for row in view.get('position_closures') or []:
             key=row.get('id')
             if row.get('state')!='CONFIRMADO MT5' or not key or key in self._closure_seen:continue
@@ -269,7 +256,8 @@ class StudioController:
         cid=self.assistant.chats.active
         def run():
             try:
-                answer=self.assistant_controls.reply(self,message,'chat:'+str(cid))
+                from studio_guidance import fresh_answer
+                answer=fresh_answer(message,self.view) or self.assistant_controls.reply(self,message,'chat:'+str(cid))
                 if answer is None:
                     receipt=getattr(getattr(self.assistant,'_managed_model',None),'thread_generation',None)
                     if receipt is not None:receipt.model=''
@@ -342,6 +330,9 @@ class StudioController:
         from decision_brain import fast_command,instant_review,simple_order_request,trade_result_text
         from mentor_context import diagnostic_reply,system_question
         if nonliteral_hint(text):return None
+        from studio_guidance import fresh_answer
+        current=fresh_answer(text,self.view)
+        if current:return current
         from studio_presenter import risk_question,entry_explanation
         if risk_question(text):
             return entry_explanation(snapshot,bool(self.cfg.get('desktop',{}).get('privacy',True)))

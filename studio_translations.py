@@ -8,6 +8,11 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'ANÁLISIS AUTOMÁTICO':'BACKGROUND ANALYSIS',
+    'Conseguir API':'Get API key',
+    'Abrir región':'Find region',
+    'ABRIR YOUTUBE CON PERMISO':'OPEN YOUTUBE WITH PERMISSION',
+    'CONFIGURAR ENTRADAS':'ENTRY SETTINGS',
     'DISTRIBUCIÓN Y BOTONES':'LAYOUT AND BUTTONS',
     'Mapa por instrumento':'Pending map by instrument',
     'DIRECTOS Y ESTRATEGIAS':'LIVE STREAMS AND STRATEGIES',

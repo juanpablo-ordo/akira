@@ -73,7 +73,7 @@ def current(row,now):
 
 def stream(row,client=public_client):
     channel=BY_NAME[row['name']]
-    with client(format='worst[protocol^=m3u8][vcodec!=none][acodec!=none][height<=480]') as ydl:
+    with client(format='worst[protocol^=m3u8][height<=480]/worst[protocol^=m3u8]/worstaudio[protocol^=m3u8]/worst[protocol=https]/worstaudio[protocol=https]') as ydl:
         info=ydl.extract_info(video_url(row['url']),download=False)
     same=info.get('channel_id')==channel
     if channel.startswith('@'):
@@ -104,8 +104,8 @@ def inspect_live(row,root,settings,cancel,show):
         folder=Path(d)
         target=folder/'capture.mp4'
         args=[imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-loglevel','error','-protocol_whitelist',
-              'https,tls,tcp,crypto','-rw_timeout','5500000','-live_start_index','-1','-i',url,
-              '-map','0:v:0','-map','0:a:0','-t',str(SAMPLE_SECONDS),'-threads','1','-vf','fps=2,scale=480:-2',
+              'https,tls,tcp,crypto','-rw_timeout','5500000',*(['-live_start_index','-1'] if 'm3u8' in url or 'manifest' in url else []),'-i',url,
+              '-map','0:v:0?','-map','0:a:0','-t',str(SAMPLE_SECONDS),'-threads','1','-vf','fps=2,scale=480:-2',
               '-c:v','libx264','-preset','ultrafast','-ac','1','-ar','16000','-c:a','aac','-fs','8000000',str(target)]
         with subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                               creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as child:

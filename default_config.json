@@ -275,6 +275,7 @@
   "research": {
     "enabled": true,
     "refresh_minutes": 2.0,
+    "media_migrated": false,
     "youtube": false,
     "investing": true,
     "coinglass": false,

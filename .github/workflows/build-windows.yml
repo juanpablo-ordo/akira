@@ -7,7 +7,7 @@ on:
       version:
         description: Versión de entrega
         type: choice
-        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4', '1.0.5', '1.0.6', '1.0.7', '1.0.8', '1.0.9']
+        options: ['auto', '0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.4.1', '0.4.2', '0.4.3', '0.5.0', '0.5.1', '0.5.10', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4', '1.0.5', '1.0.6', '1.0.7', '1.0.8', '1.0.9', '1.0.10']
         default: 'auto'
   push:
     branches:
@@ -28,6 +28,7 @@ on:
       - akira-0.5.10-clasica
       - akira-1-clasica
       - akira-1.0.8-investigacion
+      - akira-1.0.10-autonomia
       - akira-1.0.9-rendimiento
 
 permissions:
@@ -42,7 +43,7 @@ concurrency:
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
-  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1.0.9-rendimiento' && '1.0.9') || (github.ref_name == 'akira-1.0.8-investigacion' && '1.0.8') || (github.ref_name == 'akira-1-clasica' && '1.0.7') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
+  AKIRA_RELEASE_VERSION: ${{ (inputs.version != 'auto' && inputs.version) || (github.ref_name == 'akira-1.0.10-autonomia' && '1.0.10') || (github.ref_name == 'akira-1.0.9-rendimiento' && '1.0.9') || (github.ref_name == 'akira-1.0.8-investigacion' && '1.0.8') || (github.ref_name == 'akira-1-clasica' && '1.0.7') || (github.ref_name == 'akira-0.5.10-clasica' && '0.5.10') || (github.ref_name == 'akira-0.5-integral' && '0.5.0') || (github.ref_name == 'akira-0.4.2-correcciones-gustavo' && '0.4.3') || (github.ref_name == 'akira-0.3-web-voz-recuperacion' && '0.4.2') || (github.ref_name == 'akira-0.3' && '0.3.0') || '0.1.0' }}
 
 jobs:
   build-windows:
@@ -79,6 +80,15 @@ jobs:
           import json
           from pathlib import Path
           report={}
+          from public_media import failure
+          from live_markets import CHANNELS, probe
+          from winrt.windows.media.ocr import OcrEngine
+          from winrt.windows.graphics.imaging import SoftwareBitmap
+          for channel in (CHANNELS[0],CHANNELS[6]):
+              try:
+                  report[channel[0]]=probe(channel[0])['status']
+              except Exception as error:
+                  report[channel[0]]=failure(error)[0]
           answer,rows=lookup('¿Quién es Whatever Tomorrow?',None)
           report['answer']=answer
           report['matches']=len(rows)

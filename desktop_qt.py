@@ -271,7 +271,11 @@ class StudioWindow(QMainWindow):
         strategy=self.card('ESTRATEGIA DE LA SESIÓN','analysis');controls=QHBoxLayout();self.strategy_selector=ChoiceBox()
         from strategy_lab import definitions
         self.strategy_definitions={row['id']:row for row in definitions()}
-        for row in self.strategy_definitions.values():self.strategy_selector.addItem(row['name']+(' · en prueba' if row.get('spec') else ''),row['id'])
+        from studio_guidance import title as strategy_title
+        for row in self.strategy_definitions.values():self.strategy_selector.addItem(strategy_title(row),row['id'])
+        config_entry=self.btn('CONFIGURAR ENTRADAS',lambda:self.open_settings(0))
+        config_entry.setProperty('new_key','entry-settings')
+        controls.addWidget(config_entry)
         self.strategy_selector.setCurrentIndex(max(0,self.strategy_selector.findData((self.cfg.get('strategy_choice') or {}).get('selected','AKIRA_ADAPTATIVA'))));controls.addWidget(self.strategy_selector,1);controls.addWidget(self.btn('APLICAR ESTRATEGIA',self.apply_strategy,'primary'));strategy.body.addLayout(controls);self.strategy_description=QTextBrowser();self.strategy_description.setMinimumHeight(100);strategy.body.addWidget(self.strategy_description);self.strategy_selector.currentIndexChanged.connect(self.describe_strategy);self.describe_strategy();left.addWidget(strategy,2)
         card=self.card('CANDIDATAS Y PENDIENTES','pending');self.pending_table=self.table(['Símbolo','Tipo','Entrada','SL','TP','RR','Estado','Motivo / contexto']);self.pending_table.setColumnWidth(0,100);self.pending_table.setColumnWidth(7,300);self.pending_table.itemSelectionChanged.connect(self.pending_selected);card.body.addWidget(self.pending_table,1);left.addWidget(card,5)
         timeline=self.card('HISTORIAL DE LA IDEA','clock');self.pending_timeline=label('','muted');self.pending_timeline.setWordWrap(True);timeline.body.addWidget(self.pending_timeline);left.addWidget(timeline)
@@ -367,7 +371,8 @@ class StudioWindow(QMainWindow):
         self.analysis_connection_status.setWordWrap(True);control.body.addWidget(self.analysis_connection_status)
         strategy_row=QHBoxLayout();self.analysis_strategy_selector=ChoiceBox()
         for definition in self.strategy_definitions.values():
-            self.analysis_strategy_selector.addItem(definition['name']+(' · en investigación' if definition.get('spec') else ''),definition['id'])
+            from studio_guidance import title as strategy_title
+            self.analysis_strategy_selector.addItem(strategy_title(definition),definition['id'])
         self.analysis_strategy_selector.setCurrentIndex(self.strategy_selector.currentIndex())
         self.analysis_strategy_selector.currentIndexChanged.connect(self.strategy_selector.setCurrentIndex)
         self.strategy_selector.currentIndexChanged.connect(self.analysis_strategy_selector.setCurrentIndex)
@@ -467,7 +472,7 @@ class StudioWindow(QMainWindow):
         from live_panel import open_panel
         card.body.addWidget(self.btn('DIRECTOS Y ESTRATEGIAS',lambda:open_panel(self),'primary','analysis'))
         card.body.addWidget(self.btn('CALENDARIO ECONÓMICO',self.show_calendar,glyph='analysis'))
-        card.body.addWidget(self.btn('REVISAR VÍDEO EN CHAT',self.review_discovered_video,glyph='chat'))
+        card.body.addWidget(self.btn('ANÁLISIS AUTOMÁTICO',self.review_discovered_video,glyph='analysis'))
         self.source_search=QLineEdit();self.source_search.setPlaceholderText(self.text('Buscar fuente, tipo o descripción…'));self.source_search.textChanged.connect(self.render_sources);card.body.addWidget(self.source_search)
         self.source_table=self.table(['Estado','Fuente','Último intento','Último éxito','Antigüedad','Próxima consulta','APORTE O MOTIVO']);self.source_table.itemSelectionChanged.connect(self.source_selected);card.body.addWidget(self.source_table,1)
         card.body.addWidget(self.btn('ACTUALIZAR AHORA',lambda:self.controller.request({'action':'refresh_sources'}),glyph='refresh'));left.addWidget(card,1)
@@ -556,6 +561,7 @@ class StudioWindow(QMainWindow):
         self.page_index=index;self.book.setCurrentIndex(index)
         for i,nav in enumerate(self.nav):nav.setChecked(i==index)
         self.page_title.setText(self.text(NAV[index]));self.page_description.setText(self.text(DETAILS[index]));self.responsive()
+        for shortcut in getattr(self,'_pins',{}).values():shortcut.sync()
         if index==5:self.render_chat()
         if index in (0,7):self._logs_dirty=True
         if self.controller.view:self.render(self.controller.view)
@@ -657,8 +663,8 @@ class StudioWindow(QMainWindow):
             brain=getattr(avatar,'cortex',None)
             if not brain or avatar.reduce_motion or not brain.isVisible():continue
             # Protect interaction latency, especially when two rigs are visible.
-            cap=8 if self._saving_ui else 30 if self._visual_studio_profile=='Rendimiento' else 16
-            if not self.isActiveWindow() or brain.state=='En espera':cap=min(cap,8)
+            cap=5 if self._saving_ui else 18 if self._visual_studio_profile=='Rendimiento' else 10
+            if not self.isActiveWindow() or brain.state=='En espera':cap=min(cap,5)
             if self.ui_delays and sum(self.ui_delays[-5:])/min(5,len(self.ui_delays))>60:cap=5
             target=min(cap,getattr(brain,'requested_fps',24))
             if brain.timer.interval()!=round(1000/target):brain.set_fps(target)
@@ -684,7 +690,10 @@ class StudioWindow(QMainWindow):
         for event in self.controller.poll():self.handle_event(event)
         if self._snapshot_pending is not None and not self.isMinimized() and now-self._render_at>=self._render_interval:
             view=self._snapshot_pending;self._snapshot_pending=None;self._render_at=now;self.render(view)
-        if self._logs_dirty and self.page_index in (0,7) and not self.isMinimized() and now-self._logs_at>=.3:self.render_logs(visible_only=True);self._logs_dirty=False;self._logs_at=now
+        if self._logs_dirty and self.page_index in (0,7) and not self.isMinimized() and now-self._logs_at>=.8:self.render_logs(visible_only=True);self._logs_dirty=False;self._logs_at=now
+        if getattr(self,'_pins',None) and not self.isMinimized() and now>=getattr(self,'_pin_due',0):
+            self._pin_due=now+.3
+            for shortcut in self._pins.values():shortcut.sync()
         if now>=self._ai_due:
             self._ai_due=now+1
             status={'ready':False,'phase':'DISABLED','detail':'Vista previa · sin modelo conectado'} if self.controller.preview else self.controller.assistant.local_ai_status()
@@ -748,19 +757,9 @@ class StudioWindow(QMainWindow):
         box.open()
 
     def review_discovered_video(self):
-        from media_review import video_url
-        videos={}
-        for row in (self.controller.view.get('research') or {}).get('videos',[]):
-            try:url=video_url(row.get('url'))
-            except (ValueError,AttributeError):continue
-            videos[str(len(videos)+1)+' · '+str(row.get('title') or url)[:95]]=url
-        if not videos:
-            self.information('Vídeos','Todavía no hay vídeos disponibles. También puedes pegar un enlace en el chat y pedir que lo analice.')
-            return
-        selected,ok=QInputDialog.getItem(self,'AKIRA','Elige un vídeo para revisar en el chat',list(videos),0,False)
-        if ok:
-            self.navigate(5)
-            self.chat_entry.setText('Analiza el audio y los fotogramas de este vídeo '+videos[selected])
+        from live_panel import open_panel
+        open_panel(self)
+        self.live_panel.history.parentWidget().setCurrentWidget(self.live_panel.history)
 
     def handle_event(self,event):
         kind,data=event['kind'],event['data']
@@ -930,7 +929,10 @@ class StudioWindow(QMainWindow):
         color='color:'+(INK['green'] if connected else INK['amber'])+';'
         if self.system_connectivity.styleSheet()!=color:self.system_connectivity.setStyleSheet(color)
         ai_ready=bool(self._model_status.get('ready'))
-        self.resource_connectivity.setText('● IA disponible' if ai_ready else '● Respuesta de IA no confirmada')
+        phase=self._model_status.get('phase')
+        state={'IDLE':'IA en reposo','MISSING':'Falta instalar IA','FAILED':'IA sin respuesta · Reparar','ERROR':'Error de IA · Reparar','DISABLED':'Vista previa'}.get(phase,'Comprobando IA…')
+        self.resource_connectivity.setText('● IA disponible' if ai_ready else '● '+state)
+        self.resource_connectivity.setToolTip(str(self._model_status.get('detail','')))
         color='color:'+(INK['green'] if ai_ready else INK['amber'])+';'
         if self.resource_connectivity.styleSheet()!=color:self.resource_connectivity.setStyleSheet(color)
         if self.sensitive_field and self._revealed_identity!=(a.get('login'),a.get('server')):
@@ -976,7 +978,8 @@ class StudioWindow(QMainWindow):
             summary.append('IA: '+str(health.get('provider'))+' · '+str(health.get('model'))+' · '+str(health.get('phase'))+' · primer texto '+str(health.get('first_token_seconds') or '—')+' s')
             if health.get('last_error'):summary.append('Último error IA: '+health['last_error'])
         summary.append('● MT5 conectado' if connected else '◷ Esperando conexión con MT5')
-        summary.extend(symbol+' · '+human(state.get('state') or 'Esperando datos') for symbol,state in (view.get('status') or {}).items())
+        from studio_guidance import activity
+        summary.extend(symbol+' · '+(activity(view,symbol) or human(state.get('state') or 'Esperando datos')) for symbol,state in (view.get('status') or {}).items())
         # Full exact AI order states remain in the order/evidence workspace.
         # Do not put QUEUED/CHANGED_EVIDENCE or provider internals in the
         # small system-state card, where they look like unexplained errors.
@@ -987,7 +990,7 @@ class StudioWindow(QMainWindow):
         if learning:summary.append('Aprendizaje: '+str(learning.get('confirmed_closures',0))+' cierres · '+str(learning.get('validated_models',0))+' modelos validados.')
         self.system_text.setText('\n'.join(summary));self.system_text.setToolTip(full_detail)
         for symbol,(price,status,chart) in (self.home_markets.items() if self.page_index==0 else []):
-            info=(view.get('symbols') or {}).get(symbol) or {};price.setText(number(info.get('bid')));status.setText(market_activity(view,symbol)['text']);chart.set_data((info.get('bars_by_timeframe') or {}).get('M15') or info.get('bars') or [])
+            info=(view.get('symbols') or {}).get(symbol) or {};price.setText(number(info.get('bid')));status.setText((activity(view,symbol)+'\n' if activity(view,symbol) else '')+market_activity(view,symbol)['text']);chart.set_data((info.get('bars_by_timeframe') or {}).get('M15') or info.get('bars') or [])
         if self.page_index==1:self.render_pending()
         elif self.page_index==2:self.render_account()
         elif self.page_index==3:self.render_analysis()
@@ -1197,6 +1200,10 @@ class StudioWindow(QMainWindow):
             report = info.get('movement_m5') or {}
             if report and not stale and v.get('connected') and tf == 'M5':
                 levels.update({'Ruptura superior M5': report['high'], 'Ruptura inferior M5': report['low']})
+            from studio_guidance import bands
+            heat=info.get('liquidity_heatmap') or {}
+            key='historical_intensity' if self.heatmap_scope.currentText()=='Histórico' else 'current_intensity'
+            chart.plot.liquidity=bands(heat,key,stale)
             chart.plot_frame=tf
             chart.plot.display_zone=self.cfg["locale"]["timezone"]
             chart.set_data(bars,levels,overlays,{'rsi14':values.get('rsi'),'macd':values.get('macd'),'atr14':values.get('atr')})
@@ -1204,6 +1211,7 @@ class StudioWindow(QMainWindow):
             chart.setToolTip('\n'.join(series_guide+[f'{name}  {number(value)}' for name,value in levels.items()]))
             legend.setText((f'MT5 · {tf} · última vela cerrada {when(last,self.cfg)}' if last else f'{tf} · sin velas disponibles')+
                 (f' · {self.cfg["locale"]["timezone"]}' if last else '')+
+                ((' · Liquidez '+('modelada' if heat['status']=='PROVIDER_MODELLED' else 'estimada MT5')+' · azul baja / turquesa media / ámbar alta') if chart.plot.liquidity else '')+
                 (' · datos vencidos' if last and stale else '')+
                 (' · vela en formación' if forming and not stale else '')+
                 (' · '+', '.join(overlays) if overlays else '')+
@@ -1293,14 +1301,28 @@ class StudioWindow(QMainWindow):
         if not hasattr(self,'terminal_table'):return
         rows=[];terminal_rows=[];query=self.log_search.text().casefold();kind=self.activity_filter.currentText()
         from activity_events import category_for_event
+        cache=getattr(self,'_log_cache',{})
+        key=(self.cfg.get('locale',{}).get('timezone'),self.private)
+        updated={}
         for i,row in enumerate(self.controller.log_rows):
+            if visible_only and self.page_index==0 and kind=='TODOS' and i>=120:break
+            old=cache.get(id(row))
+            if old and old[0] is row and old[1]==key:
+                item=old[2]
+                updated[id(row)]=old
+                rows.append(item)
+                if not query or query in old[3]:terminal_rows.append(item)
+                continue
             state=str(row.get('state') or row.get('operation') or 'SISTEMA');module=str(row.get('symbol') or 'AKIRA');text=str(row.get('detail') or row.get('message') or '')
             category=category_for_event(row)
             stamp=when(row.get('utc'),self.cfg)
             clock_match=re.search(r'\b\d{2}:\d{2}:\d{2}\b',stamp)
             item=(str(row.get('event_id') or str(row.get('utc'))+module+state+text[:80]),[clock_match.group(0) if clock_match else stamp,module,state,text],{**row,'activity_category':category})
             rows.append(item)
-            if not query or query in (module+state+text).casefold():terminal_rows.append(item)
+            searchable=(module+state+text).casefold()
+            updated[id(row)]=(row,key,item,searchable)
+            if not query or query in searchable:terminal_rows.append(item)
+        self._log_cache=updated
         if not visible_only or self.page_index==7:self.terminal_table.update_rows(terminal_rows)
         if not visible_only or self.page_index==0:
             for tab in self.activity_tabs:tab.setChecked(tab.property('activity_filter')==kind)
@@ -1318,7 +1340,6 @@ class StudioWindow(QMainWindow):
         rows=self.controller.notices.list(limit=4);self.home_notices.setText('\n\n'.join(str(r.get('title'))+'\n'+('Detalle oculto por privacidad.' if self.private else str(r.get('body'))[:160]) for r in rows) or 'Sin avisos recientes.')
         self.home_notices.setToolTip('' if self.private else '\n\n'.join(str(r.get('title'))+'\n'+str(r.get('body')) for r in rows))
     def render_terminal(self):
-        self.render_logs(visible_only=True)
         if self._report_model is None and time.monotonic()>=getattr(self,'_report_due',0):
             self._report_due=time.monotonic()+3
             self.capture_report_preview()
@@ -1661,7 +1682,8 @@ class StudioWindow(QMainWindow):
         if table.rowCount():table.selectRow(0)
     def describe_strategy(self,*args):
         row=self.strategy_definitions.get(self.strategy_selector.currentData()) or {};measured=((self.controller.view.get('research') or {}).get('strategy_lab') or {}).get('strategies') or [];match=next((r for r in measured if r.get('id')==row.get('id')),{});count=sum(int((v.get('realized') or {}).get('n') or 0) for v in (match.get('symbols') or {}).values())
-        set_document(self.strategy_description,'<b>'+html.escape(row.get('name',''))+'</b><p>'+rich_text(row.get('rules',''))+'</p><p>Cierres confirmados medidos: '+str(count)+'. Las variantes en prueba no se declaran rentables sin resultados.</p>')
+        from studio_guidance import title,weakness
+        set_document(self.strategy_description,'<b>'+html.escape(title(row))+'</b><p>'+weakness(row)+'</p><b>Reglas'+'</b><p>'+rich_text(row.get('rules',''))+'</p><p>Cierres confirmados medidos: '+str(count)+'. Las variantes en prueba no se declaran rentables sin resultados.</p>')
     def apply_strategy(self):
         candidate=self.strategy_definitions.get(self.strategy_selector.currentData()) or {}
         if candidate.get('spec'):

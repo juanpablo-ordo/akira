@@ -97,10 +97,30 @@ class SettingsPanel(QWidget):
         else:
             widget=QLineEdit(str(value or ''));read=widget.text
         widget.setMinimumWidth(160);widget.setMaximumWidth(420);widget.setSizePolicy(widget.sizePolicy().horizontalPolicy(),widget.sizePolicy().verticalPolicy())
+        if path.startswith(('capital_protection.','management.','instrument_risk.','runner.','risk.')):
+            from studio_guidance import HELP
+            help=help or HELP.get(path.split('.')[-1],'')
+            widget.setToolTip(help)
+            caption.setToolTip(help)
         if help:
             note=label(help,'muted');note.setWordWrap(True);card.body.addWidget(note)
             if hidden:note.hide()
         row.addWidget(widget,1);card.body.addLayout(row);self.fields[path]=(widget,read);self.initial[path]=copy.deepcopy(read())
+        if isinstance(widget,(QSpinBox,QDoubleSpinBox)) and not hidden:
+            from PySide6.QtWidgets import QToolButton,QAbstractSpinBox
+            widget.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+            step=.001 if 'lot' in path else .05 if path.endswith(('_r','_atr')) else .1 if path.endswith('_pct') else 1
+            widget.setSingleStep(int(step) or 1 if isinstance(widget,QSpinBox) else step)
+            for arrow,action,name in ((Qt.ArrowType.DownArrow,widget.stepDown,'Disminuir'),(Qt.ArrowType.UpArrow,widget.stepUp,'Aumentar')):
+                tool=QToolButton()
+                tool.setArrowType(arrow)
+                tool.setFixedSize(32,30)
+                tool.setAutoRepeat(True)
+                tool.setAccessibleName(name+' · '+title)
+                tool.setToolTip(name+' · '+title)
+                tool.setStyleSheet('QToolButton{background:#123249;color:#9de9ff;border:1px solid #257192;border-radius:6px} QToolButton:hover{background:#21728b} QToolButton:pressed{background:#0c4458}')
+                tool.clicked.connect(action)
+                row.addWidget(tool)
         if hidden:
             caption.hide()
             widget.hide()
@@ -129,7 +149,7 @@ class SettingsPanel(QWidget):
                    help='El mapa de varias zonas comparte el presupuesto y exige separación. Pueden activarse varias antes de que MT5 confirme una cancelación. Prueba en demo.')
         self.field(card,'lot','Lote base',limits=(.001,100))
         self.field(card,'symbols.BTCUSDm','Bitcoin · BTCUSDm');self.field(card,'symbols.XAUUSDm','Oro · XAUUSDm')
-        note=label('Cambia de cuenta en MT5. Cuando Akira detecte la nueva cuenta, autorízala desde Análisis y operación.','muted');note.setWordWrap(True);card.body.addWidget(note)
+        note=label('Para operar, pulsa INICIAR OPERATIVA en la barra superior y verifica la cuenta. Para runners, activa Permitir entradas directas y guarda.','muted');note.setWordWrap(True);card.body.addWidget(note)
     def risk(self):
         before=set(self.fields)
         card=self.card(1,'TUS LÍMITES EN ESTA CUENTA','shield')
@@ -351,6 +371,15 @@ class SettingsPanel(QWidget):
             entry.setPlaceholderText('Guardada' if saved.get(key) else 'Sin configurar')
             row.addWidget(entry,1)
             row.addWidget(button('Mostrar',lambda _=False,name=key:self.reveal_key(name),glyph='eye'))
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            destination={'YOUTUBE_API_KEY':'https://console.cloud.google.com/apis/credentials',
+                         'AZURE_SPEECH_KEY':'https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices',
+                         'AZURE_SPEECH_REGION':'https://learn.microsoft.com/es-es/azure/ai-services/speech-service/regions'}[key]
+            link=button(self.tr.text('Abrir región' if key.endswith('REGION') else 'Conseguir API'),
+                        lambda _=False,url=destination:QDesktopServices.openUrl(QUrl(url)))
+            link.setProperty('new_key','api-'+key)
+            row.addWidget(link)
             card.body.addLayout(row);self.keys[key]=entry
         note=label('Guardar incluye estas claves. Un campo vacío conserva la clave anterior. Guardar no certifica acceso al proveedor.','muted');note.setWordWrap(True);self.tr.bind(note,note.text());card.body.addWidget(note)
         self.add_button(card,'GUARDAR API',self.save_keys,'primary')
@@ -400,7 +429,7 @@ class SettingsPanel(QWidget):
         theme=self.field(card,'studio.theme','Tema',('AKIRA Original','Nebulosa','Océano','Carbono','Aurora','Violeta','Cobre','Noche polar',*self.controller.cfg['studio'].get('theme_profiles',{})));theme.currentTextChanged.connect(self.load_theme)
         for path,title in [('studio.accent','Color principal'),('studio.secondary','Color secundario'),('studio.background_color','Color de fondo')]:self.field(card,path,title)
         self.font_button=button('Tipografía: '+get(self.controller.cfg,'studio.font','Rajdhani'),self.edit_font);card.body.addWidget(self.font_button);self.field(card,'studio.glow','Brillo',limits=(0,100));self.add_button(card,'GUARDAR TEMA PERSONALIZADO',self.save_theme)
-        self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat','Órbitas','Panales','Retícula','Horizonte'))
+        self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat','Órbitas','Panales','Retícula','Horizonte','Circuitos','Escamas','Ondas'))
         from portal_editor import editor
         self.add_button(card,'DISTRIBUCIÓN Y BOTONES',lambda:editor(self.window))
         self.add_button(card,'RESTAURAR DISEÑO ORIGINAL',self.restore_style)
