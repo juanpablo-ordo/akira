@@ -9,6 +9,9 @@ from email.utils import parsedate_to_datetime
 from providers import _public_json,parse_rss,_freshness_weight,lexical_bias
 
 NEWS_FEEDS={
+ 'Gold markets':'https://news.google.com/rss/search?q=XAUUSD+OR+gold+prices+when:1d&hl=en-US&gl=US&ceid=US:en',
+ 'India mercados':'https://news.google.com/rss/search?q=gold+price+OR+bitcoin+when:1d&hl=en-IN&gl=IN&ceid=IN:en',
+ 'Japón mercados':'https://news.google.com/rss/search?q=%E9%87%91%E4%BE%A1%E6%A0%BC+OR+%E3%83%93%E3%83%83%E3%83%88%E3%82%B3%E3%82%A4%E3%83%B3+when:1d&hl=ja&gl=JP&ceid=JP:ja',
  'CoinDesk Bitcoin':'https://www.coindesk.com/arc/outboundfeeds/rss/',
  'Bitcoin en prensa':'https://news.google.com/rss/search?q=Bitcoin+OR+BTC+when:1d&hl=es-419&gl=GT&ceid=GT:es-419',
  'Federal Reserve':'https://www.federalreserve.gov/feeds/press_all.xml',

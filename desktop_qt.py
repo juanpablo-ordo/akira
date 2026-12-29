@@ -40,6 +40,7 @@ def stylesheet(studio):
     p=palette_for(studio);accent=p['CYAN'];secondary=p['PINK'];scale=max(.6,min(1.6,int(studio.get('font_scale',100))/100))
     family=str(studio.get('font') or 'Rajdhani').replace('"','').replace(';','')
     alpha=155 if studio.get('wallpaper',{}).get('enabled') else 245
+    if studio.get('panel_texture') in ('Órbitas','Panales','Retícula','Horizonte'):alpha=min(alpha,193)
     panel=QColor(p['PANEL']);card=QColor(p['CARD']);glow=max(0,min(100,int(studio.get('glow',65))))/100
     rgba=lambda color,a:f'rgba({color.red()},{color.green()},{color.blue()},{a})'
     border=QColor(p['LINE']);light=QColor(accent);border=QColor(round(border.red()*(1-glow*.4)+light.red()*glow*.4),round(border.green()*(1-glow*.4)+light.green()*glow*.4),round(border.blue()*(1-glow*.4)+light.blue()*glow*.4)).name()
@@ -143,6 +144,8 @@ class StudioWindow(QMainWindow):
         self.animation_timer=QTimer(self);self.animation_timer.setInterval(80);self.animation_timer.timeout.connect(self.animate);self.animation_timer.start()
         self._last_ui_tick=time.monotonic();self.ui_delays=[];self._last_history=None
         self._layout_file=QSettings(str(Path(folder)/'studio/window.ini'),QSettings.Format.IniFormat)
+        from portal_editor import install
+        install(self)
         saved=self._layout_file.value('geometry')
         if saved:
             self.restoreGeometry(saved)
@@ -254,6 +257,9 @@ class StudioWindow(QMainWindow):
         self.resource_connectivity=label('● IA sin verificar','muted');resource.body.addWidget(self.resource_connectivity)
         self.resource_wave=SignalWave();self.resource_wave.status_source='ai'
         resource.body.addWidget(self.resource_wave);right.addWidget(resource,1)
+
+        self._home_cards={'activity':(activity,3),'coverage':(coverage,2),
+                          'system':(system,3),'quick':(quick,1),'resource':(resource,1)}
 
     def build_pending(self):
         _,layout=self.page();top=QHBoxLayout();self.pending_metrics={}
@@ -458,6 +464,8 @@ class StudioWindow(QMainWindow):
 
     def build_sources(self):
         _,layout=self.page();self.sources_split,(left,right)=self.split(layout,(3,2));card=self.card('FUENTES EN TIEMPO REAL','sources')
+        from live_panel import open_panel
+        card.body.addWidget(self.btn('DIRECTOS Y ESTRATEGIAS',lambda:open_panel(self),'primary','analysis'))
         card.body.addWidget(self.btn('CALENDARIO ECONÓMICO',self.show_calendar,glyph='analysis'))
         card.body.addWidget(self.btn('REVISAR VÍDEO EN CHAT',self.review_discovered_video,glyph='chat'))
         self.source_search=QLineEdit();self.source_search.setPlaceholderText(self.text('Buscar fuente, tipo o descripción…'));self.source_search.textChanged.connect(self.render_sources);card.body.addWidget(self.source_search)
@@ -642,7 +650,19 @@ class StudioWindow(QMainWindow):
 
     def animate(self):
         if self.isMinimized() or not self.isVisible():
+            for avatar in self.avatars:
+                if hasattr(avatar,'cortex'):avatar.cortex.timer.stop()
             self.animation_timer.setInterval(750);return
+        for avatar in self.avatars:
+            brain=getattr(avatar,'cortex',None)
+            if not brain or avatar.reduce_motion or not brain.isVisible():continue
+            # Protect interaction latency, especially when two rigs are visible.
+            cap=8 if self._saving_ui else 30 if self._visual_studio_profile=='Rendimiento' else 16
+            if not self.isActiveWindow() or brain.state=='En espera':cap=min(cap,8)
+            if self.ui_delays and sum(self.ui_delays[-5:])/min(5,len(self.ui_delays))>60:cap=5
+            target=min(cap,getattr(brain,'requested_fps',24))
+            if brain.timer.interval()!=round(1000/target):brain.set_fps(target)
+            if not brain.timer.isActive():brain.timer.start()
         self.director.refresh()
         # Saving mode is a power policy, not a cosmetics-only animation rate.
         # A pending blink from another state must not keep refreshing at 20 FPS
@@ -744,7 +764,12 @@ class StudioWindow(QMainWindow):
 
     def handle_event(self,event):
         kind,data=event['kind'],event['data']
+        if kind in ('live_frame','live_result'):
+            if hasattr(self,'live_panel'):self.live_panel.receive(kind,data)
+            return
         if kind=='snapshot':
+            from live_panel import suggest
+            suggest(self,data)
             if self._report_model is not None and self._report_model['snapshot'].get('account_ref')!=self.controller.report_view().get('account_ref'):
                 self.clear_report_preview()
             required=data.get('required_pending_reviews') or []
@@ -902,10 +927,12 @@ class StudioWindow(QMainWindow):
         self.view=view;a=view.get('account') or {};currency=a.get('currency','USD');mode=view.get('mode',self.cfg['mode']);gate=view.get('execution_gate') or {}
         connected=bool(view.get('connected'));self.connection.setText(('● '+self.text('CONECTADO')) if connected else '● '+self.text('ESPERANDO MT5'))
         self.system_connectivity.setText('● MT5 conectado' if connected else '● MT5 no conectado')
-        self.system_connectivity.setStyleSheet('color:'+(INK['green'] if connected else INK['amber'])+';')
+        color='color:'+(INK['green'] if connected else INK['amber'])+';'
+        if self.system_connectivity.styleSheet()!=color:self.system_connectivity.setStyleSheet(color)
         ai_ready=bool(self._model_status.get('ready'))
         self.resource_connectivity.setText('● IA disponible' if ai_ready else '● Respuesta de IA no confirmada')
-        self.resource_connectivity.setStyleSheet('color:'+(INK['green'] if ai_ready else INK['amber'])+';')
+        color='color:'+(INK['green'] if ai_ready else INK['amber'])+';'
+        if self.resource_connectivity.styleSheet()!=color:self.resource_connectivity.setStyleSheet(color)
         if self.sensitive_field and self._revealed_identity!=(a.get('login'),a.get('server')):
             self.hide_sensitive(redraw=False)
         if connected!=getattr(self,'_connection_ready',None):
@@ -2227,6 +2254,7 @@ class StudioWindow(QMainWindow):
         finally:self._tray_exit=False
 
     def closeEvent(self,event):
+        if hasattr(self,'live_panel'):self.live_panel.close()
         interactive=not self.controller.preview and self.controller._services_started
         maintenance=getattr(self,'_maintenance_exit',False)
         background=self.cfg['desktop'].get('close_behavior')=='background'

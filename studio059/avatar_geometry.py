@@ -2,14 +2,23 @@
 import math
 import random
 
-SHAPES = ("Cerebro", "Samoyedo")
+SHAPES = ("Cerebro", "Samoyedo", "Alien", "Visor")
 
 
 def geometry(shape="Cerebro"):
     if shape not in SHAPES:
         raise ValueError("Forma de avatar inválida")
     rng = random.Random(42)
-    if shape == "Samoyedo":
+    if shape == "Alien":
+        outline=[(math.cos(t)*(1-.32*math.sin(t)),math.sin(t)*1.08-.05)
+                 for t in (i*math.tau/32 for i in range(32))]
+        regions=((0,-.30,.92,.61,60),(0,.45,.46,.38,20))
+    elif shape == "Visor":
+        half=[(0,-1),(-.59,-1),(-.88,-.73),(-.88,-.39),(-1,-.34),
+              (-1,.37),(-.73,.45),(-.51,.84),(-.28,.94)]
+        outline=half+[(-x,y) for x,y in reversed(half)]
+        regions=((0,-.62,.68,.26,40),(0,.44,.58,.33,28))
+    elif shape == "Samoyedo":
         outline = [(-.97,-.04),(-.91,-.26),(-.79,-.43),(-.83,-.91),(-.69,-1.04),(-.35,-.66),(0,-.75),(.35,-.66),(.69,-1.04),(.83,-.91),(.79,-.43),(.91,-.26),(.97,-.04),(.83,.19),(.92,.35),(.66,.32),(.73,.51),(.47,.47),(.35,.70),(0,.91),(-.35,.70),(-.47,.47),(-.73,.51),(-.66,.32),(-.92,.35),(-.83,.19)]
         regions = ((0,-.11,.72,.49,43),(-.62,-.67,.15,.22,9),(.62,-.67,.15,.22,9),(0,.49,.46,.25,18))
     else:

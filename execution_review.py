@@ -18,7 +18,14 @@ def facts(plan,snapshot):
     for k in ('balance','equity','margin_free'):
         v=(snapshot.get('account') or {}).get(k)
         if isinstance(v,(int,float)) and math.isfinite(v):out['account.'+k]=v
-    for i,event in enumerate((snapshot.get('research') or {}).get('events',[])[:3]):
+    from tactical_context import evidence
+    context=snapshot.get('research') or {}
+    now=snapshot.get('as_of_utc') or snapshot.get('updated')
+    if isinstance(now,(int,float)):
+        for key,val in evidence(plan['symbol'],context,now).items():
+            out['context.'+key]=val
+    relevant=[event for event in context.get('events',[]) if plan['symbol'] in event.get('symbols',[])]
+    for i,event in enumerate(relevant[:3]):
         if plan['symbol'] not in event.get('symbols',[]):continue
         out[f'event.{i}.headline']=str(event.get('title',''))[:240]
         out[f'event.{i}.published_utc']=event.get('published_utc')

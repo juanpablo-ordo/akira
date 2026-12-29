@@ -80,11 +80,29 @@ class Brain(QWidget):
         def line(path,width,color):
             c=QColor(color);c.setAlpha(int(75*self.glow));pen=QPen(c,width*2.7);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen);p.setBrush(Qt.BrushStyle.NoBrush);p.drawPath(path)
             pen=QPen(QColor("#e8fdff"),width);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen);p.drawPath(path)
-        for x in (-.33,.33):
+        for x in ((-.33,.33) if self.avatar_shape=="Samoyedo" else ()):
             path=QPainterPath(QPointF((x-.13)*scale,.045*scale))
             if v["smile"]>.35 and eye<.8:path.quadTo(QPointF(x*scale,(-.20*eye-.02)*scale),QPointF((x+.13)*scale,.045*scale))
             else:path.cubicTo(QPointF((x-.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,(-.28*eye)*scale),QPointF((x+.13)*scale,.045*scale))
             line(path,max(2,scale*.04),primary)
+        if self.avatar_shape in ("Alien","Visor"):
+            p.save()
+            p.setBrush(QColor('#050f1c'))
+            p.setPen(QPen(primary,max(1.3,scale*.025)))
+            if self.avatar_shape=="Alien":
+                for sign in (-1,1):
+                    p.save()
+                    p.translate(sign*.43*scale,-scale*.06)
+                    p.rotate(-sign*32)
+                    p.drawEllipse(QPointF(0,0),scale*.35,max(.04,eye*.20)*scale)
+                    p.setBrush(primary)
+                    p.drawEllipse(QPointF(0,0),scale*.07,scale*.09*eye)
+                    p.restore()
+            else:
+                p.drawRoundedRect(QRectF(-.8*scale,-.36*scale,1.6*scale,.64*scale),scale*.22,scale*.22)
+                p.setPen(QPen(secondary,max(2.,scale*.07*eye)))
+                p.drawLine(QPointF(-.61*scale,-.05*scale),QPointF(.61*scale,-.05*scale))
+            p.restore()
         nose=QPainterPath(QPointF(-.09*scale,.145*scale));nose.quadTo(QPointF(0,.09*scale),QPointF(.09*scale,.145*scale));nose.quadTo(QPointF(.04*scale,.23*scale),QPointF(0,.23*scale));nose.quadTo(QPointF(-.04*scale,.23*scale),QPointF(-.09*scale,.145*scale));nose.closeSubpath()
         if self.avatar_shape=="Samoyedo":
             p.setPen(QPen(primary,max(1.5,scale*.013)));p.setBrush(QBrush(QColor('#0a1728')));p.drawPath(nose)

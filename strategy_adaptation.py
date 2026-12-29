@@ -25,6 +25,10 @@ RULES = {
     'VOLUME': {'name': 'Confirmar volumen M15', 'terms': ('volumen', 'volume'), 'rule': 'volume_ratio M15 >= 1'},
     'RSI': {'name': 'Evitar extensión RSI M15', 'terms': ('rsi', 'sobrecompra', 'sobreventa'), 'rule': 'LONG: RSI 40–65; SHORT: RSI 35–60'},
     'CONFLUENCE': {'name': 'Confluencia adaptativa AKIRA', 'terms': (), 'rule': 'Dirección H1 >= 0.35 + volumen M15 >= 1 + RSI de recuperación. Combinación estudiada como hipótesis independiente.'},
+    'ORDERLY_BREAKOUT': {'name':'Ruptura con participación moderada', 'terms':('retest','breakout','ruptura','retesteo'),
+        'rule':'H1 a favor, volumen relativo M15 entre 1 y 2 y RSI sin extensión. Se compara con la estrategia base.'},
+    'PULLBACK': {'name':'Retroceso dentro de tendencia', 'terms':('pullback','retroceso','retracement'),
+        'rule':'LIMIT con H1 a favor y RSI M15 en recuperación. Se descarta un giro fuerte en contra.'},
 }
 MAX_TRIALS = 100000
 
@@ -43,6 +47,18 @@ def condition(code, plan, frames):
         return None if any(p is None for p in parts) else all(parts)
     side = int(value(plan, 'side', 0))
     if side not in (-1, 1): return None
+    if code in ('ORDERLY_BREAKOUT','PULLBACK'):
+        if code=='PULLBACK' and str(value(plan,'kind','')).upper()!='LIMIT':return None
+        if code=='ORDERLY_BREAKOUT' and str(value(plan,'kind','')).upper()!='STOP' and value(plan,'lane','')!='RUNNER':return None
+        trend=condition('H1_ALIGNMENT',plan,frames)
+        m15=frames.get('M15') or {}
+        ratio=m15.get('volume_ratio')
+        rsi=m15.get('rsi')
+        if trend is None or not all(type(x) in (float,int) and math.isfinite(x) for x in (ratio,rsi)):return None
+        if not 0<=rsi<=100 or ratio<=0:return None
+        aligned=side*(rsi-50)
+        if code=='ORDERLY_BREAKOUT':return trend and 1<=ratio<=2 and 0<=aligned<=15
+        return trend and ratio<=1.5 and -10<=aligned<=5
     frame = frames.get('H1' if code == 'H1_ALIGNMENT' else 'M15') or {}
     field = 'trend' if code == 'H1_ALIGNMENT' else 'volume_ratio' if code == 'VOLUME' else 'rsi'
     raw = frame.get(field)

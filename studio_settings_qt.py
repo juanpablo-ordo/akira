@@ -124,6 +124,9 @@ class SettingsPanel(QWidget):
         self.field(card,'execution.pending_only','Permitir entradas directas',((True,'Desactivadas · solo nuevas pendientes'),(False,'Activadas · permite entradas directas')),
                    help='La selección se aplica a nuevas entradas a mercado. La gestión de posiciones propias abiertas conserva sus protecciones.')
         note=label('Cada nueva exposición requiere dictamen neuronal vigente, validación de riesgo y comprobación en MetaTrader 5.','muted');note.setWordWrap(True);card.body.addWidget(note)
+        self.field(card,'pending.max_same_side_orders','Mapa por instrumento',
+                   ((1,'Clásico · 1 por dirección'),(2,'Dos zonas · hasta 4 pendientes'),(3,'Tres zonas · hasta 6 pendientes')),
+                   help='El mapa de varias zonas comparte el presupuesto y exige separación. Pueden activarse varias antes de que MT5 confirme una cancelación. Prueba en demo.')
         self.field(card,'lot','Lote base',limits=(.001,100))
         self.field(card,'symbols.BTCUSDm','Bitcoin · BTCUSDm');self.field(card,'symbols.XAUUSDm','Oro · XAUUSDm')
         note=label('Cambia de cuenta en MT5. Cuando Akira detecte la nueva cuenta, autorízala desde Análisis y operación.','muted');note.setWordWrap(True);card.body.addWidget(note)
@@ -397,7 +400,9 @@ class SettingsPanel(QWidget):
         theme=self.field(card,'studio.theme','Tema',('AKIRA Original','Nebulosa','Océano','Carbono','Aurora','Violeta','Cobre','Noche polar',*self.controller.cfg['studio'].get('theme_profiles',{})));theme.currentTextChanged.connect(self.load_theme)
         for path,title in [('studio.accent','Color principal'),('studio.secondary','Color secundario'),('studio.background_color','Color de fondo')]:self.field(card,path,title)
         self.font_button=button('Tipografía: '+get(self.controller.cfg,'studio.font','Rajdhani'),self.edit_font);card.body.addWidget(self.font_button);self.field(card,'studio.glow','Brillo',limits=(0,100));self.add_button(card,'GUARDAR TEMA PERSONALIZADO',self.save_theme)
-        self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat'))
+        self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat','Órbitas','Panales','Retícula','Horizonte'))
+        from portal_editor import editor
+        self.add_button(card,'DISTRIBUCIÓN Y BOTONES',lambda:editor(self.window))
         self.add_button(card,'RESTAURAR DISEÑO ORIGINAL',self.restore_style)
         card=self.card(4,'FONDO DE LA APLICACIÓN','layers')
         self.field(card,'studio.wallpaper.enabled','Activar fondo personalizado')
@@ -410,7 +415,7 @@ class SettingsPanel(QWidget):
         self.fields['studio.wallpaper.max_memory_mb'][0].setToolTip('Límite del proceso decodificador en Windows. Los fotogramas de la interfaz tienen un presupuesto adicional acotado; no es un límite de memoria de toda la aplicación.')
         self.wallpaper_status=label('','muted');self.wallpaper_status.setWordWrap(True);card.body.addWidget(self.wallpaper_status)
         card=self.card(4,'AVATAR PROCEDURAL','chat')
-        self.field(card,'studio.avatar_shape','Forma del avatar',('Samoyedo','Cerebro'))
+        self.field(card,'studio.avatar_shape','Forma del avatar',('Samoyedo','Cerebro','Alien','Visor'))
         self.field(card,'studio.avatar_fps','Fluidez del avatar (FPS)',limits=(5,60))
         self.field(card,'studio.avatar_autonomous','Gestos autónomos')
         self.field(card,'studio.avatar_learn','Guardar variaciones de gestos')
@@ -469,6 +474,12 @@ class SettingsPanel(QWidget):
         for path,value in self.extra.items():put(result,path,copy.deepcopy(value))
         if self.avatar_touched or self.avatar!=self.avatar_initial:result['studio']['avatar']=copy.deepcopy(self.avatar)
         result.dirty_paths=set(self.touched)|set(self.extra)
+        if 'pending.max_same_side_orders' in self.touched:
+            count=result['pending']['max_same_side_orders']
+            chosen=dict(max_own_map_orders=2*count,one_order_per_direction=count==1,
+                        multi_zone_structural_slots=count>1,oco_cancel_opposite_on_fill=True)
+            result['pending'].update(chosen)
+            result.dirty_paths.update('pending.'+k for k in chosen)
         if self.avatar_touched or self.avatar!=self.avatar_initial:result.dirty_paths.add('studio.avatar')
         voice=result['studio']['language_voice_in'];result['voice']['language']=None if voice=='auto' else voice.split('-')[0]
         return result

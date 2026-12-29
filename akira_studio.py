@@ -138,7 +138,7 @@ def validate_studio(value):
     if not 60<=int(c['font_scale'])<=160:raise ValueError('Escala de fuente fuera de 60–160%')
     if not 0<=int(c['glow'])<=100:raise ValueError('Brillo fuera de rango')
     if c['call_backend'] not in ('local','azure'):raise ValueError('Proveedor de voz inválido')
-    if c['avatar_shape'] not in ('Samoyedo','Cerebro'):raise ValueError('Forma de avatar inválida')
+    if c['avatar_shape'] not in ('Samoyedo','Cerebro','Alien','Visor'):raise ValueError('Forma de avatar inválida')
     if type(c['avatar_fps']) is not int or not 5<=c['avatar_fps']<=60:raise ValueError('FPS del avatar fuera de rango')
     if type(c['avatar_autonomous']) is not bool or type(c['avatar_learn']) is not bool:raise ValueError('Preferencias de gestos inválidas')
     for key,low,high in (('avatar_motion',0,100),('avatar_speed',50,180)):

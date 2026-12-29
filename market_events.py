@@ -28,6 +28,8 @@ def event_alerts(news,now,maximum_age=86400):
         text=''.join(c for c in unicodedata.normalize('NFKD',title.casefold()) if not unicodedata.combining(c))
         crypto=bool(re.search(r'\b(bitcoin|btc|binance|coinbase|kraken|bybit|crypto|cripto\w*)\b',text))
         gold=bool(re.search(r'\b(gold|oro|xau\w*|inflation|inflacion|fed|federal reserve|interest rate\w*|tasas? de interes|dolar|dollar|geopolit\w*)\b',text))
+        crypto=crypto or 'ビットコイン' in title or 'बिटकॉइन' in title
+        gold=gold or any(k in title for k in ('金価格','ゴールド','सोने','सोना'))
         category=('SECURITY' if re.search(r'\b(hack\w*|exploit\w*|breach|robo|ataque|security incident|unauthorized|compromis\w*)\b',text)
                   else 'VENUE_STATUS' if re.search(r'\b(withdraw\w*|retiro\w*|outage|suspend\w*|resum\w*)\b',text)
                   else 'MACRO' if gold else '')

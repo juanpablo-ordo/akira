@@ -544,7 +544,6 @@ class Engine:
             if g.owned_order(o):represented.append(self.planner.pending_slot(p.side,p.kind,p))
         options=[];skipped=set()
         for p in plans:
-            quality=self.evaluate_entry_quality(p)
             # Una dirección ya ocupada no necesita repetir valoraciones de todas
             # sus alternativas al completar el otro lado en la misma vuelta.
             slot=self.planner.pending_slot(p.side,p.kind,p)
@@ -561,6 +560,7 @@ class Engine:
                     skipped.add((p.side,reason))
                 continue
             try:
+                quality=self.evaluate_entry_quality(p)
                 # All broker geometry/risk checks apply, even before selection.
                 allowed,detail,risk=g.pending_budget_status(p,snap,evaluation=evaluation)
                 check={'key':p.key,'kind':p.kind,'side':p.side,'allowed':allowed,'detail':detail,'risk_usd':risk or None}
@@ -772,7 +772,7 @@ class Engine:
     def directional_scenarios(self,symbol,snap=None,evaluation=None,ledger=None):
         """Muestra el mapa instantáneo por cuadrante: BUY/SELL × LIMIT/STOP.
 
-        Engine sigue ejecutando como máximo una pendiente por dirección. La tabla
+        Los cupos dependen del mapa y el riesgo conjunto. La tabla
         puede enseñar hasta cuatro parámetros para que sea evidente qué está
         preparando Akira para retroceso y ruptura, incluso si Gateway bloquea uno.
         """
@@ -943,8 +943,10 @@ class Engine:
         stats=ctx.get('scenario_learning',{}).get(symbol,{})
         if (stats.get('state'),stats.get('direction'))!=(setup['state'],setup.get('direction')):
             stats={}
-        return {**setup,'external':external,'learning':stats,
-                'summary':' '.join(x for x in (setup['detail'],external.get('detail'),stats.get('detail')) if x)}
+        from tactical_context import tactical
+        tactic=tactical(symbol,self.planner.caches[symbol].frames,setup,ctx,self.g.clock())
+        return {**setup,'external':external,'learning':stats,'tactic':tactic,
+                'summary':' '.join(x for x in (setup['detail'],tactic['detail'],external.get('detail'),stats.get('detail')) if x)}
 
     def research_snapshot(self):
         out={}
@@ -1235,6 +1237,19 @@ class Engine:
                 return {'ok':False,'error':'Instrumento no configurado.'}
             return ticks(g.api,cmd['symbol'],g.clock())
         if action=='assistant_snapshot':return {'ok':True,'snapshot':self.view()}
+        if action=='live_sample':
+            from live_markets import current,classify
+            if not self.context or not self.context.source_enabled('directos'):
+                return {'ok':False,'error':'Directos desactivados.'}
+            now=g.clock()
+            with self.context.lock:
+                found=(self.context.sources.get('directos') or {}).get('data',{}).get('rows',[])
+                match=next((r for r in found if current(r,now) and r['name']==cmd.get('name') and r['url']==cmd.get('url')),None)
+                observed=cmd.get('observed')
+                if not match or not isinstance(observed,(int,float)) or not 0<=now-observed<=90:
+                    return {'ok':False,'error':'El directo cambió o la muestra venció.'}
+                self.context.live_samples[match['name']]=dict(name=match['name'],observed=observed,cues=classify(cmd.get('body','')))
+            return {'ok':True,'detail':'Muestra parcial recibida. Solo se evalúan indicios de saturación.'}
         if action=='refresh_sources':
             if self.context:
                 with self.context.lock:
@@ -1629,7 +1644,8 @@ class Engine:
         setup=self.scenario_report(plan.symbol)
         if setup:
             from market_scenarios import defer_reason
-            reason=defer_reason(plan,setup,setup['external'])
+            from tactical_context import caution
+            reason=caution(plan,setup.get('tactic',{})) or defer_reason(plan,setup,setup['external'])
             evidence['scenario']=setup
             strict=self.cfg['execution'].get('require_primary_structural_engine',True)
             if plan.lane=='PENDING':

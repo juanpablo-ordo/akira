@@ -393,7 +393,8 @@ class AvatarWidget(QWidget):
         brain.motion.intensity=max(0.,min(1.,float(options.get('avatar_motion',80))/100))
         brain.motion.speed=max(.5,min(1.8,float(options.get('avatar_speed',100))/100))
         brain.glow=max(0.,min(1.,float(options.get('glow',65))/100))
-        brain.set_fps(8 if self.reduce_motion else options.get('avatar_fps',24))
+        brain.requested_fps=options.get('avatar_fps',24)
+        brain.set_fps(8 if self.reduce_motion else brain.requested_fps)
         if self.reduce_motion or not brain.isVisible():
             brain.timer.stop()
         elif not brain.timer.isActive():

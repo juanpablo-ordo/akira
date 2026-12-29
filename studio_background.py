@@ -284,6 +284,25 @@ class BackgroundSurface(QWidget):
             texture=self.style.get('panel_texture','Neon grid');line=QColor(colors['LINE']);line.setAlpha(60);g.setPen(QPen(line,.5))
             if texture=='Neon grid':
                 for x in range(-self.height(),self.width(),100):g.drawLine(x,0,x+self.height(),self.height())
+            elif texture in ('Órbitas','Panales','Retícula','Horizonte'):
+                edge=QColor(self.accent);edge.setAlpha(70);g.setPen(QPen(edge,1))
+                if texture=='Órbitas':
+                    for r in range(70,self.width()+self.height(),45):
+                        g.drawEllipse(QPointF(self.width()*.67,self.height()*.33),r,r*.62)
+                elif texture=='Panales':
+                    for i,x in enumerate(range(0,self.width()+48,48)):
+                        for y in range(-55,self.height()+55,55):
+                            pts=[QPointF(x+32*math.cos(a*math.pi/3),y+(i%2)*27.5+32*math.sin(a*math.pi/3)) for a in range(6)]
+                            for a,b in zip(pts,pts[1:]+pts[:1]):g.drawLine(a,b)
+                elif texture=='Retícula':
+                    for x in range(0,self.width(),30):
+                        for y in range(0,self.height(),30):
+                            g.drawLine(x-2,y,x+2,y);g.drawLine(x,y-2,x,y+2)
+                else:
+                    for x in range(-self.width()*2,self.width()*3,75):
+                        g.drawLine(self.width()//2,0,x,self.height())
+                    for i in range(1,24):
+                        y=round(self.height()*(i/24)**2);g.drawLine(0,y,self.width(),y)
             elif texture=='Carbon':
                 line.setAlpha(20);g.setPen(QPen(line,2))
                 for y in range(0,self.height(),7):g.drawLine(0,y,self.width(),y)
