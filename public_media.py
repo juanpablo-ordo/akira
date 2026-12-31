@@ -98,7 +98,11 @@ def work(worker,item,previous):
     try:
         cfg=dict(worker.cfg['assistant'],background_clip=True,audio_only=bool(worker.pending_queue or worker.pending_future))
         try:
-            result=(inspect_live(item,worker.root,cfg,worker.stop,None) if live else
+            worker.media_target=dict(item)
+            def frame(jpeg):
+                if jpeg.startswith(b'\xff\xd8') and len(jpeg)<180000:
+                    worker.media_preview=(item['url'],item['name'],now(),jpeg)
+            result=(inspect_live(item,worker.root,cfg,worker.stop,frame) if live else
                     inspect(item['url'],worker.root,cfg,worker.stop))
             if worker.stop.is_set() or not worker.source_enabled('directos'):return previous
             body=result.get('body','').strip()
@@ -120,7 +124,9 @@ def work(worker,item,previous):
         return dict(rows=[row]+history[:23],turn=previous.get('turn',0)+1,
                     pause=now()+900 if row['code'] in ('RATE_LIMITED','MISSING_RUNTIME','CERTIFICATE_ERROR') else 0,
                     detail=row['name']+' · '+row['code']+' · '+row['detail'])
-    finally:_GATE.release()
+    finally:
+        worker.media_target=None
+        _GATE.release()
 
 def themes(samples,now):
     # Keep partial sources separate from fully transcribed educational material.

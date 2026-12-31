@@ -167,6 +167,9 @@ class ContextWorker:
                 if isinstance(data.get(symbol),dict):
                     self.sources.setdefault('local_ai:'+symbol,{**legacy,'data':{symbol:data[symbol],'_meta':{**data.get('_meta',{}),'active_symbols':[symbol]}}})
         self.live_samples={}
+        self.review_ready=threading.Event()
+        self.media_preview=None
+        self.media_target=None
         self.internet_available=True
         self.store=KnowledgeStore(root)
         self.evolution=EvolutionWorker(cfg,root);self._evolution_started=False
@@ -255,6 +258,7 @@ class ContextWorker:
                     # every tick while an identical verdict is already pending.
                     from snapshot_copy import snapshot_copy
                     minimal={k:snapshot_copy(snapshot.get(k)) for k in ('updated','as_of_utc','account','markets','selection_configuration','required_pending_reviews')}
+                    if 'selection_configuration' not in snapshot:minimal['selection_configuration']={}
                     minimal['research']={k:snapshot_copy(v) for k,v in (snapshot.get('research') or {}).items()
                                          if k in ('daily_context','events','crowd')}
                     minimal['research']['broadcasts']=[{k:v for k,v in r.items() if k in ('name','url','observed','patterns','cues','live','code')}
@@ -274,6 +278,11 @@ class ContextWorker:
                     self.pending_reviews[pid]['queue_budget_seconds']=min(900,100+300*ahead+summary_wait)
                 queued.append(pid)
                 if priority<=1 and self._summary_cancel is not None:self._summary_cancel.set()
+                # Yield a speculative review to an actionable exact order. Never
+                # interrupt another execution verdict for a different symbol.
+                if priority==0 and self._pending_cancel is not None and self.pending_batch and all(
+                        r['plan'].get('review_scope')!='EXECUTION' for r in self.pending_batch):
+                    self._pending_cancel.set()
             while len(self.pending_queue)>32:
                 pid=max(self.pending_queue,key=lambda k:self.pending_queue[k].get('priority',2));self.pending_queue.pop(pid)
                 self.pending_reviews[pid].update(state='ERROR',error='La cola está completa; solicita de nuevo esta revisión.',updated=now)
@@ -365,8 +374,15 @@ class ContextWorker:
         from local_inference import PRIORITY
         with PRIORITY.auxiliary() as cancel:
             self._inference.cancel=cancel
-            with self.lock:self._pending_cancel=cancel
+            with self.lock:
+                self._pending_cancel=cancel
+                if (not any(r['plan'].get('review_scope')=='EXECUTION' for r in batch)
+                        and any(r.get('priority')==0 for r in self.pending_queue.values())):
+                    cancel.set()
             try:
+                if cancel.is_set():
+                    from local_inference import BackgroundDeferred
+                    raise BackgroundDeferred()
                 if any(r['plan'].get('review_scope')=='EXECUTION' for r in batch):
                     return self._execution_summary(batch,sources)
                 with self._local_session():return self._pending_summary_impl(batch,sources)
@@ -541,6 +557,7 @@ class ContextWorker:
                 pid=identity(request['plan']);row=self.pending_reviews.get(pid)
                 if not row or row.get('fingerprint')!=request['fingerprint'] or (request.get('attempt_id') is not None and row.get('attempt_id')!=request['attempt_id']) or row.get('state') not in ('RUNNING','QUEUED'):continue
                 row.update(state='ERROR' if error else 'COMPLETE',updated=now,error=error,**result.get(pid,{}))
+                if request['plan'].get('review_scope')=='EXECUTION':self.review_ready.set()
                 symbol=request['plan']['symbol']
                 if error:
                     count=self._pending_failures.get(symbol,0)+1;self._pending_failures[symbol]=count
@@ -559,6 +576,9 @@ class ContextWorker:
             # displaced by a harmless source reception timestamp.
             ids=sorted(self.pending_queue,key=lambda k:self.pending_queue[k].get('priority',2))
             managed=bool((self.cfg.get('assistant') or {}).get('local_runtime_enabled'))
+            exact_ids=[pid for pid in ids if self.pending_queue[pid].get('priority')==0 and
+                       self.pending_queue[pid]['plan'].get('review_scope')=='EXECUTION']
+            if exact_ids:ids=exact_ids
             if managed:
                 priority=self.pending_queue[ids[0]].get('priority',2)
                 peers=[pid for pid in ids if self.pending_queue[pid].get('priority',2)==priority]
@@ -574,8 +594,16 @@ class ContextWorker:
             for request in batch:
                 latest=self.snapshot
                 symbol=request['plan']['symbol']
-                if symbol not in (latest.get('symbols') or {}):continue
                 pid=identity(request['plan']);row=self.pending_reviews[pid]
+                if request['plan'].get('review_scope')=='EXECUTION':
+                    # The precise gateway snapshot is usually newer than the
+                    # periodic study. Do not lose source facts or re-key it.
+                    exact=request['snapshot']
+                    stamp=exact.get('as_of_utc') or exact.get('updated') or 0
+                    newer=(latest.get('as_of_utc') or latest.get('updated') or 0)>stamp
+                    if not newer or symbol not in (latest.get('symbols') or {}):
+                        latest=exact
+                if symbol not in (latest.get('symbols') or {}):continue
                 market=(latest.get('markets') or {}).get(symbol) or {}
                 quote_time=latest['symbols'][symbol].get('quote_time')
                 if market.get('scheduled_closed') or isinstance(quote_time,(int,float)) and not -5<=now-quote_time<=90:
@@ -592,7 +620,11 @@ class ContextWorker:
                 if r['plan'].get('review_scope')=='EXECUTION':
                     row.update(run_budget_seconds=float(self.cfg['assistant'].get('prepare_timeout_seconds',180))+float(self.cfg['assistant'].get('trade_review_timeout_seconds',150))+5,phase='STARTING_MODEL' if managed else 'REVIEWING')
                 elif managed:row.update(run_budget_seconds=190,phase='STARTING_MODEL')
-            self.pending_batch=batch;self.pending_future=(self.ai_pool or self.pool).submit(self._pending_summary,batch,copy.deepcopy(sources))
+            # Execution facts are already in the isolated request. Copying the
+            # complete web archive while holding the actor lock adds only delay.
+            payload={} if all(r['plan'].get('review_scope')=='EXECUTION' for r in batch) else copy.deepcopy(sources)
+            self.pending_batch=batch;self.pending_future=(self.ai_pool or self.pool).submit(self._pending_summary,batch,payload)
+            self.pending_future.add_done_callback(lambda _:self.wake.set())
 
     def _youtube(self):
         rows=[];errors=[]
@@ -1027,7 +1059,7 @@ class ContextWorker:
                 # preserving each provider's existing retry/backoff.
                 if not self.internet_available and kind not in ('local_ai','preopen_ai','model'):
                     if kind=='cloud' or any(k.split(':')[0] not in ('local_ai','preopen_ai','model','cloud') for k in self.jobs):continue
-                if kind in ('local_ai','cloud','preopen_ai') and PRIORITY.users:continue
+                if kind in ('local_ai','preopen_ai','cloud') and (PRIORITY.users or self.pending_queue or self.pending_future is not None):continue
                 if name not in self.jobs and now>=self.due.get(name,0):
                     # One local inference at a time. On completion the other
                     # asset becomes eligible even when the first one failed.
@@ -1040,6 +1072,8 @@ class ContextWorker:
                         task=fn if name=='multimedia' else lambda n=name,f=fn:self.source_deadlines.run(n,f,120 if n in ('youtube','strategy_reference') else 40)
                     else:task=fn
                     self.jobs[name]=pool.submit(task)
+                    if kind in ('local_ai','preopen_ai','cloud'):
+                        self.jobs[name].add_done_callback(lambda _:self.wake.set())
 
     def _save(self):
         # Keep a single in-process snapshot while an interprocess OS lock
@@ -1051,11 +1085,12 @@ class ContextWorker:
 
     def run(self):
         while not self.stop.is_set():
+            self.wake.clear()
             try:self.tick()
             except Exception as e:
                 # One provider/persistence error must not stop future polls.
                 with self.lock:self.sources['worker']={'last_attempt':self.clock(),'error':type(e).__name__+': '+str(e)[:300]}
-            self.wake.wait(.25);self.wake.clear()
+            self.wake.wait(.25)
 
     def read(self):
         now=self.clock()

@@ -24,6 +24,8 @@ def suggest(w,view):
         if not current(row,now):continue
         entry=next((r for r in history if r.get('url')==row['url']),{})
         if entry.get('code') not in ('NO_CONTENT','FORMAT','NETWORK_ERROR','AUTH_REQUIRED','MISSING_RUNTIME') or not 0<=now-entry.get('observed',0)<600:continue
+        monitor=getattr(w,'monitor',None)
+        if monitor and monitor.handles(row,entry):continue
         title='Directo de '+row['name']
         reason=('YouTube pidió iniciar sesión. No accederé a tu cuenta y el reproductor puede seguir restringido.'
                 if entry['code']=='AUTH_REQUIRED' else 'No pude estudiar el directo público.')
@@ -231,6 +233,7 @@ class LivePanel(QDialog):
         self.frame.hide()
         self.output.setPlainText('Comprobando la emisión y preparando la muestra…')
         event=threading.Event()
+        if hasattr(self.w,'monitor'):self.w.monitor.halt()
         self.w._live_cancel=event
         settings=dict(c.cfg['assistant'])
         self.buttons()

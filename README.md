@@ -1,6 +1,14 @@
-# Akira · Continuidad de análisis y escritorio
+# Akira 1.0.11 · Monitor de investigación
 
-Cambios sobre el código de 1.0.10 (`3193ccc`). Esta rama contiene código fuente y pruebas. Para comprobar el comportamiento financiero, empieza en una cuenta demo con **Solo análisis**.
+Esta versión amplía la revisión `4f070bf` de Akira 1.0.10. En Windows, usa el artefacto **AKIRA-1.0.11-instalador-Windows-IA-INCLUIDA** de una [ejecución satisfactoria](https://github.com/juanpablo-ordo/akira/actions/workflows/build-windows.yml?query=branch%3Aakira-1.0.11-monitor). Para comprobar el comportamiento financiero, empieza en una cuenta demo con **Solo análisis**.
+
+## Monitor de Inicio
+
+El visor sobre Actividad muestra las consultas en curso y alterna titulares realmente recibidos cada cinco segundos. El lector muestra la fuente y el texto del feed. No abre enlaces arbitrarios. El botón Fuentes da acceso al detalle. La última línea mide el cálculo del mapa de cada activo y cuenta propuestas, incluidas las que todavía deben superar las validaciones. Ese tiempo excluye la espera de IA y del bróker.
+
+En un directo, el visor muestra el último fotograma disponible con su edad. Si no se recibe un formato público, la muestra queda vacía o hay un fallo de red, intenta reproducir la URL detectada en una ventana de Chromium integrada, aislada y silenciada. Solo toma una muestra de hasta 12 segundos y limita la ventana a 40 segundos. No intenta resolver bloqueos de cuenta o de acceso. Pausar visor detiene ese intento y descarta la muestra pendiente. La investigación pública sigue activa mientras esté habilitada en Ajustes. Las ventanas externas mantienen el permiso independiente. No se usan capturas del escritorio. Los titulares y las palabras de los canales son datos que pueden contener errores.
+
+Las revisiones de ejecución tienen prioridad sobre los resúmenes. El cálculo conserva la evidencia de la orden cuando el resumen periódico es anterior y despierta al motor al concluir el dictamen. Antes de enviar se vuelven a comprobar los niveles, la cuenta, la vigencia, la autorización de la IA y los límites. Ningún temporizador autoriza una orden.
 
 ## Guía por minuto
 
@@ -44,6 +52,6 @@ Se reconocen palabras y expresiones en español, inglés, hindi y japonés. Una 
 
 ## Comprobación
 
-Con las dependencias del proyecto y un entorno gráfico de pruebas, define `AKIRA_RELEASE_VERSION=1.0.10` y ejecuta `python -m pytest -q tests/test_video_continuity.py tests/test_akira_110.py`. Los escenarios usan MT5 simulado y carpetas temporales.
+Con las dependencias del proyecto y un entorno gráfico de pruebas, define `AKIRA_RELEASE_VERSION=1.0.11` y ejecuta `python -m pytest -q tests/test_research_monitor.py tests/test_video_continuity.py tests/test_akira_110.py`. Los escenarios usan MT5 simulado y carpetas temporales.
 
 La revisión de escritorio se probó en Linux con Qt. La captura del reproductor se comprobó con un vídeo sintético de audio e imagen. Se consultaron 11 canales y se detectaron tres emisiones, pero YouTube no entregó formatos reproducibles por la vía pública en ese ensayo. Falta confirmar la reproducción de una emisión real en Windows, la voz, la inferencia con el equipo de destino y el comportamiento con MT5 demo.

@@ -1,5 +1,6 @@
 """Una sola sesión e hilo para MT5; interfaz y proveedores trabajan por mensajes."""
 from pathlib import Path
+import threading
 import hashlib,os,queue,sys,time,traceback
 from akira_version import BUILD_ID
 from execution import Gateway,Journal,Blocked
@@ -227,6 +228,10 @@ def run_session(cfg,root,log,stop,commands,publish,preview=False):
                                 'trading_permissions':bool(getattr(current,'trade_allowed',False) and getattr(current,'trade_expert',False)
                                     and getattr(terminal,'trade_allowed',False) and not getattr(terminal,'tradeapi_disabled',False)),
                                 'currency':str(getattr(current,'currency','')),'next_action':''}
+                        # Ephemeral preview goes to the desktop only, never to the AI,
+                        # trading journal, account reports or news cache.
+                        if context and context.source_enabled('directos'):
+                            view['_monitor']=(getattr(context,'media_target',None),getattr(context,'media_preview',None))
                         publish(view);failures=0
                     except Blocked as exc:
                         log.report('MT5','ESPERANDO',str(exc))
@@ -235,7 +240,10 @@ def run_session(cfg,root,log,stop,commands,publish,preview=False):
                             raise ConnectionProblem('BROKER_OFFLINE','Se perdió la conexión de MT5 con el bróker.',
                                 'Akira intentará reconectar y comprobará órdenes y posiciones antes de continuar.',str(exc)) from exc
                         disconnected(ConnectionProblem('ACCOUNT_STATE',str(exc),'Revisa el estado de tu cuenta en MT5.'))
-                    stop.wait(max(.02,cfg['poll_seconds']-(time.monotonic()-began)))
+                    delay=max(.02,cfg['poll_seconds']-(time.monotonic()-began))
+                    ready=getattr(context,'review_ready',None)
+                    if not isinstance(ready,threading.Event):stop.wait(delay)
+                    elif ready.wait(delay):ready.clear()
             except Exception as exc:
                 failures+=1
                 if not preview:stage='ESPERANDO RECONEXIÓN MT5'

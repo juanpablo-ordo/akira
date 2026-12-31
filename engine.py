@@ -33,7 +33,7 @@ class Engine:
         self.map_cache={};self.allocation_cache={};self._last_heartbeat=0.0
         self._last_pending_decision={}
         self._last_snapshot_dump=0.0
-        self.runner_views={};self.deep_initialized=False
+        self.runner_views={};self.deep_initialized=False;self.plan_latency={}
         self.pending_cycles={}
         self.allocation_checks={}
         self._last_view={};self._analysis_evaluations={}
@@ -986,7 +986,7 @@ class Engine:
                         'lot':lot,'source':'order_calc_profit MT5; comisión estimada de ajustes'}
                 except Blocked:pass
         return {'account':{k:getattr(snap.account,k,None) for k in ('login','server','currency','balance','equity','margin_free','trade_mode')},
-                'research':{k:copy.deepcopy(self.planner.research_context.get(k,{} if k=='sources' else [])) for k in ('sources','events')},
+                'research':{k:copy.deepcopy(self.planner.research_context.get(k,{} if k=='sources' else [])) for k in ('sources','events','daily_context','crowd','broadcasts')},
                 'symbols':out,'as_of_utc':self.g.clock(),'markets':{s:self.market_state(s) for s in out},
                 'pending_performance':{s:self.learner.metrics(s) for s in out},
                 'confirmed_learning_outcomes':list(self.learner.records.values()),'learning_account':list(self.g.identity or ()),
@@ -1073,7 +1073,9 @@ class Engine:
                     self.status[symbol]={'state':'DATOS PENDIENTES','detail':detail,'analysis':'WAITING_CANDLE'}
                     self.runner_views[symbol]={'state':'DATOS PENDIENTES','detail':detail,'analysis':'WAITING_CANDLE','session':market['session']}
                     continue
+                plan_start=time.perf_counter()
                 plans=self.scan_plans(symbol,q,snapshot=snap)
+                self.plan_latency[symbol]=dict(at=now,map_ms=round((time.perf_counter()-plan_start)*1000,2),count=len(plans))
                 self.candidates[symbol]=plans;self.last_scan[symbol]=now
                 if g.runtime_execution_block:
                     plan,runner_detail=runner_plan(symbol,cache.frames,q,self.cfg,self.planner.research_context)
@@ -1554,6 +1556,7 @@ class Engine:
             from adaptive_route import PREFERENCES
             regime=self.planner.v203_regime(s)
             symbols[s]['scenario']=self.scenario_report(s)
+            symbols[s]['planning']=dict(self.plan_latency.get(s,{}))
             from tactical_context import contrast
             symbols[s]['broadcast_checks']=contrast(s,symbols[s],self.planner.research_context,chart_time)
             symbols[s]['adaptive_regime']={**regime,

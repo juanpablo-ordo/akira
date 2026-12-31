@@ -233,7 +233,11 @@ class StudioWindow(QMainWindow):
         layout.addWidget(self.metrics_widget)
 
     def build_home(self):
-        _,layout=self.page();self.home_split,(left,right)=self.split(layout,(2,1))
+        _,layout=self.page()
+        from research_screen import ResearchScreen
+        self.monitor=ResearchScreen(self)
+        layout.addWidget(self.monitor)
+        self.home_split,(left,right)=self.split(layout,(2,1))
         activity=self.card('ACTIVIDAD EN TIEMPO REAL','trading');filters=FlowLayout()
         self.activity_filter=ChoiceBox();self.activity_filter.addItems(['TODOS','SISTEMA','TRADING','ANÁLISIS','AVISO','ERROR']);self.activity_filter.currentTextChanged.connect(self.render_logs);self.activity_filter.hide();self.activity_tabs=[]
         for title in ('TODOS','SISTEMA','TRADING','ANÁLISIS','AVISO','ERROR'):
@@ -783,11 +787,15 @@ class StudioWindow(QMainWindow):
 
     def handle_event(self,event):
         kind,data=event['kind'],event['data']
+        if kind=='monitor_result':
+            self.monitor.accept(data)
+            return
         if kind in ('live_frame','live_result'):
             if hasattr(self,'live_panel'):self.live_panel.receive(kind,data)
             return
         if kind=='snapshot':
             from live_panel import suggest
+            self.monitor.follow(data)
             suggest(self,data)
             if self._report_model is not None and self._report_model['snapshot'].get('account_ref')!=self.controller.report_view().get('account_ref'):
                 self.clear_report_preview()
@@ -2322,6 +2330,7 @@ class StudioWindow(QMainWindow):
     def closeEvent(self,event):
         if getattr(self,'console',None):self.console.close()
         for frame in getattr(self,'_windows',{}).values():frame.persist()
+        self.monitor.halt()
         if hasattr(self,'live_panel'):self.live_panel.close()
         interactive=not self.controller.preview and self.controller._services_started
         maintenance=getattr(self,'_maintenance_exit',False)

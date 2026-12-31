@@ -30,6 +30,7 @@ class StudioController:
         self.commands=queue.Queue(maxsize=128);self.bridge=CommandBridge(self.commands)
         self.events=queue.Queue(maxsize=512);self.stop=threading.Event();self.view={};self._latest=None;self._snapshot_lock=threading.Lock();self.last_snapshot_at=0
         self._last_report_view=None
+        self.monitor=(None,None)
         self._text_preview=None
         self._preview_lock=threading.Lock()
         from assistant_controls import AssistantControls
@@ -141,7 +142,9 @@ class StudioController:
         return self.job('use_open_mt5_account',adopt,'mt5_account_detected',executor=self.settings_io)
 
     def publish(self,view):
-        with self._snapshot_lock:self._latest=view
+        with self._snapshot_lock:
+            self.monitor=view.pop('_monitor',(None,None))
+            self._latest=view
 
     def poll(self):
         if (self._services_started and not self.preview and not self.closed

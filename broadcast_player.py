@@ -81,10 +81,10 @@ def analyze(row,root,settings,event,clip,observed):
         check()
         return dict(result,name=row['name'],url=row['url'],observed=observed)
 
-def launch(panel,row,event,complete):
+def launch(panel,row,event,complete,*,screen=None):
     """All browser objects live on the Qt thread, only for this one request."""
     from PySide6.QtCore import QTimer,QUrl,Qt
-    from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QPushButton
+    from PySide6.QtWidgets import QWidget,QDialog,QVBoxLayout,QLabel,QPushButton
     from PySide6.QtWebEngineCore import QWebEnginePage,QWebEngineProfile,QWebEngineSettings
     from PySide6.QtWebEngineWidgets import QWebEngineView
     if not current(row,time.time()) or event.is_set():raise ValueError('Directo vencido')
@@ -93,9 +93,9 @@ def launch(panel,row,event,complete):
             return not main or url.toString()==row['url']
         def createWindow(self,kind):return None
         def chooseFiles(self,*args):return []
-    dlg=QDialog(panel)
+    dlg=QDialog(panel) if screen is None else QWidget(screen)
     dlg.setWindowTitle('Akira · '+row['name']+' · permiso único')
-    dlg.resize(890,600)
+    if screen is None:dlg.resize(890,600)
     box=QVBoxLayout(dlg)
     note=QLabel()
     box.addWidget(note)
@@ -103,17 +103,26 @@ def launch(panel,row,event,complete):
     profile.downloadRequested.connect(lambda item:item.cancel())
     player=QWebEngineView(dlg)
     player.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+    if screen is not None:
+        box.setContentsMargins(0,0,0,0)
+        box.setSpacing(0)
+        note.hide()
+        player.setZoomFactor(.3)
+        player.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        player.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     page=Page(profile,player)
     player.setPage(page)
+    if screen is not None:page.setAudioMuted(True)
     page.permissionRequested.connect(lambda request:request.deny())
     for attr in ('JavascriptCanOpenWindows','LocalContentCanAccessFileUrls','PlaybackRequiresUserGesture','ScreenCaptureEnabled','AllowRunningInsecureContent','FullScreenSupportEnabled','WebGLEnabled'):
         page.settings().setAttribute(getattr(QWebEngineSettings.WebAttribute,attr),False)
     box.addWidget(player,1)
     stop=QPushButton('DETENER Y DESCARTAR')
-    stop.clicked.connect(dlg.reject)
+    if screen is None:stop.clicked.connect(dlg.reject)
+    else:stop.hide()
     box.addWidget(stop)
     timer=QTimer(dlg)
-    deadline=time.monotonic()+90
+    deadline=time.monotonic()+(90 if screen is None else 40)
     script=SCRIPT.replace('VIDEO_ID',row['url'].split('=')[-1])
     state={'closed':False,'pending':False,'phase':'waiting'}
     def finish(clip='',error=''):
@@ -123,6 +132,7 @@ def launch(panel,row,event,complete):
         player.stop()
         page.setAudioMuted(True)
         dlg.hide()
+        if screen is not None:screen.removeWidget(dlg)
         # Destroy the page before its off-the-record profile.
         player.destroyed.connect(dlg.deleteLater)
         player.deleteLater()
@@ -137,6 +147,8 @@ def launch(panel,row,event,complete):
             finish(value);return
         if value in ('changed','unsupported'):
             finish(error='No se pudo tomar la muestra en esta ventana. Puedes elegir Compartir pestaña.');return
+        if screen is not None and value=='collecting':
+            screen.setToolTip('Recibiendo 12 s de vídeo y audio del reproductor')
         state['phase']=value
     def tick():
         if state['closed']:return
@@ -148,7 +160,11 @@ def launch(panel,row,event,complete):
         if state['pending'] or page.url().toString()!=row['url']:return
         state['pending']=True
         page.runJavaScript(script,1,response)
-    dlg.finished.connect(lambda *_:finish(error='Sesión detenida.'))
+    if screen is None:dlg.finished.connect(lambda *_:finish(error='Sesión detenida.'))
+    else:
+        screen.addWidget(dlg)
+        screen.setCurrentWidget(dlg)
+        dlg.cancel_capture=lambda:finish(error='Muestra detenida.')
     timer.timeout.connect(tick)
     dlg.show()
     player.load(QUrl(row['url']))
