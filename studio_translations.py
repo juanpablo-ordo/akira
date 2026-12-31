@@ -8,6 +8,19 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'Analizar señales de runner':'Analyze runner signals',
+    'COMPROBAR RESPUESTA DE IA':'TEST AI RESPONSE',
+    'Consumo de recursos':'Resource usage',
+    'Esperar el cierre de una posición propia para armar otro mapa':'Wait for an Akira position to close before building another map',
+    'Ultraligero':'Ultra-light',
+    'Automático según componentes':'Automatic based on hardware',
+    'COMPARTIR PESTAÑA':'SHARE TAB',
+    'ABRIR CONSOLA · ALIEN':'OPEN CONSOLE · ALIEN',
+    'ABRIR CONSOLA · VISOR':'OPEN CONSOLE · VISOR',
+    'Pausar visor':'Pause viewer',
+    'Activar visor':'Enable viewer',
+    'Directos':'Live streams',
+    'Fuentes':'Sources',
     'ANÁLISIS AUTOMÁTICO':'BACKGROUND ANALYSIS',
     'Conseguir API':'Get API key',
     'Abrir región':'Find region',

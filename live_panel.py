@@ -123,7 +123,7 @@ class LivePanel(QDialog):
         box.addWidget(self.table,1)
         actions=QHBoxLayout()
         self.start=button('ABRIR YOUTUBE CON PERMISO',self.ask,'primary')
-        self.share=button('COMPARTIR PESTAÑA',lambda:self.ask(True))
+        self.share=w.btn('COMPARTIR PESTAÑA',lambda:self.ask(True))
         self.stop=button('DETENER',self.cancel)
         actions.addWidget(self.start)
         actions.addWidget(self.share)

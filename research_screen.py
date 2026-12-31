@@ -87,7 +87,8 @@ class ResearchScreen(QFrame):
         tools=QVBoxLayout()
         row.addLayout(tools)
         for key,caption,fn in [('video','Pausar visor',self.toggle),('list','Directos',lambda:open_panel(w)),('web','Fuentes',lambda:w.navigate(4))]:
-            btn=button(caption,fn)
+            btn=button(w.text(caption),fn)
+            if key!='video':w.tr.bind(btn,caption)
             btn.setProperty('new_key','monitor-'+key)
             tools.addWidget(btn)
             if key=='video':self.toggle_btn=btn
@@ -98,7 +99,7 @@ class ResearchScreen(QFrame):
     def toggle(self):
         self.paused=not self.paused
         if self.paused:self.halt()
-        self.toggle_btn.setText('Activar visor' if self.paused else 'Pausar visor')
+        self.toggle_btn.setText(self.w.text('Activar visor' if self.paused else 'Pausar visor'))
         self.paint_due=0
         self.draw(self.w.controller.view,time.time())
 

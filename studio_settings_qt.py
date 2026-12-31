@@ -458,7 +458,7 @@ class SettingsPanel(QWidget):
         self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat','Órbitas','Panales','Retícula','Horizonte','Circuitos','Escamas','Ondas','Láser','Cristal','Estrellas'))
         from portal_editor import editor,compact
         for shape in ('Alien','Visor'):
-            control=button('ABRIR CONSOLA · '+shape.upper(),lambda _=False,k=shape:compact(self.window,k))
+            control=self.window.btn('ABRIR CONSOLA · '+shape.upper(),lambda _=False,k=shape:compact(self.window,k))
             control.setProperty('new_key','compact-'+shape)
             card.body.addWidget(control)
         self.add_button(card,'DISTRIBUCIÓN Y BOTONES',lambda:editor(self.window))
