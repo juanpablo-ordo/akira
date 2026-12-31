@@ -165,6 +165,10 @@ def launch(panel,row,event,complete,*,screen=None):
         screen.addWidget(dlg)
         screen.setCurrentWidget(dlg)
         dlg.cancel_capture=lambda:finish(error='Muestra detenida.')
+    def loaded(ok):
+        if not ok and not state['closed']:
+            finish(error='YouTube no respondió. Puedes probar Compartir pestaña.')
+    player.loadFinished.connect(loaded)
     timer.timeout.connect(tick)
     dlg.show()
     player.load(QUrl(row['url']))

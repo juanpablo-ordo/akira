@@ -194,7 +194,8 @@ class Engine:
         """Retirar pendientes propias y confirmar antes de un runner; no duplicar."""
         g=self.g
         if self.cfg['execution'].get('pending_only',False):
-            self.runner_views[symbol]={'state':'ENTRADAS SOLO PENDIENTES','detail':'Las posiciones activadas se gestionan como runners; no se abren entradas directas a mercado.'}
+            self.preview_runner(symbol,q,'Solo pendientes. Para entradas directas revisa Ajustes → Operación')
+            self.runner_views[symbol]['state']='ENTRADAS SOLO PENDIENTES'
             return False
         plan,detail=runner_plan(symbol,self.planner.caches[symbol].frames,q,self.cfg,self.planner.research_context)
         row={'state':'ESPERANDO CONFIRMACIÓN','detail':detail,'plan':plan.to_dict() if plan else None}
@@ -986,7 +987,7 @@ class Engine:
                         'lot':lot,'source':'order_calc_profit MT5; comisión estimada de ajustes'}
                 except Blocked:pass
         return {'account':{k:getattr(snap.account,k,None) for k in ('login','server','currency','balance','equity','margin_free','trade_mode')},
-                'research':{k:copy.deepcopy(self.planner.research_context.get(k,{} if k=='sources' else [])) for k in ('sources','events','daily_context','crowd','broadcasts')},
+                'research':{k:copy.deepcopy(self.planner.research_context.get(k,{} if k in ('sources','daily_context','crowd') else [])) for k in ('sources','events','daily_context','crowd','broadcasts')},
                 'symbols':out,'as_of_utc':self.g.clock(),'markets':{s:self.market_state(s) for s in out},
                 'pending_performance':{s:self.learner.metrics(s) for s in out},
                 'confirmed_learning_outcomes':list(self.learner.records.values()),'learning_account':list(self.g.identity or ()),
@@ -1094,9 +1095,7 @@ class Engine:
                 # and cannot cancel a confirmed map under the default policy.
                 self.execute_pending_map(symbol,plans,q)
                 if symbol not in g.journal.data['intents']:
-                    if self.cfg['execution'].get('pending_only',False):
-                        self.preview_runner(symbol,q,'Solo pendientes. Para entradas directas revisa Ajustes → Operación')
-                    else:self.try_runner(symbol,q)
+                    self.try_runner(symbol,q)
                 else:self.preview_runner(symbol,q,'Esperando confirmación de MT5')
             except MarketPaused as e:
                 # No fabricar nuevas órdenes con el último precio de oro durante
