@@ -11,6 +11,15 @@ def evidence(symbol, context, now):
     names=(context.get('crowd') or {}).get(asset,[])
     mood=(context.get('daily_context') or {}).get(symbol,{})
     result={}
+    if context.get('broadcasts'):
+        from public_media import confirmations
+        from strategy_adaptation import RULES
+        from live_markets import crowd
+        samples=context['broadcasts']
+        names=crowd(samples,now).get(asset,[])
+        for (instrument,topic),matches in confirmations(samples,now).items():
+            if instrument==asset and topic in RULES:
+                result['mentions_'+topic]=len({m['name'] for m in matches})
     if events:result['recent_events']=len(events)
     if names:result['crowding_mentions']=len(set(names))
     if asset=='BTC' and isinstance(mood.get('greed'),(int,float)) and 0<=mood['greed']<=100:
@@ -62,3 +71,22 @@ def caution(plan,tactic):
             (plan.lane=='RUNNER' or str(plan.kind).upper()=='STOP')):
         return tactic['detail']
     return ''
+
+def contrast(symbol,info,context,now):
+    """Read-only technical checks for each idea, separate from permission to trade."""
+    from public_media import confirmations
+    from strategy_adaptation import RULES,condition
+    groups=confirmations(context.get('broadcasts') or [],now)
+    plans=[p for p in info.get('scenario_book',[]) if p.get('side') in (1,-1) and p.get('entry')]
+    runner=(info.get('runner') or {}).get('plan')
+    if runner:plans.append(dict(runner,lane='RUNNER'))
+    checks=[]
+    for (asset,key),rows in groups.items():
+        if symbol[:3]!=asset or key not in RULES:continue
+        for p in plans[:10]:
+            ok=condition(key,p,info.get('frames') or {})
+            if ok is None:continue
+            checks.append(dict(name=RULES[key]['name'],rule=key,channels=sorted({r['name'] for r in rows}),
+                side=p['side'],kind='RUNNER' if p.get('lane')=='RUNNER' else p.get('kind'),
+                entry=p['entry'],passed=ok,expires=min(r['observed'] for r in rows)+600))
+    return checks

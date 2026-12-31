@@ -64,6 +64,8 @@ class SettingsPanel(QWidget):
         row=QHBoxLayout();caption=label('');self.tr.bind(caption,title);caption.setWordWrap(True);row.addWidget(caption,1)
         self.field_captions=getattr(self,'field_captions',{});self.field_captions[path]=caption
         value=get(self.controller.cfg,path)
+        if path=='assistant.preload':
+            value=bool(value or get(self.controller.cfg,'assistant.local_runtime_start_on_launch'))
         if path in ('studio.accent','studio.secondary','studio.background_color'):
             widget=ColorButton(str(value or ''));read=widget.value
         elif options is not None:
@@ -113,7 +115,22 @@ class SettingsPanel(QWidget):
             widget.setSingleStep(int(step) or 1 if isinstance(widget,QSpinBox) else step)
             for arrow,action,name in ((Qt.ArrowType.DownArrow,widget.stepDown,'Disminuir'),(Qt.ArrowType.UpArrow,widget.stepUp,'Aumentar')):
                 tool=QToolButton()
-                tool.setArrowType(arrow)
+                # Fixed high-DPI chevrons independent of the Windows spin-box theme.
+                from PySide6.QtGui import QPainter,QPen
+                pix=QPixmap(40,40)
+                pix.setDevicePixelRatio(2)
+                pix.fill(Qt.GlobalColor.transparent)
+                pen=QPen(QColor('#cbf5ff'),2.6)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter=QPainter(pix)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(pen)
+                a,b=(7,13) if arrow==Qt.ArrowType.DownArrow else (13,7)
+                painter.drawLine(4,a,10,b)
+                painter.drawLine(10,b,16,a)
+                painter.end()
+                tool.setIcon(QIcon(pix))
+                tool.setIconSize(QSize(20,20))
                 tool.setFixedSize(32,30)
                 tool.setAutoRepeat(True)
                 tool.setAccessibleName(name+' · '+title)
@@ -144,6 +161,15 @@ class SettingsPanel(QWidget):
         self.field(card,'execution.pending_only','Permitir entradas directas',((True,'Desactivadas · solo nuevas pendientes'),(False,'Activadas · permite entradas directas')),
                    help='La selección se aplica a nuevas entradas a mercado. La gestión de posiciones propias abiertas conserva sus protecciones.')
         note=label('Cada nueva exposición requiere dictamen neuronal vigente, validación de riesgo y comprobación en MetaTrader 5.','muted');note.setWordWrap(True);card.body.addWidget(note)
+        self.field(card,'runner.enabled','Analizar señales de runner',help='Para enviar una entrada a mercado activa también las entradas directas y la operativa. El análisis continúa durante la pausa.')
+        self.field(card,'execution.suspend_new_map_while_position_open','Esperar el cierre de una posición propia para armar otro mapa',
+                   help='Si desactivas la espera, se evalúan otras zonas respetando el presupuesto y los límites de posiciones. Las órdenes manuales se conservan.')
+        self.execution_status=label('','muted')
+        self.execution_status.setWordWrap(True)
+        card.body.addWidget(self.execution_status)
+        jump=button('REVISAR LÍMITES Y POSICIONES',lambda:self.tabs.setCurrentIndex(1))
+        jump.setProperty('new_key','runner-limits')
+        card.body.addWidget(jump)
         self.field(card,'pending.max_same_side_orders','Mapa por instrumento',
                    ((1,'Clásico · 1 por dirección'),(2,'Dos zonas · hasta 4 pendientes'),(3,'Tres zonas · hasta 6 pendientes')),
                    help='El mapa de varias zonas comparte el presupuesto y exige separación. Pueden activarse varias antes de que MT5 confirme una cancelación. Prueba en demo.')
@@ -281,7 +307,7 @@ class SettingsPanel(QWidget):
         card=self.card(2,'IA LOCAL Y CONVERSACIÓN','chat')
         self.field(card,'studio.personality','Estilo de conversación',
                    [('balanced','Equilibrado'),('professional','Profesional'),('friendly','Amigable'),('playful','Divertido')])
-        self.field(card,'assistant.preload','Precargar y comprobar el modelo local al iniciar')
+        self.field(card,'assistant.preload','Precargar y comprobar el modelo local al iniciar',help='Comprueba una generación de texto en segundo plano. En modo de ahorro, el modelo se activa al conversar.')
         for key,title in [('prepare','Preparación local'),('conversation','Generación conversacional'),('sources','Consulta de herramientas'),('deep_research','Investigación profunda'),('trade_review','Revisión de operaciones')]:self.field(card,'assistant.'+key+'_timeout_seconds',title+' (segundos)',limits=(1,900))
         self.add_button(card,'COMPROBAR PROVEEDOR SELECCIONADO',self.controller.check_ai_provider)
         self.field(card,'assistant.local_runtime_model','Archivo GGUF local (opcional)')
@@ -392,7 +418,7 @@ class SettingsPanel(QWidget):
         self.field(card,'assistant.auto_youtube_research','Incluir YouTube en búsquedas del chat')
         self.field(card,'research.global_markets','Mercados externos, acciones y sentimiento de BTC')
         self.field(card,'extensions.youtube.enabled','Habilitar integración de YouTube')
-        self.field(card,'research.youtube','Investigar vídeos de mercado en segundo plano',help='También requiere habilitar la integración de YouTube. Los vídeos sin subtítulos se pueden analizar en el chat con permiso.')
+        self.field(card,'research.youtube','Investigar vídeos de mercado en segundo plano',help='También requiere habilitar la integración de YouTube. Akira procesa las muestras públicas en segundo plano sin abrir el chat. Pide permiso únicamente si necesita abrir el navegador.')
         self.field(card,'knowledge.mode','Actualización de conocimiento',(('automatic','Automática'),('request','Solo al solicitarla')))
         self.field(card,'knowledge.interval_hours','Intervalo de biblioteca (horas)',limits=(1,168))
         self.add_button(card,'ACTUALIZAR CONOCIMIENTO',self.window.refresh_knowledge)
@@ -429,8 +455,12 @@ class SettingsPanel(QWidget):
         theme=self.field(card,'studio.theme','Tema',('AKIRA Original','Nebulosa','Océano','Carbono','Aurora','Violeta','Cobre','Noche polar',*self.controller.cfg['studio'].get('theme_profiles',{})));theme.currentTextChanged.connect(self.load_theme)
         for path,title in [('studio.accent','Color principal'),('studio.secondary','Color secundario'),('studio.background_color','Color de fondo')]:self.field(card,path,title)
         self.font_button=button('Tipografía: '+get(self.controller.cfg,'studio.font','Rajdhani'),self.edit_font);card.body.addWidget(self.font_button);self.field(card,'studio.glow','Brillo',limits=(0,100));self.add_button(card,'GUARDAR TEMA PERSONALIZADO',self.save_theme)
-        self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat','Órbitas','Panales','Retícula','Horizonte','Circuitos','Escamas','Ondas'))
-        from portal_editor import editor
+        self.field(card,'studio.panel_texture','Textura',('Neon grid','Carbon','Flat','Órbitas','Panales','Retícula','Horizonte','Circuitos','Escamas','Ondas','Láser','Cristal','Estrellas'))
+        from portal_editor import editor,compact
+        for shape in ('Alien','Visor'):
+            control=button('ABRIR CONSOLA · '+shape.upper(),lambda _=False,k=shape:compact(self.window,k))
+            control.setProperty('new_key','compact-'+shape)
+            card.body.addWidget(control)
         self.add_button(card,'DISTRIBUCIÓN Y BOTONES',lambda:editor(self.window))
         self.add_button(card,'RESTAURAR DISEÑO ORIGINAL',self.restore_style)
         card=self.card(4,'FONDO DE LA APLICACIÓN','layers')
@@ -455,7 +485,8 @@ class SettingsPanel(QWidget):
         self.field(card,'studio.reduce_motion','Reducir movimiento')
         card=self.card(4,'RENDIMIENTO','bolt')
         self.field(card,'desktop.adaptive_resources','Ajustar automáticamente equipos de pocos recursos',hidden=True)
-        self.field(card,'desktop.low_resource_mode','Perfil para equipos limitados',(('auto','Automático según componentes'),('ultra','Ultraligero'),('off','Preferencias manuales')),hidden=True)
+        self.field(card,'desktop.low_resource_mode','Consumo de recursos',(('auto','Automático según componentes'),('ultra','Ultraligero')),
+                   help='Ultraligero reduce las animaciones, suspende fondos de vídeo y limita el contexto de IA sin ralentizar MT5. Guarda para conservar la selección.')
         self.effective_profile=label('','muted');self.effective_profile.setWordWrap(True);card.body.addWidget(self.effective_profile)
         profile=self.field(card,'desktop.performance_profile','Perfil de recursos',('Rendimiento','Equilibrado','Ahorro de energía'),hidden=True)
         for path,title,low,high in [('desktop.memory_budget_mb','Presupuesto del modelo (MB)',512,16384),('desktop.model_context_tokens','Contexto (tokens)',1024,16384),('desktop.model_keep_alive_seconds','Mantener modelo cargado (s)',0,600)]:self.field(card,path,title,limits=(low,high),hidden=True)
@@ -503,6 +534,9 @@ class SettingsPanel(QWidget):
         for path,value in self.extra.items():put(result,path,copy.deepcopy(value))
         if self.avatar_touched or self.avatar!=self.avatar_initial:result['studio']['avatar']=copy.deepcopy(self.avatar)
         result.dirty_paths=set(self.touched)|set(self.extra)
+        if 'assistant.preload' in self.touched:
+            result['assistant']['local_runtime_start_on_launch']=result['assistant']['preload']
+            result.dirty_paths.add('assistant.local_runtime_start_on_launch')
         if 'pending.max_same_side_orders' in self.touched:
             count=result['pending']['max_same_side_orders']
             chosen=dict(max_own_map_orders=2*count,one_order_per_direction=count==1,

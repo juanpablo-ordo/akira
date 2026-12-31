@@ -163,10 +163,29 @@ def international(source, raw):
                    impact=impact,forecast=number('forecast'),previous=number('previous'))
 
 
+BLS_BULLETINS={
+    'cpi':'Consumer Price Index','empsit':'Employment Situation',
+    'ppi':'Producer Price Index','jolts':'Job Openings and Labor Turnover Survey'}
+
+def bulletin_dates(raw,url,title):
+    parser=VisibleText()
+    parser.feed(raw)
+    data=' '.join(' '.join(parser.parts).split())
+    months={m[:3].lower():i+1 for i,m in enumerate(MONTHS)}
+    pattern=r'\b([A-Za-z]{3,9})\.? (\d{1,2}), (20\d\d) (\d{1,2}):(\d{2}) ([AP]M)\b'
+    for m,d,y,h,minute,ampm in re.findall(pattern,data):
+        month=months.get(m[:3].lower())
+        if not month or not 1<=int(h)<=12:continue
+        try:
+            dt=datetime(int(y),month,int(d),int(h)%12+12*(ampm=='PM'),int(minute),tzinfo=ZoneInfo(NY))
+        except ValueError:continue
+        yield dict(release('BLS',title,dt.timestamp()),url=url)
+
 def download(source, year):
     from studio059.research_hub import get
     def read(url):
-        return get(url,limit=4000000).decode('utf-8-sig',errors='replace')
+        # Keep time for alternatives inside the worker's 40-second limit.
+        return get(url,limit=4000000,timeout=4 if source=='BLS' else 8).decode('utf-8-sig',errors='replace')
     parser = {'BEA':ical,'BLS':ical,'Forex Factory':international}.get(source,html_releases)
     try:
         rows = list(parser(source,read(URLS[source].format(year))))
@@ -180,7 +199,8 @@ def download(source, year):
         if not rows:
             rows = [dict(row,url=CENSUS_LIST) for row in parser(source,read(CENSUS_LIST)) if requested_year(row)]
     if not rows and source=='BLS':
-        rows = list(html_releases(source,read(f'https://www.bls.gov/schedule/{year}/home.htm')))
+        try:rows = list(html_releases(source,read(f'https://www.bls.gov/schedule/{year}/home.htm')))
+        except (OSError,ValueError):rows=[]
     if source in ('BEA','BLS'):
         today=datetime.now(ZoneInfo(NY))
         if not any(r['scheduled']>=today.timestamp() for r in rows):
@@ -193,6 +213,11 @@ def download(source, year):
                 if more:
                     rows.extend(more)
                     break
+    if source=='BLS' and not any(today.timestamp()<=r['scheduled']<=today.timestamp()+35*86400 for r in rows):
+        for code,title in BLS_BULLETINS.items():
+            url=f'https://www.bls.gov/schedule/news_release/{code}.htm'
+            try:rows.extend(bulletin_dates(read(url),url,title))
+            except (OSError,ValueError):continue
     rows.sort(key=lambda e:e['scheduled'])
     if not rows:
         raise ValueError('Sin fechas reconocibles en '+source)

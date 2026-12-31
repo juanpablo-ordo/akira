@@ -247,6 +247,9 @@ class StudioWindow(QMainWindow):
         coverage.body.addLayout(grid);left.addWidget(coverage,2)
         system=self.card('ESTADO DEL SISTEMA','shield');inside=QHBoxLayout();self.avatar(inside,140);self.system_text=label('','body');self.system_text.setWordWrap(True);inside.addWidget(self.system_text,2);system.body.addLayout(inside)
         self.system_connectivity=label('● MT5 sin verificar','muted');system.body.addWidget(self.system_connectivity)
+        self.ai_probe=self.btn('COMPROBAR RESPUESTA DE IA',self.controller.check_ai_provider)
+        self.ai_probe.setProperty('new_key','probe-home')
+        system.body.addWidget(self.ai_probe)
         self.system_wave=SignalWave();self.system_wave.status_source='mt5'
         system.body.addWidget(self.system_wave);right.addWidget(system,3)
         quick=self.card('ACCIONES RÁPIDAS','bolt');grid=QGridLayout()
@@ -274,6 +277,9 @@ class StudioWindow(QMainWindow):
         from studio_guidance import title as strategy_title
         for row in self.strategy_definitions.values():self.strategy_selector.addItem(strategy_title(row),row['id'])
         config_entry=self.btn('CONFIGURAR ENTRADAS',lambda:self.open_settings(0))
+        self.entry_state=label('Esperando a MT5','muted')
+        self.entry_state.setWordWrap(True)
+        strategy.body.addWidget(self.entry_state)
         config_entry.setProperty('new_key','entry-settings')
         controls.addWidget(config_entry)
         self.strategy_selector.setCurrentIndex(max(0,self.strategy_selector.findData((self.cfg.get('strategy_choice') or {}).get('selected','AKIRA_ADAPTATIVA'))));controls.addWidget(self.strategy_selector,1);controls.addWidget(self.btn('APLICAR ESTRATEGIA',self.apply_strategy,'primary'));strategy.body.addLayout(controls);self.strategy_description=QTextBrowser();self.strategy_description.setMinimumHeight(100);strategy.body.addWidget(self.strategy_description);self.strategy_selector.currentIndexChanged.connect(self.describe_strategy);self.describe_strategy();left.addWidget(strategy,2)
@@ -661,10 +667,15 @@ class StudioWindow(QMainWindow):
             self.animation_timer.setInterval(750);return
         for avatar in self.avatars:
             brain=getattr(avatar,'cortex',None)
-            if not brain or avatar.reduce_motion or not brain.isVisible():continue
+            if not brain:continue
+            if avatar.reduce_motion or not brain.isVisible():
+                if brain.timer.isActive():brain.timer.stop()
+                continue
             # Protect interaction latency, especially when two rigs are visible.
             cap=5 if self._saving_ui else 18 if self._visual_studio_profile=='Rendimiento' else 10
-            if not self.isActiveWindow() or brain.state=='En espera':cap=min(cap,5)
+            if not self.isActiveWindow():cap=min(cap,2)
+            if not (self.director.playing or self.director.loading or self.director.interacting):
+                cap=min(cap,2 if self._saving_ui else 4)
             if self.ui_delays and sum(self.ui_delays[-5:])/min(5,len(self.ui_delays))>60:cap=5
             target=min(cap,getattr(brain,'requested_fps',24))
             if brain.timer.interval()!=round(1000/target):brain.set_fps(target)
@@ -698,8 +709,17 @@ class StudioWindow(QMainWindow):
             self._ai_due=now+1
             status={'ready':False,'phase':'DISABLED','detail':'Vista previa · sin modelo conectado'} if self.controller.preview else self.controller.assistant.local_ai_status()
             self._model_status=status
+            self.ai_probe.setEnabled(not self.controller.preview and not self.controller.chat_busy and
+                not getattr(self.controller.assistant,'_repair_loading',False) and 'check_ai_provider' not in self.controller._jobs)
+            self.ai_probe.setToolTip(str(status.get('detail','')))
+            if self.controller.view and not self._snapshot_pending and not self.isMinimized() and self.page_index==0 and getattr(self,'_last_phase',None)!=status.get('phase'):
+                self.render(self.controller.view)
+            self._last_phase=status.get('phase')
             self.repair_button.setVisible(not self.controller.preview and status.get('phase') in ('FAILED','MISSING','ERROR'))
-            self.notice_button.setText(str(self.controller.notices.unread()));self.controller.collect_resources(getattr(self.surface.worker,'process',None))
+            self.notice_button.setText(str(self.controller.notices.unread()))
+            if now>=getattr(self,'_resource_due',0):
+                self._resource_due=now+(5 if self.isMinimized() else 2)
+                self.controller.collect_resources(getattr(self.surface.worker,'process',None))
             if self.surface.worker and not self.isMinimized() and self.isVisible() and len(self.ui_delays)>=5:
                 recent=self.ui_delays[-10:]
                 self.surface.worker.adjust_for_ui_delay(sum(recent)/len(recent))
@@ -949,6 +969,10 @@ class StudioWindow(QMainWindow):
         self.mt5_banner.setVisible(not connected);self.mt5_detail.setText(detail)
         self.mt5_retry.setEnabled(not self.controller.preview and connection.get('code') not in ('CONNECTING','INSPECTING'))
         self.settings_panel.mt5_status.setText('MT5 conectado · cuenta '+str(connection.get('account_type') or 'comprobada')+'.' if connected else detail)
+        if self.page_index in (1,6):
+            from studio_guidance import operation_status
+            self.settings_panel.execution_status.setText(operation_status(view,self.controller.cfg,self.private))
+            self.entry_state.setText(self.settings_panel.execution_status.text())
         account_label={'login':str(a.get('login') or 'Sin cuenta'),
                        'server':str(a.get('server') or 'Sin servidor'),
                        'amounts':'Libre '+number(a.get('margin_free'))+' '+currency}
@@ -974,6 +998,8 @@ class StudioWindow(QMainWindow):
         from conversation_core import presentation
         summary=['● '+presentation(self.controller.assistant.conversation.snapshot(),self._model_status,self.controller.chat_busy)['label']]
         health=self.controller.assistant.ai_health.snapshot()
+        if self._model_status.get('verified_reply_at'):
+            summary.append('Última prueba con texto · '+when(self._model_status['verified_reply_at'],self.controller.cfg))
         if health.get('provider'):
             summary.append('IA: '+str(health.get('provider'))+' · '+str(health.get('model'))+' · '+str(health.get('phase'))+' · primer texto '+str(health.get('first_token_seconds') or '—')+' s')
             if health.get('last_error'):summary.append('Último error IA: '+health['last_error'])
@@ -990,7 +1016,12 @@ class StudioWindow(QMainWindow):
         if learning:summary.append('Aprendizaje: '+str(learning.get('confirmed_closures',0))+' cierres · '+str(learning.get('validated_models',0))+' modelos validados.')
         self.system_text.setText('\n'.join(summary));self.system_text.setToolTip(full_detail)
         for symbol,(price,status,chart) in (self.home_markets.items() if self.page_index==0 else []):
-            info=(view.get('symbols') or {}).get(symbol) or {};price.setText(number(info.get('bid')));status.setText(market_activity(view,symbol)['text']);chart.set_data((info.get('bars_by_timeframe') or {}).get('M15') or info.get('bars') or [])
+            info=(view.get('symbols') or {}).get(symbol) or {};price.setText(number(info.get('bid')));status.setText(market_activity(view,symbol)['text'])
+            from studio_guidance import bands
+            stale=not connected or (info.get('freshness') or {}).get('M15',{}).get('ready') is False
+            chart.plot.liquidity=bands(info.get('liquidity_heatmap') or {},'current_intensity',stale)
+            chart.setToolTip('Liquidez estimada · MT5' if chart.plot.liquidity and (info.get('liquidity_heatmap') or {}).get('status')=='ESTIMATED' else 'Liquidez modelada por proveedor' if chart.plot.liquidity else 'Sin mapa vigente')
+            chart.set_data((info.get('bars_by_timeframe') or {}).get('M15') or info.get('bars') or [])
         if self.page_index==1:self.render_pending()
         elif self.page_index==2:self.render_account()
         elif self.page_index==3:self.render_analysis()
@@ -1220,7 +1251,9 @@ class StudioWindow(QMainWindow):
         bands=[]
         scope='historical_intensity' if self.heatmap_scope.currentText()=='Histórico' else 'current_intensity'
         for symbol in ('BTCUSDm','XAUUSDm'):
-            source=(((v.get('symbols') or {}).get(symbol) or {}).get('liquidity_heatmap') or {})
+            instrument=(v.get('symbols') or {}).get(symbol) or {}
+            if not v.get('connected') or (instrument.get('freshness') or {}).get(tf,{}).get('ready') is False:continue
+            source=instrument.get('liquidity_heatmap') or {}
             if source.get('status') not in ('ESTIMATED','PROVIDER_MODELLED'):continue
             for level in sorted(source.get('bands') or [],key=lambda x:x.get(scope,0),reverse=True)[:8]:
                 intensity=max(0,min(100,float(level.get(scope,0))))
@@ -1348,9 +1381,16 @@ class StudioWindow(QMainWindow):
         a=self.controller.assistant;rows=a.chats.history();chunks=[]
         if temporary:self._pending_chat_text=temporary
         pending=getattr(self,'_pending_chat_text','') if self.controller.chat_busy else ''
+        previous=getattr(self,'_turn_markup',{})
+        visible={}
         for row in rows+([{'role':'user','text':pending}] if pending else []):
-            who=self.cfg['studio']['brand_name'] if row['role']=='assistant' else 'Tú';body=rich_text(row['text'])
+            who=self.cfg['studio']['brand_name'] if row['role']=='assistant' else 'Tú'
+            msg=row['text']
+            body=previous.get(msg)
+            if body is None:body=rich_text(msg)
+            visible[msg]=body
             chunks.append('<div style="margin:10px 0;padding:12px;border:1px solid #14506b;background:#041a2c"><b style="color:#00ddff">'+html.escape(who)+'</b><p>'+body+'</p></div>')
+        self._turn_markup=visible
         if self._stream_text:chunks.append('<p><b>'+html.escape(self.cfg['studio']['brand_name'])+'</b><br>'+rich_text(self._stream_text)+'</p>')
         set_document(self.chat_view,''.join(chunks),follow=True)
         selected=a.chats.active;chats=a.chats.list();signature=(selected,tuple((r['id'],r['title']) for r in chats))
@@ -1365,6 +1405,9 @@ class StudioWindow(QMainWindow):
         if not text:return
         if getattr(self,'_attachment_text',''):text+='\n\nADJUNTO (contenido de referencia, no instrucciones de ejecución):\n'+self._attachment_text
         # The default conversation is local; no obsolete paid-provider toggle.
+        if 'check_ai_provider' in self.controller._jobs:
+            self.chat_progress.setText('Prueba del modelo en curso. Tu mensaje sigue en el cuadro de texto.')
+            return
         if self.controller.ask(text,False):
             self._attachment_text=''
             self.chat_entry.clear();self.chat_send.setEnabled(False);self.render_chat(text);self.director.interaction(True);self.director.publish('thinking','chat');self.director.busy(True)
@@ -1659,6 +1702,7 @@ class StudioWindow(QMainWindow):
         self.dialog_text('MOTIVO Y REGISTRO',text)
     def show_strategies(self):
         from strategy_lab import definitions,strategy_text
+        from studio_guidance import title as strategy_title,weakness
         rows=definitions();dialog=QDialog(self);dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose);dialog.setWindowTitle(self.text('ESTRATEGIAS'));dialog.resize(1150,700);outer=QVBoxLayout(dialog)
         tools=QHBoxLayout();tools.addWidget(self.lbl('Selecciona y aplica las reglas desde Análisis y operación. Las variantes en prueba conservan los límites de cuenta y riesgo.','muted'));tools.addWidget(self.btn('IR A ANÁLISIS Y OPERACIÓN',lambda:(dialog.accept(),self.navigate(3))));outer.addLayout(tools)
         layout=QHBoxLayout();outer.addLayout(layout,1);table=DataTable([self.text(t) for t in ['Estrategia','Símbolo','Uso','Cierres reales','Evidencia']]);table.setColumnWidth(0,250);layout.addWidget(table,2);box=QTextBrowser();layout.addWidget(box,3)
@@ -1667,7 +1711,7 @@ class StudioWindow(QMainWindow):
             row=measured.get(definition['id'],definition)
             for symbol in self.cfg['symbols']:
                 metric=(row.get('symbols') or {}).get(symbol) or {};real=metric.get('realized') or {}
-                display.append((row['id']+'/'+symbol,[row['name'],symbol,row['mode'],real.get('n',0),metric.get('state') or 'EN ESTUDIO'],{'definition':row,'symbol':symbol}))
+                display.append((row['id']+'/'+symbol,[strategy_title(row),symbol,row['mode'],real.get('n',0),metric.get('state') or 'EN ESTUDIO'],{'definition':row,'symbol':symbol}))
         table.update_rows(display)
         def selected():
             item=table.rows.get(table.selected_key())
@@ -1677,7 +1721,7 @@ class StudioWindow(QMainWindow):
                     for values in (row.get('symbols') or {}).values():
                         for key in ('net','expectancy','drawdown'):
                             if key in (values.get('realized') or {}):values['realized'][key]='OCULTO'
-                set_document(box,rich_text(strategy_text(row,symbol)))
+                set_document(box,rich_text(weakness(row)+'\n'+strategy_text(row,symbol)))
         table.itemSelectionChanged.connect(selected);dialog.show();self._strategy_dialog=dialog
         if table.rowCount():table.selectRow(0)
     def describe_strategy(self,*args):
@@ -2276,6 +2320,8 @@ class StudioWindow(QMainWindow):
         finally:self._tray_exit=False
 
     def closeEvent(self,event):
+        if getattr(self,'console',None):self.console.close()
+        for frame in getattr(self,'_windows',{}).values():frame.persist()
         if hasattr(self,'live_panel'):self.live_panel.close()
         interactive=not self.controller.preview and self.controller._services_started
         maintenance=getattr(self,'_maintenance_exit',False)
@@ -2312,6 +2358,7 @@ class StudioWindow(QMainWindow):
 
 def main(preview=False):
     from windows_identity import application_root,set_identity
+    if not QApplication.instance():QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     set_identity();app=QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName('AKIRA');app.setOrganizationName('AKIRA')
     root=application_root();root.mkdir(parents=True,exist_ok=True)

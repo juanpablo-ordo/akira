@@ -94,12 +94,13 @@ def effective_desktop(desktop,hardware=None):
     result.pop('low_resource_active',None)
     if result.get('resource_policy')=='automatic':
         small=0<float(hw.get('ram_gb',0))<=9
-        limited=small or bool(RELEASE_GOVERNOR.reason)
+        forced=result.get('low_resource_mode')=='ultra'
+        limited=forced or small or bool(RELEASE_GOVERNOR.reason)
         graphics=bool(hw.get('dedicated_gpu'))
         chosen='Ahorro de energía' if limited else 'Rendimiento' if graphics else 'Equilibrado'
         gpu_allowed=bool(result.get('model_use_gpu',True)) and graphics and not limited
         result.update(profile_budget(chosen),performance_profile=chosen,low_resource_active=limited,
-                      resource_reason=RELEASE_GOVERNOR.reason or ('Equipo de hasta 9 GB' if small else
+                      resource_reason='Ultraligero seleccionado' if forced else RELEASE_GOVERNOR.reason or ('Equipo de hasta 9 GB' if small else
                                        'Acelerador detectado' if graphics else 'Recursos disponibles'))
         result['model_use_gpu']=gpu_allowed
         return result

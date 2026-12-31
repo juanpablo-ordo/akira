@@ -257,6 +257,8 @@ class ContextWorker:
                     minimal={k:snapshot_copy(snapshot.get(k)) for k in ('updated','as_of_utc','account','markets','selection_configuration','required_pending_reviews')}
                     minimal['research']={k:snapshot_copy(v) for k,v in (snapshot.get('research') or {}).items()
                                          if k in ('daily_context','events','crowd')}
+                    minimal['research']['broadcasts']=[{k:v for k,v in r.items() if k in ('name','url','observed','patterns','cues','live','code')}
+                        for r in (snapshot.get('research') or {}).get('broadcasts',[])]
                     minimal['symbols']={s:{k:snapshot_copy(row.get(k)) for k in ('bid','ask','spread','quote_time','frames')}
                         for s,row in snapshot.get('symbols',{}).items()}
                 self._review_attempt+=1
@@ -817,6 +819,16 @@ class ContextWorker:
     def jobs_for(self,snapshot,sources):
         r=self.cfg['research'];jobs={}
         if not r['enabled']:return jobs
+        # Give the time-sensitive live jobs a slot before slower background archives.
+        if self.source_enabled('youtube'):
+            from live_markets import rotate
+            from public_media import next_item,work
+            previous=(sources.get('directos') or {}).get('data') or {}
+            prior=(sources.get('multimedia') or {}).get('data') or {}
+            if self.clock()>=previous.get('pause',0):
+                jobs['directos']=(30,lambda:rotate(previous,self.clock))
+            item=next_item(sources,self.clock())
+            if item:jobs['multimedia']=(45,lambda:work(self,item,prior))
         jobs['fed']=(r['news_refresh_seconds'],lambda:parse_rss(FED))
         from integrated_research import research_jobs
         jobs.update(research_jobs(self.cfg))
@@ -849,15 +861,6 @@ class ContextWorker:
                 if (self.cfg.get('desktop') or {}).get('performance_profile')=='Ahorro de energía':interval=max(120,interval)
                 jobs['derivatives:'+s]=(interval,lambda:public_derivatives_bundle('BTC'))
         if self.source_enabled('youtube'):
-            from live_markets import rotate
-            previous=(sources.get('directos') or {}).get('data') or {}
-            if self.clock()>=previous.get('pause',0):
-                jobs['directos']=(30,lambda:rotate(previous,self.clock))
-            from public_media import next_item,work
-            item=next_item(sources,self.clock())
-            prior=(sources.get('multimedia') or {}).get('data') or {}
-            if item:
-                jobs['multimedia']=(45,lambda:work(self,item,prior))
             jobs['youtube']=(max(900,r['youtube_discovery_seconds']),self._youtube)
             jobs['strategy_reference']=(86400,self._strategy_reference)
         if r.get('local_model',True) and snapshot.get('symbols'):jobs['model']=(r['model_refresh_seconds'],lambda:self._models(snapshot))
@@ -980,6 +983,12 @@ class ContextWorker:
                     from youtube_support import classify_error
                     if name in ('youtube','strategy_reference') and classify_error(e) in ('AUTH_REQUIRED','RATE_LIMITED','MISSING_RUNTIME','ACCESS_DENIED'):
                         self.due[name]=now+3600
+                if name.startswith('calendar:') and not self.sources[name].get('error'):
+                    entries=self.sources[name].get('data') or []
+                    if not any(now<=e.get('scheduled',0)<=now+35*86400 for e in entries):
+                        # Empty is not coverage. Preserve third-party export cadence.
+                        if name not in ('calendar:Forex Factory','calendar:CensusNext'):
+                            self.due[name]=now+600
                 if name=='multimedia':
                     self.due[name]=max(self.due.get(name,0),now+25)
                 if name.startswith('local_ai:'):
@@ -1235,8 +1244,9 @@ class ContextWorker:
         from public_media import themes
         media=(sources.get('multimedia') or {}).get('data') or {} if self.source_enabled('directos') else {}
         samples.extend(r for r in media.get('rows',[]) if r.get('live') and r.get('code')=='SAMPLE')
+        samples=[r for r in samples if 0<=now-r.get('observed',0)<600]
         cues=crowd(samples,now) if self.source_enabled('directos') else {}
-        return {**evolution,'directos':live,'multimedia':media,'live_topics':themes(samples,now) if self.source_enabled('directos') else {},'crowd':cues,'daily_context':daily,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
+        return {**evolution,'directos':live,'multimedia':media,'broadcasts':samples if self.source_enabled('directos') else [],'live_topics':themes(samples,now) if self.source_enabled('directos') else {},'crowd':cues,'daily_context':daily,'updated':updated_iso,'fusion':fusion,'sources':statuses,'quality_study':self.study.summary(),'strategy_lab':self.strategy_lab.read(),'pending_reviews':pending_reviews,
                 'videos':videos,'video_analysis':videos,
                 'coinglass':coinglass,'derivatives':derivatives,'liquidation_levels':liquidation_levels,'news':news[:24],'events':events,'weekly_events':weekly_events,'economic_calendar':calendar,
                 'preopen_reviews':{name.partition(':')[2]:row.get('data') for name,row in sources.items() if name.startswith('preopen_ai:') and freshness(name)>0},

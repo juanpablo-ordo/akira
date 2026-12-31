@@ -1,8 +1,26 @@
-# AKIRA 1.0.10 · Vista previa de escritorio
+# Akira · Continuidad de análisis y escritorio
 
-Basada en 1.0.9 (`60c94179874418ef45d4a15f29144e65596b2a34`). Conserva los diarios y la identidad interna.
+Cambios sobre el código de 1.0.10 (`3193ccc`). Esta rama contiene código fuente y pruebas. Para comprobar el comportamiento financiero, empieza en una cuenta demo con **Solo análisis**.
 
-[Comprobar compilación y descargar el instalador de Windows](https://github.com/juanpablo-ordo/akira/actions/workflows/build-windows.yml?query=branch%3Aakira-1.0.10-autonomia). Elige el artefacto de instalación con IA incluida de una ejecución satisfactoria. GitHub requiere iniciar sesión y conserva el archivo temporalmente.
+## Guía por minuto
+
+| Minuto | Qué comprobar | Resultado previsto |
+| --- | --- | --- |
+| 0:05 | Rendimiento | El modo Ultraligero se conserva al guardar. La interfaz agrupa las respuestas parciales del chat, limita animaciones y espacia las consultas de recursos. |
+| 0:13–1:05 | Pendientes manuales y posiciones abiertas | El análisis sigue activo si se agota la reserva. Operaciones explica el bloqueo y oculta importes en modo privado. Con entradas en pausa, el runner se calcula en simulación. Se respeta el límite de posiciones por activo. |
+| 1:08 | Chat y llamada | Se distinguen BTC y oro, edad del precio, titulares y planes vigentes con entrada, SL y TP. |
+| 1:20 | Mapas | Inicio muestra las bandas sobre el precio. Análisis permite alternar el mapa actual y el histórico. Los datos vencidos se ocultan. |
+| 1:29 y 2:39 | Apariencia | Prueba las consolas Alien y Visor, las texturas Láser, Cristal y Estrellas y el Escritorio libre. Arrastra y redimensiona tarjetas de Inicio. El clic derecho en botones del portal permite cambiar el tamaño del texto, el acabado, la forma y el color o añadir accesos flotantes. |
+| 1:47–2:13 | Riesgo | Consulta la ayuda de los campos. Usa las flechas de aumento y disminución con iconos dibujados y etiquetas accesibles. |
+| 2:14–2:30 | Claves | En Ajustes → Fuentes y conexiones se conservan los accesos **Conseguir API** para YouTube y Azure Speech y el enlace de región. |
+| 2:30–2:39 | Investigación | Fuentes muestra la última consulta y el estado individual de los canales. Directos y estrategias muestra evidencia, vigencia, escenarios y estudios. |
+| 2:50 | Activación | Operaciones → Configurar entradas distingue el análisis de runners, las entradas directas y la espera con posición abierta. La operativa y los permisos de MT5 se comprueban por separado. |
+| 3:04 | Calendario | Si faltan fechas, se intentan páginas por indicador, otras agendas y el año siguiente. Se reintentan fuentes oficiales sin cobertura. |
+| 3:14 | Estrategias | Los nombres de Akira distinguen variantes en prueba. Se indican debilidades, resultados y deterioro frente a la base. Se mantienen los identificadores internos de los diarios. |
+| 3:32–4:14 | Respuesta de IA | En Inicio usa **Comprobar respuesta de IA**. Comprueba la hora de la última generación y el error si falla. Hay reintentos de arranque. |
+| 4:15–4:30 | Vídeos sin subtítulos | El trabajo en segundo plano intenta obtener audio e imagen sin enviar la tarea al chat. Distingue errores, grabaciones, emisiones detectadas y muestras analizadas. |
+| 4:30–4:40 | Estrategias y contexto | Para proponer un estudio a partir de directos se requieren dos canales y dos URL distintos con el mismo activo y patrón en diez minutos. Se contrasta la idea con velas cerradas de cada escenario. |
+| 4:40–5:06 | Control temporal | La consulta pública funciona en segundo plano. Usar el reproductor requiere permiso puntual. Solo se controla esa ventana. El escritorio, el micrófono y las demás aplicaciones quedan fuera del permiso. |
 
 ## Antes de probar
 
@@ -11,21 +29,21 @@ Usa MT5 demo y Solo análisis. Al actualizar se conservan los ajustes financiero
 1. En **Fuentes → Análisis automático**, comprueba los resultados y las horas. En la primera migración de escritorio se activan los dos interruptores de YouTube. En **Ajustes → Fuentes y conexiones** puedes desactivarlos y guardar. La investigación general debe estar activa. El trabajador se inicia al conectar MT5. El chat no recibe tareas de medios. Una URL que envíes tú al chat mantiene su flujo independiente.
 2. **Directos y estrategias** consulta 11 canales públicos, dos por turno de 30 segundos. Alterna emisiones actuales y vídeos encontrados sin transcripción. Intenta una muestra cada 45 segundos como máximo, sin lanzar dos muestreos de fondo simultáneos. Los vídeos grabados tienen un límite de 24 MB en segundo plano. Las emisiones caducan a los cinco minutos y las menciones a los diez. Ante restricciones de acceso, Akira espera. No usa la sesión del navegador para tomar estas muestras.
 3. Cada muestra de un directo abarca hasta 12 segundos. Whisper local puede descargar los pesos al primer uso. La visión avanzada requiere un modelo compatible de Ollama. En su ausencia, Akira intenta reconocer texto con el OCR disponible en Windows. Si hay dictámenes de órdenes pendientes, prioriza el audio. Una coincidencia de palabras puede ser errónea. Un título, un error o una emisión detectada no son pruebas de contenido analizado.
-4. Si falla el muestreo por formato, conexión, solicitud de inicio de sesión o contenido vacío, se ofrece permiso de una sola vez. También se puede seleccionar una fila vigente y pulsar **Abrir YouTube con permiso**. El reproductor se abre en una página local durante 90 segundos. En Chrome o Edge compatibles, reproduce el vídeo y selecciona únicamente esa pestaña con audio. Si no se puede recortar la captura al reproductor, se descarta. Puedes detenerla. El navegador puede exigir un clic y YouTube puede impedir la reproducción integrada. Akira no maneja otras aplicaciones ni captura el micrófono. Los clips son temporales. El historial de fuentes conserva breves extractos locales.
+4. Si el acceso público falla por falta de formato, conexión, contenido, componente o sesión, Akira puede solicitar permiso. **Permitir una vez** o **Abrir YouTube con permiso** abre una ventana temporal para esa URL durante un máximo de 90 segundos. Akira intenta iniciar la reproducción y descarta la muestra si el vídeo cambia. **Detener y descartar** revoca esa sesión. La opción alternativa **Compartir pestaña** permite elegir la pestaña con audio en Chrome o Edge compatibles. YouTube puede limitar ambos métodos. Los clips son temporales. El historial de fuentes conserva breves extractos locales.
 5. **Estrategias** separa propuestas, órdenes, fuentes y estudios. Las menciones simultáneas de dos canales distintos pueden proponer un filtro del catálogo para evaluación. Las opiniones no fijan precios ni lotes. La saturación ante un impulso M5 con volumen puede aplazar una STOP o un runner. Las reglas se contrastan primero con cierres simulados y costes, por activo, familia y dirección. El filtro exige validación posterior. El aprendizaje no reentrena los pesos del modelo de conversación.
 6. En **Operaciones → Configurar entradas** revisa el mapa de una a tres zonas por dirección y la opción para entradas directas. En **Ajustes → Riesgo** se explica cada control. Una reserva de MT5 puede agotar el fondo compartido. Continúan el análisis y la gestión de posiciones propias. Akira no cancela ni cambia órdenes manuales. Con varias zonas pueden producirse varias ejecuciones antes de que el bróker confirme las cancelaciones. No hay garantía de beneficio, ejecución o latencia.
 7. **Análisis** superpone bandas actuales o históricas en el gráfico de precio. Azul indica menor intensidad, turquesa intermedia y ámbar mayor. La leyenda identifica las estimaciones de actividad MT5. No equivalen a órdenes reales ocultas ni a un libro mundial de liquidaciones. El calendario combina fuentes oficiales e internacionales. Si la agenda descargable de BEA o BLS se queda sin fechas, prueba las páginas oficiales de publicación y el cambio de año.
 8. **Ajustes → Apariencia** permite elegir forma, fondo y texturas, incluidas Circuitos, Escamas y Ondas. En **Distribución y botones** organiza las tarjetas de Inicio y las métricas. Haz clic derecho en un botón para elegir su color, forma, orden o crear un acceso flotante. Arrástralo y suéltalo en la ventana. El acceso respeta la visibilidad, el estado y las confirmaciones del original. Clic derecho para quitarlo.
-9. **Chat y llamadas** comparten una respuesta rápida de cotización para preguntas simples de un activo. Rechaza ticks de más de 15 segundos. El indicador de IA distingue carga, reposo, fallo y respuesta. La comprobación del modelo no equivale a un dictamen válido para una operación.
+9. **Chat y llamadas** comparten respuestas rápidas para los dos activos. Con MT5 conectado, prueba «Resumen de Bitcoin y oro» y «Dime las pendientes de BTC». El resumen descarta cotizaciones de más de 15 segundos y titulares de más de 30 minutos. El indicador de IA distingue carga, reposo, fallo y respuesta. La comprobación del modelo por sí sola no autoriza una operación.
 
-## Alcance de las pruebas
-
-Los ensayos locales con Qt y MT5 simulado cubren la recepción de muestras, caducidad, pausa por límites del proveedor, separación entre BTC y oro, hipótesis corroboradas, controles, riesgo y planes. La automatización del navegador, el audio real, el comportamiento de cada canal, el idioma de OCR y el rendimiento de la máquina del usuario requieren comprobación en destino. Las revisiones históricas que siguen documentan funciones anteriores.
-
-## Cómo se evalúa
+## Aprendizaje y límites
 
 Se prueban dos hipótesis adicionales cuando hay transcripciones educativas completas relevantes. Una contrasta rupturas con volumen moderado y otra retrocesos en tendencia. Se comparan por familia, activo y dirección, con costes y una muestra posterior separada. La admisión requiere los criterios de `strategy_adaptation.py`, incluidos 40 cierres iniciales y al menos 100 posteriores en 20 días. Las señales externas no proporcionan niveles de ejecución. La precaución por extensión exige un impulso M5 cerrado con volumen elevado y evidencia adicional. No cambia órdenes ya aceptadas.
 
-El ensayo local con ocho respuestas concurrentes y una caché sintética produjo una escritura por lote en lugar de ocho. La prueba de interfaz de dos CPU lógicas usó 80 fuentes y 80 noticias simuladas sin inferencia. Las mediciones locales no incluyen el terminal real ni tiempos de Internet, ni acreditan rentabilidad.
+Se reconocen palabras y expresiones en español, inglés, hindi y japonés. Una mención a la euforia o al pánico es un indicio parcial. Las opiniones externas no se convierten en instrucciones, precios ni tamaños de orden. No hay garantías de mejora, rentabilidad ni tiempo de respuesta. Las propuestas necesitan datos posteriores antes de poder influir como filtros validados.
 
-Para repetir las pruebas aisladas con las dependencias instaladas, usa Python 3.11 y asigna `AKIRA_RELEASE_VERSION=1.0.9` en el entorno. Ejecuta `python -m pytest -q tests/test_akira_109.py tests/test_akira_108.py`. La validación completa de Windows corresponde al flujo de GitHub Actions.
+## Comprobación
+
+Con las dependencias del proyecto y un entorno gráfico de pruebas, define `AKIRA_RELEASE_VERSION=1.0.10` y ejecuta `python -m pytest -q tests/test_video_continuity.py tests/test_akira_110.py`. Los escenarios usan MT5 simulado y carpetas temporales.
+
+La revisión de escritorio se probó en Linux con Qt. La captura del reproductor se comprobó con un vídeo sintético de audio e imagen. Se consultaron 11 canales y se detectaron tres emisiones, pero YouTube no entregó formatos reproducibles por la vía pública en ese ensayo. Falta confirmar la reproducción de una emisión real en Windows, la voz, la inferencia con el equipo de destino y el comportamiento con MT5 demo.

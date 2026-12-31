@@ -515,14 +515,25 @@ class SignalWave(QWidget):
         if self.saving or not self.isVisible():self.timer.stop()
         else:
             profile=getattr(self.window(),'_visual_studio_profile','Equilibrado')
-            self.timer.setInterval(25 if profile=='Rendimiento' else 32);self.timer.start()
+            self.timer.setInterval(250)
+            self.timer.start()
         self.update()
     def showEvent(self,event):
         super().showEvent(event);self.set_saving(self.saving)
     def hideEvent(self,event):
         self.timer.stop();super().hideEvent(event)
     def tick(self):
-        if self.isVisible() and not self.window().isMinimized():self.update()
+        host=self.window()
+        director=getattr(host,'director',None)
+        visible=self.isVisible() and not host.isMinimized()
+        active=visible and host.isActiveWindow() and director and (director.loading or director.playing or director.interacting)
+        interval=55 if active else 500 if visible else 1000
+        if self.timer.interval()!=interval:self.timer.setInterval(interval)
+        signature=(bool((getattr(getattr(host,'controller',None),'view',{}) or {}).get('connected')),
+                   bool((getattr(host,'_model_status',{}) or {}).get('ready')),bool(active))
+        if visible and (active or signature!=getattr(self,'_last_state',None)):
+            self._last_state=signature
+            self.update()
     def paintEvent(self,event):
         p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)

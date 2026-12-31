@@ -27,7 +27,7 @@ SAMPLE_SECONDS=12
 def public_client(**kwargs):
     import yt_dlp
     from youtube_support import options
-    opts=options(socket_timeout=5,retries=0,extractor_retries=0,**kwargs)
+    opts=options(socket_timeout=8,retries=0,extractor_retries=0,**kwargs)
     opts.pop('cookiefile',None)
     return yt_dlp.YoutubeDL(opts)
 
@@ -35,7 +35,20 @@ def probe(name,client=public_client):
     channel=BY_NAME[name]
     address='https://www.youtube.com/'+('' if channel.startswith('@') else 'channel/')+channel+'/streams'
     with client(extract_flat=True,playlistend=4,noplaylist=False) as ydl:
-        feed=ydl.extract_info(address,download=False) or {}
+        try:feed=ydl.extract_info(address,download=False) or {}
+        except Exception as error:
+            if 'does not have a streams tab' not in str(error).lower():raise
+            # Some tracked channels publish only recordings. Never count
+            # the archive as live, even if the title says "EN DIRECTO".
+            feed=ydl.extract_info(address.removesuffix('/streams')+'/videos',download=False) or {}
+            for video in feed.get('entries') or ():
+                if not video or video.get('live_status') in ('is_live','is_upcoming') or video.get('is_live'):continue
+                if (video.get('channel_id') or feed.get('channel_id') or feed.get('id'))!=channel:continue
+                identifier=video.get('id') or ''
+                if re.fullmatch('[a-zA-Z0-9_-]{11}',identifier):
+                    return dict(name=name,status='recorded',url=video_url('https://youtu.be/'+identifier),
+                                title=' '.join(str(video.get('title','')).split())[:150])
+            return dict(name=name,status='unconfirmed')
         for item in feed.get('entries') or ():
             if not item or item.get('live_status')!='is_live' and item.get('is_live') is not True:
                 continue
@@ -117,10 +130,11 @@ def inspect_live(row,root,settings,cancel,show):
                 if child.poll() is None:child.kill()
             if child.returncode:raise RuntimeError('No se recibió una muestra reproducible.')
         check()
-        frame=subprocess.run([args[0],'-nostdin','-loglevel','error','-ss','2','-i',str(target),
-              '-frames:v','1','-f','image2pipe','-vcodec','mjpeg','-'],capture_output=True,timeout=5)
-        check()
-        if frame.stdout:show(frame.stdout)
+        if show is not None:
+            frame=subprocess.run([args[0],'-nostdin','-loglevel','error','-ss','2','-i',str(target),
+                  '-frames:v','1','-f','image2pipe','-vcodec','mjpeg','-'],capture_output=True,timeout=5)
+            check()
+            if frame.stdout:show(frame.stdout)
         result=sample(target,SAMPLE_SECONDS,folder,root,settings,check)
         check()
         return dict(result,name=row['name'],url=row['url'],observed=time.time())
@@ -131,8 +145,13 @@ def classify(body):
     topics={'BTC':r'\b(?:btc(?:usd[t]?)?|bitcoin)\b|ビットコイン|बिटकॉइन',
             'XAU':r'\b(?:xau(?:usd)?|gold|oro)\b|金価格|ゴールド|सोना|सोने'}
     cue=r'\b(?:fomo|euforia|euphoria|panic|pánico|panico|manía)\b|パニック|熱狂|घबराहट'
-    return {k:any(re.search(rx,line,re.I) and re.search(cue,line,re.I)
-            for line in re.split(r'[.!?。\n]',str(body)[:4000]) if len(line)<600) for k,rx in topics.items()}
+    flags={'BTC':False,'XAU':False}
+    for line in re.split(r'[.!?。\n]',str(body)[:4000]):
+        if len(line)>=600 or not re.search(cue,line,re.I):continue
+        if re.search(r'\b(?:sin|no|not|never|ningun[ao]?|without)\b|なし|नहीं',line,re.I):continue
+        assets=[asset for asset,rx in topics.items() if re.search(rx,line,re.I)]
+        if len(assets)==1:flags[assets[0]]=True
+    return flags
 
 def crowd(samples,now):
     result={}

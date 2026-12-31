@@ -223,23 +223,27 @@ class StrategyAdaptation:
         # Partial observations may nominate a predefined experiment only.
         # Require two distinct channels and two distinct streams. Never call
         # ingest_source() or mark clips as full educational transcripts.
-        from public_media import themes
-        now=self.clock()
-        nominations=themes(samples,now)
-        if not any(len(v)>=2 for v in nominations.values()):return []
+        from public_media import confirmations
+        groups=confirmations(samples,self.clock())
+        if not groups:return []
         added=[]
         with self.db() as db:
-            for code,names in nominations.items():
-                if code not in RULES or len(names)<2:continue
-                rows={r['url']:r for r in samples if r.get('live') and r.get('name') in names and
-                      code in r.get('topics',[]) and 0<=now-r.get('observed',0)<600}
-                if len(rows)<2:continue
+            for (asset,code),rows in groups.items():
+                if code not in RULES or asset not in ('BTC','XAU'):continue
+                previous=db.execute('SELECT body FROM profiles WHERE id=?',(code,)).fetchone()
+                profile=json.loads(previous[0]) if previous else {}
+                # Never restrict or replace a profile based on full material.
+                if previous and 'DIRECTOS' not in profile.get('state',''):continue
+                assets=profile.get('assets',[])
+                if asset in assets:continue
                 rule=RULES[code]
-                sources=[dict(url=url,author=r['name'],caption_type='directo parcial',observed=r['observed'],
-                              sha256=digest([url,r['observed'],code])) for url,r in rows.items()]
-                profile=dict(id=code,rule_version=RULE_VERSION,name=rule['name'],rule=rule['rule'],sources=sources,
+                sources=[dict(url=r['url'],author=r['name'],asset=asset,caption_type='directo parcial',observed=r['observed'],
+                              sha256=digest([r['url'],r['observed'],code])) for r in rows]
+                profile=dict(id=code,rule_version=RULE_VERSION,name=rule['name'],rule=rule['rule'],
+                             sources=(profile.get('sources',[])+sources)[-30:],assets=assets+[asset],
                              state='HIPÓTESIS DE DIRECTOS · SIN VALIDAR',auto_live_activation=False)
-                if db.execute('INSERT OR IGNORE INTO profiles VALUES (?,?)',(code,json.dumps(profile))).rowcount:added.append(code)
+                db.execute('INSERT OR REPLACE INTO profiles VALUES (?,?)',(code,json.dumps(profile)))
+                added.append(code)
         return added
 
     def read(self):
@@ -277,6 +281,7 @@ class StrategyAdaptation:
                     quote = ask if side == 1 else bid
                     if runner and abs(quote - entry) > max(ask - bid, num(plan.get('atr')) * .1): continue
                     for profile in profiles:
+                        if 'DIRECTOS' in profile.get('state','') and symbol[:3] not in profile.get('assets',[]):continue
                         code = profile['id']; passed = condition(code, plan, info.get('frames') or {})
                         if passed is None: continue
                         group = [fam, symbol, side]; group_key = json.dumps([*group, code])
@@ -284,7 +289,7 @@ class StrategyAdaptation:
                         case = {'id': tid, 'cohort': cohort, 'group': group, 'code': code, 'rule_version': RULE_VERSION,
                                 'created': now, 'last_quote': stamp, 'plan': {k:plan.get(k) for k in ('symbol','side','lane','kind','entry','sl','tp','bar_time','atr')}, 'passed': passed, 'risk': risk,
                                 'fee_r': fee / (unit * risk), 'state': 'OPEN' if runner else 'WAITING',
-                                'net_r': None, 'sources': [{k:s.get(k,'') for k in ('url','title','author','sha256','caption_type')} for s in profile['sources'][-3:]]}
+                                'net_r': None, 'sources': [{k:s.get(k,'') for k in ('url','title','author','sha256','caption_type')} for s in [x for x in profile['sources'] if x.get('asset',symbol[:3])==symbol[:3]][-3:]]}
                         if runner: case.update(fill=quote, opened_at=stamp)
                         db.execute('INSERT OR IGNORE INTO trials VALUES (?,?,?,?,?,?)', (tid, cohort, group_key, case['state'], now, json.dumps(case)))
             if now>=self._due:db.execute('DELETE FROM trials WHERE id NOT IN (SELECT id FROM trials ORDER BY created DESC LIMIT ?)', (MAX_TRIALS,))

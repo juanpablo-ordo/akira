@@ -11,9 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise ValueError("Redirección no admitida")
 
-def get(url,headers=None,limit=2_000_000):
+def get(url,headers=None,limit=2_000_000,timeout=8):
     req=Request(url,headers={"User-Agent":"AKIRA research/0.5.2","Accept":"*/*",**(headers or {})})
-    with build_opener(NoRedirect()).open(req,timeout=8) as r:
+    with build_opener(NoRedirect()).open(req,timeout=timeout) as r:
         data=r.read(limit+1)
     if len(data)>limit:raise ValueError("Respuesta demasiado grande")
     return data

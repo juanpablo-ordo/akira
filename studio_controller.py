@@ -30,6 +30,8 @@ class StudioController:
         self.commands=queue.Queue(maxsize=128);self.bridge=CommandBridge(self.commands)
         self.events=queue.Queue(maxsize=512);self.stop=threading.Event();self.view={};self._latest=None;self._snapshot_lock=threading.Lock();self.last_snapshot_at=0
         self._last_report_view=None
+        self._text_preview=None
+        self._preview_lock=threading.Lock()
         from assistant_controls import AssistantControls
         self.assistant_controls=AssistantControls()
         self._settings_lock=threading.RLock();self._save_serial=0;self.log_rows=deque(maxlen=300);self._jobs=set();self._jobs_lock=threading.Lock()
@@ -88,6 +90,13 @@ class StudioController:
 
     def emit(self,kind,data):
         if self.closed:return
+        # Progress contains the entire partial answer, never a delta. Coalesce
+        # tokens before the bounded event queue so the final reply can get in.
+        if kind=='chat_progress' and data.get('stage')=='RESPONDIENDO':
+            with self._preview_lock:self._text_preview=data
+            return
+        if kind=='chat_reply':
+            with self._preview_lock:self._text_preview=None
         try:self.events.put_nowait({'kind':kind,'data':data})
         except queue.Full:
             # Financial events are durably recorded by Reporter before delivery.
@@ -151,6 +160,10 @@ class StudioController:
             if recently_connected(view):self.last_evidence=time.monotonic()
             results.append({'kind':'snapshot','data':view})
             self.job('operation_notices',lambda:self.operation_notices(view))
+        with self._preview_lock:
+            preview=self._text_preview
+            self._text_preview=None
+        if preview:results.append(dict(kind='chat_progress',data=preview))
         for _ in range(120):
             try:row=self.events.get_nowait()
             except queue.Empty:break
@@ -250,7 +263,7 @@ class StudioController:
 
     def ask(self,message,use_cloud=False):
         message=str(message).strip()
-        if not message or self.chat_busy or 'repair_ai' in getattr(self,'_jobs',()) or getattr(self.assistant,'_repair_loading',False):return False
+        if not message or self.chat_busy or 'check_ai_provider' in getattr(self,'_jobs',()) or 'repair_ai' in getattr(self,'_jobs',()) or getattr(self.assistant,'_repair_loading',False):return False
         self.chat_busy=True;self.assistant.reset_cancel();snapshot={**self.view,'network_available':self.online if self.online is not None else self.view.get('network_available',True)}
         self.last_chat_message=message
         cid=self.assistant.chats.active
@@ -475,14 +488,19 @@ class StudioController:
 
     def check_ai_provider(self):
         def check():
-            if self.chat_busy:raise RuntimeError('Termina o cancela la conversación antes de comprobar el proveedor')
+            if self.chat_busy or getattr(self.voice,'running',False) or getattr(self.assistant,'_repair_loading',False):
+                raise RuntimeError('Espera a que termine la conversación o la reparación antes de comprobar la IA')
             from chat_orchestrator import TurnBudget
             self.assistant._turn_budget=TurnBudget(self.cfg);self.assistant.reset_cancel()
             from ai_providers import AIProviderManager
             manager=AIProviderManager(self.cfg,self.assistant.ai_health)
             result=manager.run('conversation',lambda:self.assistant.local_llm_reply('Responde con una frase breve: estás listo para conversar.',self.view),
                 lambda:manager.cloud.complete([{'role':'user','content':'Responde con una frase breve: estás listo para conversar.'}]))
-            return {'ok':bool(result.strip()),'answer':result,'health':self.assistant.ai_health.snapshot()}
+            if not isinstance(result,str) or not result.strip():raise RuntimeError('El proveedor no devolvió texto.')
+            with self.assistant._status_lock:
+                self.assistant._last_verified_reply=time.time()
+                self.assistant._status_due=0
+            return {'ok':True,'answer':result,'health':self.assistant.ai_health.snapshot()}
         return self.job('check_ai_provider',check,'ai_provider_checked')
 
     def save_keys(self,keys):return self.job('save_keys:'+str(time.monotonic_ns()),lambda:self._save_keys(keys),'keys_saved',executor=self.settings_io)

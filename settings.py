@@ -514,7 +514,8 @@ def desktop_release_config(cfg):
         result['research'].update(media_migrated=True,youtube=True)
         result['extensions']['youtube']['enabled']=True
     result['research'].update(derivatives_provider='public',cloud=False)
-    result['desktop'].update(resource_policy='automatic',adaptive_resources=True,low_resource_mode='auto')
+    light=result['desktop'].get('low_resource_mode')=='ultra'
+    result['desktop'].update(resource_policy='automatic',adaptive_resources=True,low_resource_mode='ultra' if light else 'auto')
     if result['mode']=='trade' and not (result['expected_login'] and result['expected_server']):
         result['mode']='observe'
     return result

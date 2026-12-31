@@ -23,11 +23,11 @@ def suggest(w,view):
     for row in (research.get('directos') or {}).get('rows',[]):
         if not current(row,now):continue
         entry=next((r for r in history if r.get('url')==row['url']),{})
-        if entry.get('code') not in ('NO_CONTENT','FORMAT','NETWORK_ERROR','AUTH_REQUIRED') or not 0<=now-entry.get('observed',0)<600:continue
+        if entry.get('code') not in ('NO_CONTENT','FORMAT','NETWORK_ERROR','AUTH_REQUIRED','MISSING_RUNTIME') or not 0<=now-entry.get('observed',0)<600:continue
         title='Directo de '+row['name']
         reason=('YouTube pidió iniciar sesión. No accederé a tu cuenta y el reproductor puede seguir restringido.'
                 if entry['code']=='AUTH_REQUIRED' else 'No pude estudiar el directo público.')
-        body=reason+' ¿Me permites abrir YouTube y usar su pestaña durante 90 segundos? Tú eliges si compartir 12 s de imagen y audio.'
+        body=reason+' ¿Me permites abrir YouTube y usar su pestaña durante 90 segundos? Reproduciré solo ese directo en una ventana aislada y tomaré una muestra de 12 s de imagen y audio. Puedes detenerla.'
         if not w.controller.notices.add_once(title,body,'tab:'+row['url'],severity='info'):continue
         w._live_due=now+900
         box=QMessageBox(w)
@@ -64,7 +64,22 @@ def strategies(view):
             result.append(side+'   '+'   '.join(str(item.get(k) or '—') for k in ('kind','entry','sl','tp'))+
                           '   ·   '+str(item.get('block_reason') or item.get('scenario_state') or item.get('reason') or 'propuesta'))
         runner=row.get('runner') or {}
-        result.extend(['Runner · '+str(runner.get('detail') or runner.get('state') or 'en espera'),''])
+        from studio_guidance import level_text
+        result.append('Runner · '+str(runner.get('detail') or runner.get('state') or 'en espera'))
+        level=level_text(runner.get('plan') or {})
+        if level:result.append('Escenario sin envío · '+level)
+        checks=[r for r in row.get('broadcast_checks',[]) if r['expires']>time.time()]
+        if checks:
+            result.append('Contraste de directos con velas cerradas · simulación')
+            for check in checks:
+                result.append(' · '.join([check['name'],', '.join(check['channels']),
+                    ('BUY ' if check['side']==1 else 'SELL ')+str(check['kind']),str(check['entry']),
+                    'cumple' if check['passed'] else 'no cumple']))
+        result.append('')
+    ledger=view.get('portfolio_risk') or {}
+    if ledger.get('available_usd')==0:
+        result.append('Presupuesto compartido agotado. Continúa el estudio de las entradas. Se vuelve a evaluar al cambiar las reservas de MT5.')
+
     lab=(research.get('strategy_lab') or {}).get('adaptation') or {}
     if research.get('live_topics'):
         result.append('Temas de las muestras recientes')
@@ -73,7 +88,9 @@ def strategies(view):
     if lab.get('profiles'):
         result.append('Hipótesis en seguimiento')
         for row in lab['profiles']:
-            result.append(row['name']+' · '+row['rule'])
+            result.append(row['name']+' · '+', '.join(row.get('assets',[]))+' · '+row['rule'])
+    for policy in lab.get('policies',[]):
+        result.append('Filtro validado · '+str(policy['code'])+' · '+' / '.join(map(str,policy.get('group',[]))))
     if lab.get('studies'):
         result.append('Laboratorio   /   comparación con la estrategia base')
         for study in lab['studies'][:20]:
@@ -104,8 +121,10 @@ class LivePanel(QDialog):
         box.addWidget(self.table,1)
         actions=QHBoxLayout()
         self.start=button('ABRIR YOUTUBE CON PERMISO',self.ask,'primary')
+        self.share=button('COMPARTIR PESTAÑA',lambda:self.ask(True))
         self.stop=button('DETENER',self.cancel)
         actions.addWidget(self.start)
+        actions.addWidget(self.share)
         actions.addWidget(self.stop)
         actions.addWidget(button('AJUSTES DE FUENTES',self.settings))
         box.addLayout(actions)
@@ -159,10 +178,15 @@ class LivePanel(QDialog):
             status=row.get('status','En espera')
             if status=='live':status='En directo' if current(row,time.time()) else 'Por verificar'
             if status=='unconfirmed':status='Sin confirmar'
+            if status=='recorded':status='Grabación · sin directos'
             rows.append((name,[name,region,status,row.get('title','')],row))
         self.table.update_rows(rows)
         from public_media import summary
-        history=summary((view.get('research') or {}).get('multimedia'))
+        context=view.get('research') or {}
+        history=summary(context.get('multimedia'))
+        browser=[r for r in context.get('broadcasts',[]) if not r.get('code') and r.get('excerpt')]
+        if browser:
+            history='\n'.join('Ventana autorizada · '+r['name']+' · '+r['excerpt'] for r in browser)+'\n\n'+history
         if history!=self.history.toPlainText():self.history.setPlainText(history)
         text=strategies(view)
         if self.plan.toPlainText()!=text:self.plan.setPlainText(text)
@@ -172,6 +196,7 @@ class LivePanel(QDialog):
         busy=getattr(self.w,'_live_cancel',None) is not None
         row=self.table.rows.get(self.table.selected_key(),{})
         self.start.setEnabled(bool(enabled(self.w) and not busy and current(row,time.time())))
+        self.share.setEnabled(self.start.isEnabled())
         self.stop.setEnabled(busy)
 
     def cancel(self):
@@ -182,7 +207,7 @@ class LivePanel(QDialog):
             self.frame.hide()
             self.output.setPlainText('Muestreo cancelado. Se descartará el resultado.')
 
-    def ask(self):
+    def ask(self,shared=False):
         row=dict(self.table.rows.get(self.table.selected_key(),{}))
         if not enabled(self.w) or not current(row,time.time()) or getattr(self.w,'_live_cancel',None):return
         box=QMessageBox(self)
@@ -190,13 +215,16 @@ class LivePanel(QDialog):
         box.setWindowTitle('Permiso para una emisión')
         box.setText('¿Puedo abrir una pestaña temporal de YouTube para revisar '+row['name']+'?\n'+row['url']+
             '\n\nLa sesión dura hasta 90 s. Selecciona esa misma pestaña con audio para estudiar 12 s. No capturaré tu escritorio, tu micrófono ni otras apps. El análisis local puede tardar más. Puedes detenerlo aquí.')
+        if not shared:
+            box.setText('¿Me permites controlar una ventana nueva durante 90 segundos para reproducir '+row['name']+'?\n'+row['url']+
+                '\nTomaré 12 s de imagen y sonido del reproductor. No usaré tu cuenta, escritorio ni micrófono. Puedes detenerlo en cualquier momento.')
         box.setStandardButtons(QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
         box.setDefaultButton(QMessageBox.StandardButton.No)
         QTimer.singleShot(45000,box,box.reject)
         if box.exec()!=QMessageBox.StandardButton.Yes or not self.isVisible() or not enabled(self.w):return
-        self.launch(row)
+        self.launch(row,shared)
 
-    def launch(self,row):
+    def launch(self,row,shared=False):
         if getattr(self.w,'_live_cancel',None) or not enabled(self.w) or not current(row,time.time()):return
         c=self.w.controller
         self.tabs.setCurrentIndex(0)
@@ -205,6 +233,27 @@ class LivePanel(QDialog):
         event=threading.Event()
         self.w._live_cancel=event
         settings=dict(c.cfg['assistant'])
+        self.buttons()
+        def receive_clip(clip,error):
+            if event.is_set() or not clip or not self.isVisible() or not enabled(self.w):
+                self.receive('live_result',{'error':error or 'No se recibió la muestra.'})
+                return
+            from broadcast_player import analyze
+            observed=time.time()
+            self.output.setPlainText('Muestra recibida. Analizando voz e imágenes en segundo plano…')
+            def process():
+                try:return analyze(row,c.folder,settings,event,clip,observed)
+                except InterruptedError:return {'error':'Sesión cancelada o muestra vencida.'}
+                except Exception:return {'error':'No se pudo interpretar la muestra. Comprueba el audio y los componentes locales.'}
+            if not c.job('sample_live',process,'live_result'):
+                self.receive('live_result',{'error':'Ya hay otra muestra en proceso.'})
+        if not shared:
+            try:
+                from broadcast_player import launch
+                self.player=launch(self,row,event,receive_clip)
+            except Exception:
+                receive_clip('','No se pudo iniciar el navegador integrado. Selecciona Compartir pestaña para usar Chrome o Edge.')
+            return
         def work():
             try:
                 from broadcast_window import watch
@@ -221,7 +270,9 @@ class LivePanel(QDialog):
 
     def receive(self,kind,data):
         event=getattr(self.w,'_live_cancel',None)
-        if kind=='live_result':self.w._live_cancel=None
+        if kind=='live_result':
+            self.w._live_cancel=None
+            self.buttons()
         if not event or event.is_set() or not enabled(self.w) or not self.isVisible():return
         if kind=='live_frame':
             pix=QPixmap()
@@ -232,7 +283,10 @@ class LivePanel(QDialog):
             return
         self.buttons()
         body=data.get('body','')
-        self.output.setPlainText(data.get('error') or data['name']+' · '+data.get('note','')+'\n'+body)
+        if data.get('error'):
+            self.output.setPlainText(data['error'])
+            return
+        self.output.setPlainText(data['name']+' · '+data.get('note','')+'\n'+(body or 'Sin contenido utilizable. La muestra no se aplica a decisiones.'))
         if body:
             self.w.controller.request(dict(action='live_sample',**{k:data[k] for k in ('body','observed','name','url')}))
 

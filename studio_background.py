@@ -284,6 +284,21 @@ class BackgroundSurface(QWidget):
             texture=self.style.get('panel_texture','Neon grid');line=QColor(colors['LINE']);line.setAlpha(60);g.setPen(QPen(line,.5))
             if texture=='Neon grid':
                 for x in range(-self.height(),self.width(),100):g.drawLine(x,0,x+self.height(),self.height())
+            elif texture in ('Láser','Cristal','Estrellas'):
+                # Baked into the existing background pixmap on style/size changes.
+                import random
+                rnd=random.Random(73)
+                edge=QColor(self.accent)
+                for i in range(160 if texture=='Estrellas' else 45):
+                    edge.setAlpha(rnd.randrange(20,130))
+                    g.setPen(QPen(edge,1.5 if i%5==0 else 1))
+                    x,y=rnd.randrange(max(1,self.width())),rnd.randrange(max(1,self.height()))
+                    if texture=='Estrellas':g.drawEllipse(x,y,2,2)
+                    elif texture=='Láser':g.drawLine(x,y,x+160,y-80)
+                    else:
+                        g.drawLine(x,y,x+28,y-64)
+                        g.drawLine(x+28,y-64,x+72,y+18)
+                        g.drawLine(x+72,y+18,x,y)
             elif texture in ('Circuitos','Escamas','Ondas'):
                 edge=QColor(self.accent);edge.setAlpha(67);g.setPen(QPen(edge,1))
                 if texture=='Ondas':

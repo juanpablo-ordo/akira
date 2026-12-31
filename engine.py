@@ -184,6 +184,12 @@ class Engine:
                            operation='market_event_received',event_id=event['id'],source=event['url'])
         while len(self.event_reviews)>100:self.event_reviews.pop(next(iter(self.event_reviews)))
 
+    def preview_runner(self,symbol,q,why):
+        # This path may run during a pause. Never touch the execution gateway.
+        plan,technical=runner_plan(symbol,self.planner.caches[symbol].frames,q,self.cfg,self.planner.research_context)
+        self.runner_views[symbol]=dict(state='SIMULACIÓN',preview_only=True,technical_detail=technical,
+            detail=why+' · '+technical,plan=plan.to_dict() if plan else None)
+
     def try_runner(self,symbol,q,required_side=0):
         """Retirar pendientes propias y confirmar antes de un runner; no duplicar."""
         g=self.g
@@ -1073,7 +1079,10 @@ class Engine:
                     plan,runner_detail=runner_plan(symbol,cache.frames,q,self.cfg,self.planner.research_context)
                     self.runner_views[symbol]={'state':'EJECUCIÓN BLOQUEADA','detail':g.runtime_execution_block,
                         'technical_detail':runner_detail,'plan':plan.to_dict() if plan else None}
+                    self.runner_views[symbol]['preview_only']=True
                     self.status[symbol]={'state':'EJECUCIÓN BLOQUEADA','detail':g.runtime_execution_block};continue
+                if self.paused or not market['permissions'] or self.cfg['mode']!='trade' or symbol in g.journal.data['intents']:
+                    self.preview_runner(symbol,q,'Sin envío a mercado')
                 if self.paused:self.status[symbol]={'state':'PAUSA','detail':'Niveles conservados en MT5; análisis sigue activo'};continue
                 if not market['permissions']:
                     self.status[symbol]={'state':'PERMISOS MT5','detail':'Trading algorítmico o permisos de cuenta no disponibles; consultar MT5.'};continue
@@ -1082,7 +1091,11 @@ class Engine:
                 # Fund valid pending entries first. Runners use remaining capacity
                 # and cannot cancel a confirmed map under the default policy.
                 self.execute_pending_map(symbol,plans,q)
-                if symbol not in g.journal.data['intents']:self.try_runner(symbol,q)
+                if symbol not in g.journal.data['intents']:
+                    if self.cfg['execution'].get('pending_only',False):
+                        self.preview_runner(symbol,q,'Solo pendientes. Para entradas directas revisa Ajustes → Operación')
+                    else:self.try_runner(symbol,q)
+                else:self.preview_runner(symbol,q,'Esperando confirmación de MT5')
             except MarketPaused as e:
                 # No fabricar nuevas órdenes con el último precio de oro durante
                 # el cierre diario. Mantener la última propuesta visible.
@@ -1250,7 +1263,8 @@ class Engine:
                     return {'ok':False,'error':'El directo cambió o la muestra venció.'}
                 from public_media import observations
                 self.context.live_samples[match['name']]=observations(match,str(cmd.get('body',''))[:4000],observed)
-            return {'ok':True,'detail':'Muestra parcial recibida. Solo se evalúan indicios de saturación.'}
+            self.context.wake.set()
+            return {'ok':True,'detail':'Muestra parcial recibida para contrastar patrones y saturación por activo.'}
         if action=='refresh_sources':
             if self.context:
                 with self.context.lock:
@@ -1540,6 +1554,8 @@ class Engine:
             from adaptive_route import PREFERENCES
             regime=self.planner.v203_regime(s)
             symbols[s]['scenario']=self.scenario_report(s)
+            from tactical_context import contrast
+            symbols[s]['broadcast_checks']=contrast(s,symbols[s],self.planner.research_context,chart_time)
             symbols[s]['adaptive_regime']={**regime,
                 'candidates':list(PREFERENCES.get(regime.get('regime'),())),
                 'validation':'REAL_SELECTOR_BOUNDED_PRIORITY_AND_EXISTING_HOLDOUT',

@@ -56,7 +56,9 @@ def activity(view,symbol):
 
 def title(row):
     name=row.get('name','')
-    return ('Akira · '+name if not name.startswith('Akira') else name)+(' · en prueba' if row.get('spec') else '')
+    label='Akira · '+name if not name.startswith('Akira') else name
+    if row.get('spec') or row.get('research_only'):return label+' · variante en prueba'
+    return label+' · con filtros adaptativos'
 
 def weakness(row):
     key=str(row.get('base_family') or row.get('id',''))
@@ -66,19 +68,80 @@ def weakness(row):
     if 'RUNNER' in key or 'RUPTURA' in key:return 'Una ruptura con volumen extremo puede agotarse. Revisar retesteo, noticias y saturación M5.'
     return 'Un cambio de régimen puede invalidar la tesis. Contrastar el rango M15, el impulso M5 y la vigencia de las fuentes.'
 
-def fresh_answer(text,view,now=None):
-    """Read-only, deterministic questions shared by chat and call. Never handle commands."""
-    from decision_brain import folded,target_symbol
-    msg=folded(text)
-    if re.search(r'\b(?:abre|abrir|vend\w*|compr\w*|pon\w*|met\w*|ejecut\w*|cierr\w*|cancel\w*|modific\w*|activ\w*|orden\w*|pendient\w*|runner\w*|oper\w*|analiz\w*|noticia\w*|ayer|histor\w*|manana|web|internet|estrategia\w*)\b',msg):return
-    target=target_symbol(msg)
-    if target=='ALL' or not re.search(r'\b(?:precio|cotiza\w*|cuanto vale|a cuanto|en cuanto|cuanto cuesta)\b',msg):return
-    if any(x in msg for x in ('youtube','http','objetivo','llegar','subira','bajara')):return
-    now=time.time() if now is None else now
-    row=next((v for s,v in (view.get('symbols') or {}).items() if s.startswith(target[:3])),{})
-    stamp=row.get('quote_time') or 0
+def quote(symbol,row,connected,now):
+    stamp=row.get('quote_time')
     bid,ask=row.get('bid'),row.get('ask')
-    if (not view.get('connected') or not all(type(x) in (float,int) and isfinite(x) and x>0 for x in (stamp,bid,ask))
-        or not 0<=now-stamp<=15 or bid>ask):
-        return 'No tengo una cotización MT5 vigente de '+target+'. Comprueba la conexión y la hora del último tick.'
-    return f'{target} en MT5 · bid {bid:,.2f} · ask {ask:,.2f} · hace {int(now-stamp)} s.'
+    if (not connected or not all(type(x) in (float,int) and isfinite(x) and x>0 for x in (stamp,bid,ask))
+        or not 0<=now-stamp<=15 or bid>ask):return None
+    return f'{symbol} en MT5 · bid {bid:,.2f} · ask {ask:,.2f} · hace {int(now-stamp)} s.'
+
+def level_text(p):
+    side={1:'BUY',-1:'SELL'}.get(p.get('side'))
+    if not side:return ''
+    prices=[p.get(k) for k in ('entry','sl','tp')]
+    if not all(type(v) in (int,float) and isfinite(v) and v>0 for v in prices):return ''
+    e,s,t=prices
+    if not (s<e<t if side=='BUY' else t<e<s):return ''
+    return f"{side} {p.get('kind') or 'RUNNER'} · entrada {e:,.2f} · SL {s:,.2f} · TP {t:,.2f}"
+
+def fresh_answer(text,view,now=None):
+    """Current, read-only consultations. Never route a trading command through here."""
+    from decision_brain import folded
+    msg=folded(text)
+    if re.search(r'\b(?:abre|abrir|vend\w*|compr\w*|pon\w*|met\w*|ejecut\w*|cierr\w*|cancel\w*|modific\w*|activ\w*|orden\w*|oper\w*|ayer|histor\w*|manana|web|internet|estrategia\w*|coloca\w*|quita\w*|mueve|ajusta\w*|crea\w*|envia\w*|elimina\w*|mis|cuenta|saldo|margen|riesgo|abrelo|deten\w*)\b',msg):return
+    if any(x in msg for x in ('youtube','http','objetivo','llegar','subira','bajara')):return
+    symbols=[s for s,rx in [('BTCUSDm',r'\b(?:btc\w*|bitcoin)\b'),('XAUUSDm',r'\b(?:oro|gold|xau\w*)\b')] if re.search(rx,msg)]
+    if not symbols:return
+    plans=bool(re.search(r'\b(?:pendientes?|runners?|escenarios?|mapa)\b',msg))
+    news='noticia' in msg
+    briefing=bool(re.search(r'\b(?:resumen|panorama|como (?:va|esta|anda)n?|analisis actual|que pasa)\b',msg))
+    if plans and not re.search(r'\b(?:muestra\w*|dime|lee\w*|ver|que|cuales|como|resumen|consulta\w*)\b',msg):return
+    if not (news or plans or briefing or re.search(r'\b(?:precio|cotiza\w*|cuanto vale|a cuanto|en cuanto|cuanto cuesta)\b',msg)):return
+    now=time.time() if now is None else now
+    out=[]
+    for symbol in symbols:
+        row=(view.get('symbols') or {}).get(symbol) or {}
+        tick=quote(symbol,row,view.get('connected'),now)
+        out.append(tick or 'No tengo una cotización MT5 vigente de '+symbol+'. Comprueba la conexión y la hora del último tick.')
+        if news or briefing:
+            events=[e for e in (view.get('research') or {}).get('events',[]) if symbol in e.get('symbols',[])
+                and isinstance(e.get('published_utc'),(int,float)) and 0<=now-e['published_utc']<1800 and e.get('title')]
+            events.sort(key=lambda e:-e['published_utc'])
+            for e in events[:2]:
+                out.append(f"Titular de hace {int(now-e['published_utc'])//60} min · {str(e['title'])[:150]}")
+            if not events:out.append('Sin titulares recientes para este activo en las fuentes consultadas.')
+        if not tick:continue
+        stamp=row.get('last_analysis_at')
+        if not (plans or briefing):continue
+        if not isinstance(stamp,(int,float)) or not 0<=now-stamp<=15:
+            out.append('Esperando un análisis reciente. Se omiten los niveles anteriores.')
+            continue
+        idea=((row.get('scenario') or {}).get('tactic') or {}).get('idea')
+        if idea:out.append(idea)
+        if plans:
+            levels=[level_text(p) for p in row.get('scenario_book',[]) if not p.get('confirmed')]
+            runner=row.get('runner') or {}
+            item=level_text(runner.get('plan') or {})
+            out.append('Escenarios de análisis. Esta consulta no envía órdenes.')
+            valid=list(dict.fromkeys(t for t in levels if t))
+            out.extend(valid[:6] or ['Sin escenarios pendientes con entrada, SL y TP válidos.'])
+            out.append('Runner · '+(item or runner.get('state') or 'sin señal confirmada'))
+            if (view.get('portfolio_risk') or {}).get('available_usd')==0:
+                out.append('Presupuesto compartido agotado. Solo seguimiento.')
+    return '\n'.join(out)
+
+def operation_status(view,cfg,private):
+    if not view.get('connected'):return 'Conecta MT5 para comprobar los permisos.'
+    execution=(view.get('configured_execution') or {}).get('execution') or cfg['execution']
+    runner=(view.get('configured_execution') or {}).get('runner') or cfg['runner']
+    active=view.get('mode')=='trade' and not view.get('paused')
+    parts=['Operativa iniciada' if active else 'Solo análisis · pulsa Iniciar operativa en la barra superior para enviar']
+    if not runner.get('enabled'):parts.append('Runner desactivado en Ajustes → Operación')
+    elif execution.get('pending_only'):parts.append('Para runners directos, activa Permitir entradas directas y guarda')
+    else:parts.append('Entradas directas habilitadas, sujetas a revisión')
+    ledger=view.get('portfolio_risk') or {}
+    if ledger.get('available_usd')==0:
+        manual=sum(r.get('reserved_usd',0) for r in ledger.get('rows',[]) if not r.get('owned'))
+        parts.append('Presupuesto agotado · siguen el análisis y la gestión propia')
+        if manual:parts.append('Reserva manual o externa'+('' if private else f" de {manual:,.2f} {ledger.get('currency','')}"))
+    return ' · '.join(parts)

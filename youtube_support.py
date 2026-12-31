@@ -75,6 +75,10 @@ def options(**overrides):
     cookies = get_secret('YOUTUBE_COOKIES_FILE')
     if cookies and Path(cookies).is_file():
         result['cookiefile'] = cookies
+    # yt-dlp otherwise ignores Windows' trust store and SSL_CERT_FILE.
+    # Prefer the system chain on those installations, always verifying TLS.
+    if os.name=='nt' or os.environ.get('SSL_CERT_FILE'):
+        result['compat_opts']={'no-certifi'}
     result.update(overrides)
     return result
 

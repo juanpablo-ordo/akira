@@ -1485,6 +1485,8 @@ class AkiraAssistant:
         if not isinstance(text,str) or not text.strip():
             raise RuntimeError('La IA respondió sin texto visible.')
         self._model_inference_verified=True
+        self._warm_failures=0
+        self._last_verified_reply=time.time()
         self._model_inference_error=''
         return text.strip()
 
@@ -1502,7 +1504,8 @@ class AkiraAssistant:
                     self._status_loading=False;self._status_due=time.monotonic()+5
                     self._status={'ready':False,'phase':'FAILED','error':str(exc),'models':[],
                         'detail':'Windows no pudo iniciar la comprobación del asistente. Pulsa REPARAR ASISTENTE.'}
-            return {**self._status,'last_reply_error':getattr(self,'_last_response_error','')}
+            return {**self._status,'verified_reply_at':getattr(self,'_last_verified_reply',None),
+                    'last_reply_error':getattr(self,'_last_response_error','')}
 
     def _probe_local_status(self,generation=None):
         if generation is None:
@@ -1538,6 +1541,12 @@ class AkiraAssistant:
                                 self._managed_model_boot_attempted=False
                             self._model_inference_verified=False
                             self._model_inference_error=type(exc).__name__+': '+str(exc)[:250]
+                    if (requested and getattr(self,'_warm_failures',0)>=2 and self._managed_model_boot_attempted
+                            and not self._model_inference_verified and not getattr(self._managed_model,'generated_at',None)):
+                        self._managed_model_boot_attempted=False
+                        self._next_warm=time.monotonic()+900
+                        self._warm_failures=0
+                        raise RuntimeError('Falló la prueba local. Se reintentará en 15 minutos. '+self._model_inference_error)
                     remote=ollama_status(self._managed_model.endpoint_for(endpoint),force=True)
                     if not remote.get('ok'):
                         if (self._managed_model_boot_attempted or getattr(self,'_warm_failures',0)) and not self._model_inference_verified:

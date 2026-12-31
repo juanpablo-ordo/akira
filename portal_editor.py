@@ -28,7 +28,13 @@ def apply_button(b,data):
     tint=QColor(color)
     bg=tint.darker(275).name()
     border=tint.lighter(135).name()
-    b.setStyleSheet(f'''QPushButton {{background:{bg};color:white;border:1px solid {border};border-radius:{radius}px;}}
+    size=data.get('font')
+    font=f'font-size:{size}px;' if size in (12,14,16) else ''
+    finish=data.get('surface')
+    if finish in ('glass','metal'):
+        mid=tint.darker(165).name() if finish=='glass' else '#3b4e5c'
+        bg=f'qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {mid},stop:0.45 {bg},stop:0.5 {mid},stop:1 {bg})'
+    b.setStyleSheet(f'''QPushButton {{{font}background:{bg};color:white;border:1px solid {border};border-radius:{radius}px;}}
         QPushButton:hover,QPushButton:checked {{background:{tint.darker(170).name()};border:2px solid white;}}
         QPushButton:pressed {{background:#091223;}}
         QPushButton:disabled {{background:#192434;border-color:#435268;color:#71849b;}}''')
@@ -62,6 +68,8 @@ def menu(w,key,b,pos):
     if not isinstance(data,dict):data={}
     popup=QMenu(w)
     paint=popup.addAction('Elegir color…')
+    fonts={popup.addAction(name):n for name,n in (('Texto compacto',12),('Texto normal',14),('Texto grande',16))}
+    patterns={popup.addAction(name):style for name,style in (('Acabado plano','flat'),('Cristal','glass'),('Metal','metal'))}
     detach=popup.addAction('Quitar acceso flotante' if key in w._pins else 'Crear acceso flotante para arrastrar')
     shapes={popup.addAction(label):radius for label,radius in [('Recto',0),('Redondeado',8),('Cápsula',16)]}
     reset=popup.addAction('Recuperar estilo original')
@@ -94,6 +102,10 @@ def menu(w,key,b,pos):
     elif choice in shapes:
         data.setdefault('color',w._visual_studio.get('accent','#3385da'))
         data['radius']=shapes[choice]
+    elif choice in fonts or choice in patterns:
+        data.setdefault('color',w._visual_studio.get('accent','#3385da'))
+        if choice in fonts:data['font']=fonts[choice]
+        else:data['surface']=patterns[choice]
     elif choice==reset:data={}
     apply_button(b,data)
     write(store,name,data)
@@ -143,6 +155,8 @@ def apply(w,state):
         w.metrics={key:w.metrics[key] for key in order}
         w._metric_columns=0
         w.responsive()
+    free_home(w,state.get('free') is True,state.pop('reset_windows',False))
+    if state.get('free') is True:return
     columns=state.get('home')
     if not (isinstance(columns,list) and len(columns)==2 and all(isinstance(x,list) and x for x in columns)
             and valid(columns[0]+columns[1],w._home_cards)):return
@@ -187,19 +201,29 @@ def editor(w):
     cols=saved.get('home') if isinstance(saved,dict) else None
     if not (isinstance(cols,list) and len(cols)==2 and all(isinstance(x,list) for x in cols) and valid(cols[0]+cols[1],w._home_cards)):cols=default
     fill(cols,list(w.metrics))
+    from PySide6.QtWidgets import QCheckBox
+    free=QCheckBox('Escritorio libre · arrastra los encabezados y cambia el tamaño desde los bordes')
+    free.setChecked(isinstance(saved,dict) and saved.get('free') is True)
+    outer.addWidget(free)
+    free.toggled.connect(lambda on:[lst.setDisabled(on) for lst in lists[:2]])
+    for lst in lists[:2]:lst.setDisabled(free.isChecked())
     err=QLabel()
     outer.addWidget(err)
     footer=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
     footer.button(QDialogButtonBox.StandardButton.Ok).setText('Aplicar')
     footer.button(QDialogButtonBox.StandardButton.Cancel).setText('Cancelar')
-    outer.addWidget(button('Restablecer distribución',lambda:fill(default,w._metric_original)))
+    def reset():
+        fill(default,w._metric_original)
+        free.setChecked(False)
+        free.setProperty('reset_windows',True)
+    outer.addWidget(button('Restablecer distribución',reset))
     outer.addWidget(footer)
     def save():
         a,b,m=[[lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(lst.count())] for lst in lists]
         if not a or not b or not valid(a+b,w._home_cards) or not valid(m,w.metrics):
             err.setText('Mantén al menos un panel por columna y separa las métricas de los paneles.')
             return
-        state={'home':[a,b],'metrics':m}
+        state={'home':[a,b],'metrics':m,'free':free.isChecked(),'reset_windows':bool(free.property('reset_windows'))}
         apply(w,state)
         write(w._layout_file,'arrangement',state)
         modal.accept()
@@ -295,3 +319,167 @@ def pin(w,key,b,point):
     if key in w._pins:return
     w._pins[key]=Pin(w,key,b,point)
     write(w._layout_file,'pin/'+key,point)
+
+def free_home(w,on,reset=False):
+    """Move original dashboard cards only, never duplicate their signals."""
+    from PySide6.QtWidgets import QMdiArea,QMdiSubWindow
+    from PySide6.QtCore import QTimer
+    store=w._layout_file
+    if reset:store.remove('portal/windows')
+    area=getattr(w,'_floating_home',None)
+    if not on:
+        if area is None:return
+        for key,sub in w._windows.items():
+            sub.save.stop()
+            sub.setWidget(None)
+            w._home_cards[key][0].setParent(w.pages[0])
+        w._floating_home=None
+        w._windows={}
+        for i,keys in enumerate((('activity','coverage'),('system','quick','resource'))):
+            for key in keys:
+                card,stretch=w._home_cards[key]
+                w.home_split.widget(i).layout().addWidget(card,stretch)
+                card.show()
+        area.hide()
+        area.deleteLater()
+        w.home_split.show()
+        return
+    if area is not None:
+        if not reset:return
+        free_home(w,False)
+    class Frame(QMdiSubWindow):
+        def __init__(self,key):
+            super().__init__()
+            self.key=key
+            self.save=QTimer(self)
+            self.save.setSingleShot(True)
+            self.save.timeout.connect(self.persist)
+            self.setWindowFlags(Qt.WindowType.SubWindow|Qt.WindowType.CustomizeWindowHint|Qt.WindowType.WindowTitleHint)
+        def persist(self):
+            if self.isVisible() and not self.isMaximized() and not self.isMinimized():
+                write(store,'windows/'+self.key,list(self.geometry().getRect()))
+        def closeEvent(self,e):e.ignore()
+        def moveEvent(self,e):
+            super().moveEvent(e)
+            if hasattr(self,'save'):self.save.start(350)
+        def resizeEvent(self,e):
+            super().resizeEvent(e)
+            if hasattr(self,'save'):self.save.start(350)
+    w._windows={}
+    area=w._floating_home=QMdiArea()
+    area.setBackground(QColor('#071827'))
+    area.setMinimumSize(510,530)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    w.pages[0].layout().addWidget(area,1)
+    w.home_split.hide()
+    geometry={'activity':[0,0,740,380],'coverage':[0,390,740,380],
+        'system':[750,0,480,340],'quick':[750,350,480,190],'resource':[750,550,480,230]}
+    for key,(card,_) in w._home_cards.items():
+        frame=Frame(key)
+        frame.setWindowTitle(card.title.text())
+        w._windows[key]=frame
+        frame.setWidget(card)
+        area.addSubWindow(frame)
+        rect=read(store,'windows/'+key,None)
+        if not (isinstance(rect,list) and len(rect)==4 and all(type(v) is int and 0<=v<=8000 for v in rect)
+                and rect[2]>=150 and rect[3]>=80):rect=geometry[key]
+        frame.setGeometry(*rect)
+        card.show()
+        frame.show()
+    area.show()
+
+def compact(w,kind):
+    """Optional shaped, draggable read-only console with the real chat and source actions."""
+    from PySide6.QtCore import QTimer,QPoint,QRectF
+    from PySide6.QtGui import QRegion,QPainterPath,QPainter,QPen,QLinearGradient
+    from studio_guidance import quote
+    import time
+    alien=kind=='Alien'
+    class Console(QDialog):
+        def __init__(self):
+            super().__init__(w,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint)
+            self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.setWindowTitle('Akira · '+kind)
+            self.setFixedSize(460,360)
+            self.path=QPainterPath()
+            p=self.path
+            if alien:
+                p.moveTo(230,3)
+                p.cubicTo(20,3,-50,113,65,242)
+                p.cubicTo(176,395,284,395,395,242)
+                p.cubicTo(510,113,440,3,230,3)
+            else:
+                p.moveTo(125,4)
+                for x,y in ((335,4),(425,68),(455,163),(411,237),(374,310),(290,355),(170,355),(86,310),(49,237),(5,163),(35,68)):p.lineTo(x,y)
+            p.closeSubpath()
+            self.setMask(QRegion(p.toFillPolygon().toPolygon()))
+            self.anchor=None
+            self.accent=QColor(w._visual_studio.get('accent') or '#38faff')
+            self.content=QLabel(self)
+            self.content.setGeometry(58,127,344,84)
+            self.content.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.content.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self.content.setStyleSheet('background:transparent;color:#eefaff;font-size:14px;font-weight:600')
+            for i,(text,page) in enumerate([('Chat',5),('Fuentes',4),('Volver',None)]):
+                btn=button(text,lambda _=False,index=page:self.back(index))
+                btn.setParent(self)
+                btn.setGeometry(99+89*i,215,84,36)
+            self.timer=QTimer(self)
+            self.timer.timeout.connect(self.refresh)
+            self.timer.start(1000)
+            self.refresh()
+        def refresh(self):
+            view=w.controller.view
+            lines=[]
+            for sym in ('BTCUSDm','XAUUSDm'):
+                row=(view.get('symbols') or {}).get(sym,{})
+                valid=quote(sym,row,view.get('connected'),time.time())
+                lines.append(sym+'    '+(f"{row['bid']:,.2f}  /  {row['ask']:,.2f}" if valid else 'sin tick vigente'))
+            lines.append('MT5 · '+('conectado' if view.get('connected') else 'sin conexión'))
+            self.content.setText('\n'.join(lines))
+        def back(self,page):
+            self.close()
+            if page is not None:w.navigate(page)
+            w.raise_()
+        def mousePressEvent(self,e):
+            if e.button()==Qt.MouseButton.LeftButton:self.anchor=e.globalPosition().toPoint()-self.pos()
+        def mouseMoveEvent(self,e):
+            if self.anchor is not None:self.move(e.globalPosition().toPoint()-self.anchor)
+        def mouseReleaseEvent(self,e):
+            self.anchor=None
+            write(w._layout_file,'console',[self.x(),self.y()])
+        def paintEvent(self,e):
+            p=QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            grad=QLinearGradient(0,0,0,360)
+            grad.setColorAt(0,self.accent.darker(235))
+            grad.setColorAt(.55,QColor('#041325'))
+            grad.setColorAt(1,QColor('#102d40'))
+            p.setBrush(grad)
+            p.setPen(QPen(self.accent,5))
+            p.drawPath(self.path)
+            p.setPen(QPen(self.accent,2))
+            p.setBrush(QColor('#021120'))
+            if alien:
+                for sign in (-1,1):
+                    p.save()
+                    p.translate(230+sign*96,85)
+                    p.rotate(-sign*21)
+                    p.drawEllipse(QRectF(-69,-25,138,50))
+                    p.setBrush(self.accent)
+                    p.drawEllipse(QRectF(-16,-14,32,28))
+                    p.restore()
+            else:
+                p.drawRoundedRect(QRectF(60,58,340,53),22,22)
+                p.fillRect(QRectF(85,81,290,5),self.accent)
+            p.drawText(QRectF(130,260,200,33),Qt.AlignmentFlag.AlignCenter,'A   K   I   R   A')
+    previous=getattr(w,'console',None)
+    if previous:previous.close()
+    dlg=w.console=Console()
+    dlg.destroyed.connect(lambda *_:setattr(w,'console',None) if w.console is dlg else None)
+    point=read(w._layout_file,'console',None)
+    if isinstance(point,list) and len(point)==2 and all(type(a) is int and abs(a)<50000 for a in point):
+        from PySide6.QtWidgets import QApplication
+        if QApplication.screenAt(QPoint(*point)+QPoint(230,130)):dlg.move(*point)
+    dlg.show()
