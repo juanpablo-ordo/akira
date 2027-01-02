@@ -107,6 +107,10 @@ def launch(panel,row,event,complete,*,screen=None):
         box.setContentsMargins(0,0,0,0)
         box.setSpacing(0)
         note.hide()
+        loading=QLabel('YouTube · conectando…',dlg)
+        loading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        loading.setStyleSheet('background:#0a1825;color:#8ee5db;font-size:12px')
+        loading.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         player.setZoomFactor(.3)
         player.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         player.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -122,7 +126,8 @@ def launch(panel,row,event,complete,*,screen=None):
     else:stop.hide()
     box.addWidget(stop)
     timer=QTimer(dlg)
-    deadline=time.monotonic()+(90 if screen is None else 40)
+    started=time.monotonic()
+    deadline=started+(90 if screen is None else 38)
     script=SCRIPT.replace('VIDEO_ID',row['url'].split('=')[-1])
     state={'closed':False,'pending':False,'phase':'waiting'}
     def finish(clip='',error=''):
@@ -148,6 +153,7 @@ def launch(panel,row,event,complete,*,screen=None):
         if value in ('changed','unsupported'):
             finish(error='No se pudo tomar la muestra en esta ventana. Puedes elegir Compartir pestaña.');return
         if screen is not None and value=='collecting':
+            loading.hide()
             screen.setToolTip('Recibiendo 12 s de vídeo y audio del reproductor')
         state['phase']=value
     def tick():
@@ -157,6 +163,9 @@ def launch(panel,row,event,complete,*,screen=None):
             finish(error='Terminó el permiso o venció el directo.');return
         note.setText(('Tomando 12 s de audio e imagen' if state['phase']=='collecting' else
             'Buscando el reproductor público. Si YouTube requiere interacción, puedes detener la sesión.')+f'  ·  {int(left)} s restantes')
+        if screen is not None and state['phase']=='waiting' and time.monotonic()-started>14:
+            finish(error='El reproductor no arrancó. Siguen las noticias y los datos de mercado.')
+            return
         if state['pending'] or page.url().toString()!=row['url']:return
         state['pending']=True
         page.runJavaScript(script,1,response)
@@ -171,6 +180,15 @@ def launch(panel,row,event,complete,*,screen=None):
     player.loadFinished.connect(loaded)
     timer.timeout.connect(tick)
     dlg.show()
+    if screen is not None:
+        loading.setGeometry(dlg.rect())
+        loading.raise_()
+        def progress(value):
+            if state['closed'] or state['phase']=='collecting':return
+            loading.setGeometry(dlg.rect())
+            loading.setText(f'YouTube · {value} %' if value<100 else 'Esperando vídeo y audio…')
+            screen.setToolTip(loading.text())
+        player.loadProgress.connect(progress)
     player.load(QUrl(row['url']))
     timer.start(500)
     return dlg

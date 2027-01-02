@@ -100,6 +100,19 @@ def stream(row,client=public_client):
         raise ValueError('No se pudo verificar el origen del directo.')
     return url
 
+def preview_frames(exe,target):
+    """Six bounded thumbnails in one local decode. A missing preview must
+    never discard usable audio from the same clip."""
+    try:
+        result=subprocess.run([exe,'-nostdin','-loglevel','error','-protocol_whitelist','file,pipe',
+            '-threads','1','-i',str(target),'-an','-vf','fps=1/2,scale=320:180:force_original_aspect_ratio=decrease',
+            '-frames:v','6','-threads','1','-f','image2pipe','-vcodec','mjpeg','-'],
+            capture_output=True,timeout=5,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return tuple(chunk+b'\xff\xd9' for chunk in result.stdout.split(b'\xff\xd9')[:6]
+                     if chunk.startswith(b'\xff\xd8') and len(chunk)<60000)
+    except (OSError,subprocess.TimeoutExpired):
+        return ()
+
 def inspect_live(row,root,settings,cancel,show):
     """Bounded local clip. No use of desktop, microphone, user cookies or cloud."""
     import imageio_ffmpeg
@@ -131,10 +144,11 @@ def inspect_live(row,root,settings,cancel,show):
             if child.returncode:raise RuntimeError('No se recibió una muestra reproducible.')
         check()
         if show is not None:
-            frame=subprocess.run([args[0],'-nostdin','-loglevel','error','-ss','2','-i',str(target),
-                  '-frames:v','1','-f','image2pipe','-vcodec','mjpeg','-'],capture_output=True,timeout=5)
+            frames=preview_frames(args[0],target)
             check()
-            if frame.stdout:show(frame.stdout)
+            if frames:
+                if hasattr(show,'sequence'):show.sequence(frames)
+                else:show(frames[0])
         result=sample(target,SAMPLE_SECONDS,folder,root,settings,check)
         check()
         return dict(result,name=row['name'],url=row['url'],observed=time.time())

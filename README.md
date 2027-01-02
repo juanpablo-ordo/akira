@@ -1,12 +1,20 @@
-# Akira 1.0.11 · Monitor de investigación
+# Akira 1.0.12 · Decisiones y rendimiento
 
-Esta versión amplía la revisión `4f070bf` de Akira 1.0.10. En Windows, usa el artefacto **AKIRA-1.0.11-instalador-Windows-IA-INCLUIDA** de una [ejecución satisfactoria](https://github.com/juanpablo-ordo/akira/actions/workflows/build-windows.yml?query=branch%3Aakira-1.0.11-monitor). Para comprobar el comportamiento financiero, empieza en una cuenta demo con **Solo análisis**.
+Basada en la versión 1.0.11. Para Windows x64, descarga **AKIRA-1.0.12-instalador-Windows-IA-INCLUIDA** desde la [compilación verificada](https://github.com/juanpablo-ordo/akira/actions/workflows/build-windows.yml?query=branch%3Aakira-1.0.12-respuesta). Cierra Akira antes de actualizar y verifica la cuenta, el modo y las órdenes existentes en MT5. Empieza en demo con **Solo análisis**.
+
+## Qué comprobar
+
+- **Inicio → Decisiones** muestra hasta 120 cambios o muestras por activo de esta sesión. Distingue propuestas, protección tras pérdidas, revisiones y runners. El modo privado resume los motivos. Una propuesta solo pasa a ser orden confirmada cuando MT5 lo acredita.
+- La ruta adaptativa de BTCUSDm puede proponer una LIMIT tras el cierre de una ruptura M5 con volumen, dirección M15/H1 y objetivo observado. Descarta retornos ya consumidos y objetivos ya alcanzados. La configuración de estrategia y los filtros de presupuesto, riesgo, sesión, IA y bróker siguen vigentes. No se garantiza una cuota de operaciones ni resultados.
+- La cola conserva las solicitudes activas al rotar el historial. Las solicitudes exactas se turnan y cada orden mantiene su validación. Un resumen local truncado admite un segundo intento breve si no espera una orden. Un runner que requiere autorización debe obtenerla antes de retirar el mapa propio.
+- El motor reutiliza la clasificación durante un máximo habitual de 550 ms si la cotización y las referencias del análisis permanecen iguales. El historial de velas se copia por filas. Esto no acorta el tiempo de inferencia ni la respuesta del bróker.
+- Para probar sin cuenta usa `AKIRA_RELEASE_VERSION=1.0.12` y `python -m pytest -q tests/test_response12.py tests/test_research_monitor.py`. Las simulaciones comprueban el comportamiento del programa. La ejecución real y el rendimiento en otro equipo pueden ser diferentes.
 
 ## Monitor de Inicio
 
 El visor sobre Actividad muestra las consultas en curso y alterna titulares realmente recibidos cada cinco segundos. El lector muestra la fuente y el texto del feed. No abre enlaces arbitrarios. El botón Fuentes da acceso al detalle. La última línea mide el cálculo del mapa de cada activo y cuenta propuestas, incluidas las que todavía deben superar las validaciones. Ese tiempo excluye la espera de IA y del bróker.
 
-En un directo, el visor muestra el último fotograma disponible con su edad. Si no se recibe un formato público, la muestra queda vacía o hay un fallo de red, intenta reproducir la URL detectada en una ventana de Chromium integrada, aislada y silenciada. Solo toma una muestra de hasta 12 segundos y limita la ventana a 40 segundos. No intenta resolver bloqueos de cuenta o de acceso. Pausar visor detiene ese intento y descarta la muestra pendiente. La investigación pública sigue activa mientras esté habilitada en Ajustes. Las ventanas externas mantienen el permiso independiente. No se usan capturas del escritorio. Los titulares y las palabras de los canales son datos que pueden contener errores.
+En un directo, el visor muestra hasta seis fotogramas de la muestra pública con su antigüedad. Si no se recibe un formato público, la muestra queda vacía o hay un fallo de red, intenta reproducir la URL detectada en una ventana de Chromium integrada, aislada y silenciada. Solo toma una muestra de hasta 12 segundos y espera hasta 14 segundos para iniciar la reproducción y limita la ventana completa a 38 segundos. El reproductor cede el turno a las revisiones y se detiene al ocultarse. Dos fallos seguidos pausan sus intentos durante 15 minutos. No intenta resolver bloqueos de cuenta o de acceso. Pausar visor detiene ese intento y descarta la muestra pendiente. La investigación pública sigue activa mientras esté habilitada en Ajustes. Las ventanas externas mantienen el permiso independiente. No se usan capturas del escritorio. Los titulares y las palabras de los canales son datos que pueden contener errores.
 
 Las revisiones de ejecución tienen prioridad sobre los resúmenes. El cálculo conserva la evidencia de la orden cuando el resumen periódico es anterior y despierta al motor al concluir el dictamen. Antes de enviar se vuelven a comprobar los niveles, la cuenta, la vigencia, la autorización de la IA y los límites. Ningún temporizador autoriza una orden.
 
@@ -52,6 +60,6 @@ Se reconocen palabras y expresiones en español, inglés, hindi y japonés. Una 
 
 ## Comprobación
 
-Con las dependencias del proyecto y un entorno gráfico de pruebas, define `AKIRA_RELEASE_VERSION=1.0.11` y ejecuta `python -m pytest -q tests/test_research_monitor.py tests/test_video_continuity.py tests/test_akira_110.py`. Los escenarios usan MT5 simulado y carpetas temporales.
+Con las dependencias del proyecto y un entorno gráfico de pruebas, define `AKIRA_RELEASE_VERSION=1.0.12` y ejecuta `python -m pytest -q tests/test_research_monitor.py tests/test_video_continuity.py tests/test_akira_110.py`. Los escenarios usan MT5 simulado y carpetas temporales.
 
 La revisión de escritorio se probó en Linux con Qt. La captura del reproductor se comprobó con un vídeo sintético de audio e imagen. Se consultaron 11 canales y se detectaron tres emisiones, pero YouTube no entregó formatos reproducibles por la vía pública en ese ensayo. Falta confirmar la reproducción de una emisión real en Windows, la voz, la inferencia con el equipo de destino y el comportamiento con MT5 demo.

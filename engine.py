@@ -59,6 +59,7 @@ class Engine:
         self.broker_sessions=BrokerSessionService(self.g)
         self.preopen_plans={};self._preopen_due={};self.event_reviews={}
         self.execution_review_expected={}
+        self.decision_log={}
 
     def close(self):
         # Existing broker SL/TP and pending orders survive application shutdown.
@@ -81,7 +82,7 @@ class Engine:
                 try:self.g.api.market_book_release(symbol)
                 except (AttributeError,RuntimeError):pass
             for state in (self.candidates,self.status,self.runner_views,self.quotes,self.last_scan,
-                          self.preopen_plans,self.pending_cycles,self.allocation_checks,self.allocation_reasons,
+                          self.preopen_plans,self.pending_cycles,self.allocation_checks,self.allocation_reasons,self.decision_log,
                           self.execution_review_expected,self.entry_checks,self.broker_sessions.states):
                 state.pop(symbol,None)
         for symbol in self.cfg['symbols']:
@@ -245,6 +246,11 @@ class Engine:
             validated,q,risk,reward,margin=g.validate_plan(plan,snap,ignored,volume=volume,evaluation=evaluation)
             row.update(plan=validated.to_dict(),volume=volume,risk=risk,reward=reward)
             self.entry_quality_guard(validated,snap)
+            # A missing/rejected review must never tear down a funded map.
+            # The gateway verifies the exact approval again after reconciliation.
+            if own and (getattr(g,'require_neural_review',False) or
+                        self.cfg['execution'].get('review_policy','required')!='technical'):
+                self.pending_review_guard(validated,snap,volume)
             # Comprobar geometría/margen ANTES de retirar un mapa que sí era válido.
             for o in own:
                 if not g.cancel(o,'Runner M15/H1 confirmado: retirar mapa antes de entrar'):
@@ -527,6 +533,12 @@ class Engine:
         else:
             # LIMIT funciona mejor como pullback/retest a favor del contexto mayor.
             bonus+=2.0 if align>.10 else -2.0 if align<-.55 else 0.0
+        if plan.key.startswith('IMPULSE:M5:') and plan.side*bias>0 and m15_align>.12:
+            # Prefer the retest only while the closed breakout is current.
+            from movement import movement
+            m5=frames.get('M5')
+            move=movement(m5.bars,self.g.clock()) if m5 else None
+            if move and move.side==plan.side and plan.bar_time==move.stamp:bonus+=3.0
         return base+bonus
 
     def allocate(self,symbol,plans,snap=None):
@@ -600,7 +612,15 @@ class Engine:
                 round(float(self.planner.broker_book.get(symbol,{}).get('imbalance',0)),3))
         atr=cache.frames['M1'].atr if 'M1' in cache.frames else 0
         refresh=max(.03,float(self.cfg.get('execution',{}).get('rapid_parameter_map_refresh_seconds',.08)))
-        if (not force and before and marker==before['marker'] and now-before['at']<refresh and
+        # Reuse only the pure ranking for identical quotes and evidence.
+        # New ticks, account changes and fills invalidate this path immediately.
+        if snapshot is not None:
+            marker+=(self.book_marker(snapshot)[1:-1],id(cache.setups),self.cfg.get('mode'),
+                     tuple((k,id(f)) for k,f in cache.frames.items()),
+                     int(now//300),repr(self.cfg.get('strategy_choice')))
+        if before and q.bid==before['bid'] and q.spread==before['spread'] and snapshot is not None:
+            refresh=max(refresh,.55)
+        if (not force and before and marker==before['marker'] and 0<=now-before['at']<refresh and
                 abs(q.bid-before['bid'])<max(atr*.06,q.spread*.4) and abs(q.spread-before['spread'])<max(q.spread*.1,1e-9)):
             return before['plans']
         from strategy_choice import selected,tag,M30,COMBINED
@@ -761,6 +781,8 @@ class Engine:
             all_unfunded=bool(checks and len(funding)==len(checks) and all(not r['minimum_fits'] for r in funding))
             ledger=g.reservation_ledger(finish);portfolio_blocked=ledger['available_usd']<=0
             state='BLOQUEO DE RIESGO' if portfolio_blocked or (not plans and financial) or all_unfunded else 'ESPERANDO ENVÍO' if plans else 'ESCENARIOS EN REVISIÓN'
+            if state=='ESPERANDO ENVÍO' and 'pérdidas del mismo lado' in detail:
+                state='PROTECCIÓN TRAS PÉRDIDAS'
             if portfolio_blocked:detail=g.reservation_reason(ledger)
             elif state=='BLOQUEO DE RIESGO':
                 cheapest=min((r['minimum_risk_usd'] for r in funding),default=min((float(r['risk_usd']) for r in financial),default=0.0))
@@ -1114,6 +1136,10 @@ class Engine:
                 self.log.report(symbol,'DATOS PENDIENTES',detail)
             finally:
                 self.last_checked[symbol]=g.clock()
+                from decision_trace import record
+                record(self.decision_log,symbol,now,self.status.get(symbol,{}),
+                       self.runner_views.get(symbol,{}),self.planner.caches[symbol].frames,
+                       self.candidates.get(symbol,[]) if self.last_scan.get(symbol)==now else [])
                 for event in self.event_reviews.values():
                     if symbol in event.get('symbols',[]) and 0<=now-event.get('published_utc',event.get('observed_at',now))<=86400:
                         event['symbols_reviewed'][symbol]={'at':now,'cycle':self.cycle,**self.status.get(symbol,{}),
@@ -1136,7 +1162,10 @@ class Engine:
         # It never sends a trade or alters risk to manufacture activity.
         view['session_activity']=self.session_watchdog.inspect(view,now)
         from snapshot_copy import snapshot_copy
-        self._last_view=snapshot_copy(view)
+        # Chart candles are plain dictionaries of immutable numbers. Copy
+        # their rows once without recursively traversing ~25k scalars/cycle.
+        from decision_trace import report_copy
+        self._last_view=report_copy(view)
         snapshot_ms=(time.perf_counter()-view_started)*1000
         if now>=self._pending_auto_due:
             from compact_review import automatic_targets
@@ -1615,6 +1644,7 @@ class Engine:
         from operation_health import verification_job
         reviews=(view.get('research') or {}).get('pending_reviews') or {}
         from execution_review import progress as review_progress
+        view['decision_log']={s:list(rows) for s,rows in self.decision_log.items() if s in symbols}
         view['ai_execution_review']={s:review_progress(reviews.get(row['id']) or {},self.g.clock(),row['fingerprint'])
             for s,row in self.execution_review_expected.items()}
         from learning_status import progress as learning_progress

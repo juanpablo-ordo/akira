@@ -153,7 +153,7 @@ class ContextWorker:
         except (OSError,ValueError):self.sources={}
         self.snapshot={};self.lock=threading.RLock();self.stop=threading.Event();self.wake=threading.Event()
         self.pool=None;self.ai_pool=None;self.thread=None;self.jobs={};self.due={};self.failures={};self.model_bars={}
-        self.pending_queue={};self.pending_reviews={};self.pending_future=None;self.pending_batch=[];self._review_fast_model='';self._review_attempt=0
+        self._last_dispatch={};self.pending_queue={};self.pending_reviews={};self.pending_future=None;self.pending_batch=[];self._review_fast_model='';self._review_attempt=0
         self._inference=threading.local()
         self._summary_cancel=None;self._pending_cancel=None;self._pending_turns={};self._pending_turn=0
         self._job_started={};self._expired_jobs=set();self._pending_failures={};self._pending_retry_due={}
@@ -249,6 +249,23 @@ class ContextWorker:
                 priority=0 if pid in (snapshot.get('required_pending_reviews') or []) else 1 if force else 2
                 retry=(getattr(self,'_execution_retry_due',{}) if priority==0 else self._pending_retry_due)
                 if not force and now<retry.get(p['symbol'],0):continue
+                # A -> B -> A while inference for A is still in flight. Only
+                # rejoin the original exact attempt, never transfer a verdict.
+                if (priority==0 and not force and p.get('review_scope')=='EXECUTION'
+                        and old.get('state')=='QUEUED' and pid in self.pending_queue
+                        and self.pending_future is not None and not self.pending_future.done()
+                        and not (self._pending_cancel and self._pending_cancel.is_set())):
+                    running=next((r.get('active_review') for r in self.pending_batch
+                        if r.get('fingerprint')==fp and identity(r['plan'])==pid),None)
+                    if (running and not running.get('superseded') and
+                            0<=now-running['started']<running['run_budget_seconds']):
+                        self.pending_queue.pop(pid)
+                        self.pending_reviews[pid]=dict(running)
+                        continue
+                if force:
+                    for entry in self.pending_batch:
+                        if entry.get('active_review') and identity(entry['plan'])==pid:
+                            entry['active_review']['superseded']=True
                 if old.get('fingerprint')==fp and (old.get('state') in ('QUEUED','RUNNING') or
                         not force and (now<float(old.get('retry_at',0)) if old.get('error') else now-float(old.get('updated') or 0)<120)):
                     if pid in self.pending_queue:self.pending_queue[pid]['priority']=min(priority,self.pending_queue[pid].get('priority',2))
@@ -286,9 +303,15 @@ class ContextWorker:
             while len(self.pending_queue)>32:
                 pid=max(self.pending_queue,key=lambda k:self.pending_queue[k].get('priority',2));self.pending_queue.pop(pid)
                 self.pending_reviews[pid].update(state='ERROR',error='La cola está completa; solicita de nuevo esta revisión.',updated=now)
-            while len(self.pending_reviews)>64:
-                self.pending_reviews.pop(next(iter(self.pending_reviews)))
-        self.wake.set();return queued
+            # Updating a key does not move it to the end of a dict. Evicting
+            # the oldest key could orphan a queued EXEC and break dispatch.
+            if len(self.pending_reviews)>64:
+                retired=[key for key,r in self.pending_reviews.items()
+                         if key not in self.pending_queue and r.get('state') not in ('RUNNING','QUEUED')]
+                for key in retired[:len(self.pending_reviews)-64]:
+                    self.pending_reviews.pop(key)
+        if queued:self.wake.set()
+        return queued
 
     @contextmanager
     def _local_session(self,cloud=False):
@@ -574,17 +597,30 @@ class ContextWorker:
         if self.pending_future is None and self.pending_queue and not PRIORITY.users and not any(name.split(':')[0] in ('local_ai','cloud','preopen_ai') for name in self.jobs):
             # Small batches bound CPU generation time. In-flight ids are never
             # displaced by a harmless source reception timestamp.
+            # Fail closed for orphaned entries from an interrupted pass.
+            for pid,req in list(self.pending_queue.items()):
+                row=self.pending_reviews.get(pid)
+                if (not row or row.get('state')!='QUEUED' or
+                        (req.get('attempt_id') is not None and req.get('attempt_id')!=row.get('attempt_id'))):
+                    self.pending_queue.pop(pid)
+            if not self.pending_queue:return
             ids=sorted(self.pending_queue,key=lambda k:self.pending_queue[k].get('priority',2))
             managed=bool((self.cfg.get('assistant') or {}).get('local_runtime_enabled'))
             exact_ids=[pid for pid in ids if self.pending_queue[pid].get('priority')==0 and
                        self.pending_queue[pid]['plan'].get('review_scope')=='EXECUTION']
-            if exact_ids:ids=exact_ids
+            if exact_ids:
+                # Updating a volatile quote keeps its original dict position.
+                # Always taking the first entry starved the other setups.
+                ids=sorted(exact_ids,key=lambda pid:self._last_dispatch.get(pid,0))
             if managed:
                 priority=self.pending_queue[ids[0]].get('priority',2)
                 peers=[pid for pid in ids if self.pending_queue[pid].get('priority',2)==priority]
                 symbol=min((self.pending_queue[pid]['plan']['symbol'] for pid in peers),key=lambda s:self._pending_turns.get(s,0))
                 ids=[pid for pid in peers if self.pending_queue[pid]['plan']['symbol']==symbol][:1]
                 self._pending_turn+=1;self._pending_turns[symbol]=self._pending_turn
+            if exact_ids:
+                self._last_dispatch={pid:t for pid,t in self._last_dispatch.items() if pid in self.pending_reviews}
+                for pid in ids[:2]:self._last_dispatch[pid]=time.monotonic()
             batch=[self.pending_queue.pop(pid) for pid in ids[:2]]
             from pending_verification import identity
             # Waiting does not make captured indicators current. Refresh a
@@ -619,6 +655,7 @@ class ContextWorker:
                 row=self.pending_reviews[identity(r['plan'])];row.update(state='RUNNING',started=now)
                 if r['plan'].get('review_scope')=='EXECUTION':
                     row.update(run_budget_seconds=float(self.cfg['assistant'].get('prepare_timeout_seconds',180))+float(self.cfg['assistant'].get('trade_review_timeout_seconds',150))+5,phase='STARTING_MODEL' if managed else 'REVIEWING')
+                    r['active_review']=dict(row)
                 elif managed:row.update(run_budget_seconds=190,phase='STARTING_MODEL')
             # Execution facts are already in the isolated request. Copying the
             # complete web archive while holding the actor lock adds only delay.
@@ -800,10 +837,25 @@ class ContextWorker:
                     if cancel.is_set():
                         from local_inference import BackgroundDeferred
                         raise BackgroundDeferred('Revisión cedida a la conversación')
-            text=ollama_chat([{'role':'system','content':('Eres AKIRA. Revisa el resumen técnico; no afirmes haber leído los valores omitidos.' if meta.get('input_scope')=='COMPACT_INDICATORS_COMPLETE_TIMEFRAMES' else 'Eres AKIRA. Revisa indicadores completos; conserva incertidumbre y nunca inventes niveles.')},
+            def generate_summary():
+                return ollama_chat([{'role':'system','content':('Eres AKIRA. Revisa el resumen técnico; no afirmes haber leído los valores omitidos.' if meta.get('input_scope')=='COMPACT_INDICATORS_COMPLETE_TIMEFRAMES' else 'Eres AKIRA. Revisa indicadores completos; conserva incertidumbre y nunca inventes niveles.')},
                 {'role':'user','content':prompt+payload}],model=model_name,endpoint=endpoint,timeout=(90 if (self.cfg.get('desktop') or {}).get('performance_profile')=='Ahorro de energía' else 60) if acfg.get('local_runtime_enabled') else 30,
                 options={'num_predict':140 if compact else 350 if (self.cfg.get('assistant') or {}).get('local_runtime_enabled') else 700,'num_ctx':8192,'temperature':0.10},think=False,response_format=schema,
                 cancel_event=getattr(self._inference,'cancel',None))
+            try:text=generate_summary()
+            except RuntimeError as exc:
+                cancel=getattr(self._inference,'cancel',None)
+                if ('respuesta estructurada del motor local quedó incompleta' not in str(exc)
+                    or not acfg.get('local_runtime_enabled') or len(symbols)!=1
+                    or self.pending_queue or (cancel and cancel.is_set())):raise
+                # Retry once with a smaller schema. Never parse a partial reply.
+                for spec in schema['properties'].values():
+                    spec['properties']={k:v for k,v in spec['properties'].items() if k in ('bias','confidence','note')}
+                    spec['properties']['note']['maxLength']=42
+                    spec['required']=['bias','confidence','note']
+                prompt+=' Responde solo con bias, confidence y note de hasta 42 caracteres. '
+                text=generate_summary()
+                meta['retried_short_summary']=True
         def parse(text):
             if isinstance(text,dict):text=text.get('text',text.get('output_text',''))
             value=json.loads(str(text).strip().removeprefix('```json').removeprefix('```').removesuffix('```').strip())
@@ -1064,6 +1116,7 @@ class ContextWorker:
                     # One local inference at a time. On completion the other
                     # asset becomes eligible even when the first one failed.
                     if kind in ('local_ai','preopen_ai') and any(k.split(':')[0] in ('local_ai','preopen_ai') for k in self.jobs):continue
+                    if kind=='multimedia' and (self.pending_future or self.pending_queue or PRIORITY.users):continue
                     if kind!='local_ai' and sum(k.split(':')[0]!='local_ai' for k in self.jobs)>=8:continue
                     self.due[name]=now+max(5,float(interval));pool=(self.ai_pool or self.pool) if kind in ('local_ai','preopen_ai') else self.pool
                     self._job_started[name]=now
@@ -1086,7 +1139,9 @@ class ContextWorker:
     def run(self):
         while not self.stop.is_set():
             self.wake.clear()
-            try:self.tick()
+            try:
+                self.tick()
+                with self.lock:self.sources.pop('worker',None)
             except Exception as e:
                 # One provider/persistence error must not stop future polls.
                 with self.lock:self.sources['worker']={'last_attempt':self.clock(),'error':type(e).__name__+': '+str(e)[:300]}

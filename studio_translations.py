@@ -8,6 +8,8 @@ import json,re,weakref
 from pathlib import Path
 
 EN={
+    'Decisiones':'Decisions',
+    'Decisiones recientes':'Recent decisions',
     'Analizar señales de runner':'Analyze runner signals',
     'COMPROBAR RESPUESTA DE IA':'TEST AI RESPONSE',
     'Consumo de recursos':'Resource usage',

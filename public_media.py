@@ -102,6 +102,10 @@ def work(worker,item,previous):
             def frame(jpeg):
                 if jpeg.startswith(b'\xff\xd8') and len(jpeg)<180000:
                     worker.media_preview=(item['url'],item['name'],now(),jpeg)
+            def sequence(images):
+                if images and not worker.stop.is_set():
+                    worker.media_preview=(item['url'],item['name'],now(),tuple(images[:6]))
+            frame.sequence=sequence
             result=(inspect_live(item,worker.root,cfg,worker.stop,frame) if live else
                     inspect(item['url'],worker.root,cfg,worker.stop))
             if worker.stop.is_set() or not worker.source_enabled('directos'):return previous

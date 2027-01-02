@@ -120,3 +120,41 @@ def event_scenarios(bars, now, releases=None):
             'LIMIT tras ruptura y retesteo; runner sujeto a confirmación de estructura, spread y riesgo.')
     return {'event_utc':stamp,'range_through':rows[-1].time+300,'high':high,'low':low,
             'phase':'preparación' if now<stamp else 'seguimiento','text':text}
+
+
+def structural_retest(frames,rules=None):
+    """An untested, closed BTC breakout with a real swing still ahead."""
+    from strategy import Setup,structural_target,_wick_noise_floor
+    m1,m5,m15,h1=(frames.get(tf) for tf in ('M1','M5','M15','H1'))
+    if not all((m1,m5,m15,h1)) or not m1.bars or not m5.bars:return []
+    now=m1.bars[-1].time+60
+    signal=movement(m5.bars,now)
+    if not signal or not signal.side:return []
+    side=signal.side
+    level=signal.retest
+    bar=m5.bars[-1]
+    if not all(isfinite(n) and n>0 for n in (m1.atr,m5.atr,signal.unit)):return []
+    if not (side*m15.trend>=.15 and side*h1.trend>=.18 and 1.2<=m5.volume_ratio<=3.5):return []
+    if not (m15.bars and h1.bars and 0<=now-m15.bars[-1].time-900<900
+            and 0<=now-h1.bars[-1].time-3600<3600):return []
+    # No chasing, reissuing a tested level or inventing a target above a high.
+    if not 0<side*(m1.bars[-1].close-level)<=2.5*m5.atr:return []
+    tail=[b for b in m1.bars if b.time>=bar.time+300]
+    if len(tail)*60!=now-(bar.time+300):return []
+    if any(b.time!=bar.time+300+60*i or (b.low<=level if side==1 else b.high>=level)
+           for i,b in enumerate(tail)):return []
+    stop=(min(bar.low,level) if side==1 else max(bar.high,level))-side*.2*signal.unit
+    # Match the planner's existing stop floors before ranking. Keep the
+    # original invalidation when it is further away; never squeeze a stop.
+    cfg=rules or {}
+    floor=max(m1.atr*float(cfg.get('pending_stop_min_m1_atr',1.8)),
+              m5.atr*float(cfg.get('pending_stop_min_source_atr',.55)),
+              _wick_noise_floor(frames,side)*float(cfg.get('pending_wick_clearance_mult',1.25)))
+    stop=level-side*max(floor,side*(level-stop))
+    target,why=structural_target(frames,side,level,stop,m5.atr,'PENDING')
+    if 'proyección' in why or not all(isfinite(n) and n>0 for n in (level,stop,target)):return []
+    extreme=max(b.high for b in [bar,*tail]) if side==1 else min(b.low for b in [bar,*tail])
+    if side*(target-extreme)<=0 or side*(target-level)<1.8*abs(level-stop):return []
+    return [Setup(f'IMPULSE:M5:{side}:{bar.time}',side,'PENDING','LIMIT',
+                  level,stop,target,m1.atr,85.,bar.time,
+                  signal.description()+' Volumen M5 y tendencia M15/H1 confirmados. '+why,'M5',m5.atr)]

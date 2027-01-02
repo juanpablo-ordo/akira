@@ -924,6 +924,9 @@ def build_setups(frames: dict[str,Frame], rules: dict | None=None) -> tuple[list
         from classic_signals import pending_setups
         result.extend(movement_pending(frames))
         result.extend(pending_setups(rules.get('_instrument'), frames))
+    elif rules.get('_instrument')=='BTCUSDm':
+        from movement import structural_retest
+        result.extend(structural_retest(frames,rules))
     # V12.3: reservas HTF observadas; Planner las oculta del mapa estricto y solo
     # las deja competir si falta BUY o SELL en el mapa ALWAYS-ON.
     result.extend(build_presence_reserve_pendings(frames,rules,rejected))
